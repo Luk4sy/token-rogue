@@ -20,7 +20,7 @@
 | 岗位 | 负责 | 不做 |
 | --- | --- | --- |
 | **主策**（Claude 会话 A） | Spec、策划案：规则、数值目标、文案 | 不写代码，不定接口 |
-| **主程**（Claude 会话 B） | `docs/contract/`、`docs/tasks/`、`game/src/contract/`、`game/src/app/`（驱动、输入、假引擎、总装）、`game/` 根目录工程配置与 `game/scripts/`、本文件；审 Codex 的引擎；合并把关 | 不擅自改玩法规则；不审自己写的 `app/`，交 Codex 盲审 |
+| **主程**（Claude 会话 B） | `docs/contract/`、`docs/tasks/`、`game/src/contract/`、`game/src/app/`（驱动、输入、假引擎、总装）、`game/` 根目录工程配置与 `game/scripts/`、根目录的 `开始试玩.command`、本文件；审 Codex 的引擎；合并把关 | 不擅自改玩法规则；不审自己写的 `app/`，交 Codex 盲审 |
 | **Codex** | `game/src/engine/`、`game/src/data/`、`game/sim/`、对应单元测试 | 不改契约、不碰表现层 |
 | **Codex 盲审**（另开新会话） | 只看 Spec、契约和代码找问题，不看实现者的说明 | 不直接改代码 |
 | **美术** | `concepts/`、`game/src/render/`、`game/public/assets/`：角色、怪物、场景、战斗特效 | 不改契约，不影响判定 |
