@@ -306,6 +306,28 @@ test("双子：扇形星弹、一条换位预警线、换到对方的位置；�
   expect(has(s.events, { type: "enemy_fired", enemyId: "gemini_twin" })).toBe(true);
 });
 
+test("双子同一 tick 落地：先发起预警的是 0 号", () => {
+  const s = open("gemini");
+  let checked = 0;
+  for (let i = 0; i < 4800; i++) {
+    const before = s.events.length;
+    s.run(1);
+    const landed = s.events.slice(before).flatMap((e) =>
+      e.type === "enemy_spawned" && e.enemyId === "gemini_twin" ? [e] : []);
+    if (landed.length !== 2) continue;
+    const warned = s.events.flatMap((e) =>
+      e.type === "spawn_warned" && e.enemyId === "gemini_twin" ? [e] : []).slice(-2);
+    // 没有改点时，落地位置就是预警位置，按它把预警和出场对上
+    warned.forEach((w, index) => {
+      const enemy = landed.find((e) => e.x === w.x && e.y === w.y);
+      if (!enemy) return;
+      expect(s.engine.getState().enemies.find((e) => e.id === enemy.id)?.bossIndex).toBe(index);
+      checked++;
+    });
+  }
+  expect(checked).toBeGreaterThanOrEqual(2);
+});
+
 test("升级场景：选三次、每次文字齐全，选完进商店，再进下一波", () => {
   const s = open("levelup");
   for (const remaining of [3, 2, 1]) {

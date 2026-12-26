@@ -167,11 +167,11 @@ game/
 
 **Boss 冲锋与换位**：
 - `aim` 开始时就写好 `dirX / dirY` 和 `dashSpeed`，并放一条 `telegraph`；`dash` 开始的 tick 移除它。Boss 死亡，或换位预警中死了一只，当 tick 移除。
-- Grok 红线的长度按真实 tick 算：`Math.round(dashSec * 60) * dashSpeed / 60`，再按 `WALKABLE` 截断。`0.42s` 是 25 tick，所以是 `250px`，比 Spec 的 `252` 少 2px。碰到边界停住，不沿边滑动。
+- Grok 红线的长度按真实 tick 算：`Math.round(dashSec * 60) * dashSpeed / 60`，再按 `WALKABLE` 截断。`0.42s` 是 25 tick，所以是 `250px`。碰到边界停住，不沿边滑动。
 - 换位速度 = 两只距离 ÷ 突进 tick 数，走完正好到对方原来的位置。两只重合时速度为 0，不得产生 `NaN`。
 - `dash` 期间碰玩家按**这一 tick 走过的线段**判定，不能只看终点：换位一 tick 可能走 60px，只看终点会穿过玩家。
 - Boss 不会被挤动；两只双子之间也互不推开。
-- 双子的 `bossIndex` 按实际落地先后，首发时间 `2.2s / 4.4s` 按它分配。换位期间 `shotCooldownTicks` 停住，`swapCooldownTicks` 照减。
+- 双子的 `bossIndex` 按实际落地先后，定下后不变；同一 tick 落地时，先发 `spawn_warned` 的是 0 号。首发时间 `2.2s / 4.4s` 按它分配。换位期间 `shotCooldownTicks` 停住，`swapCooldownTicks` 照减。
 
 **玩家受伤取哪一次**：同一 tick 多个来源伤害相同时，取来源实体编号最小的，保证结果确定。击退方向和 `player_hit` 都以这一次为准；只有它是弹丸时，那颗弹丸才移除，其余弹丸继续飞。
 
