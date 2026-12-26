@@ -88,27 +88,27 @@ interface FakeItem {
 }
 export const ITEMS: Record<ItemId, FakeItem> = {
   token_hp: {
-    name: "Token 扩容", icon: "❤️", description: "上下文更长，肚子更大", price: 30,
+    name: "Token 扩容", icon: "❤️", description: "上下文更长，肚子更大", price: 18,
     effect: { maxHp: 20 }, statLines: [line("最大血量", "+20")],
   },
   compute_dmg: {
-    name: "算力加压", icon: "💥", description: "大力出奇迹", price: 35,
+    name: "算力加压", icon: "💥", description: "大力出奇迹", price: 21,
     effect: { damagePct: 18 }, statLines: [line("伤害", "+18%")],
   },
   infer_spd: {
-    name: "推理提速", icon: "⚡", description: "想得快，打得也快", price: 35,
+    name: "推理提速", icon: "⚡", description: "想得快，打得也快", price: 21,
     effect: { attackSpeedPct: 16 }, statLines: [line("攻速", "+16%")],
   },
   crit_hit: {
-    name: "精准命中", icon: "🎯", description: "这次真的没有幻觉", price: 32,
+    name: "精准命中", icon: "🎯", description: "这次真的没有幻觉", price: 19,
     effect: { critChance: 12 }, statLines: [line("暴击率", "+12%")],
   },
   light_shoes: {
-    name: "轻量化跑鞋", icon: "👟", description: "参数少了，腿脚快了", price: 28,
+    name: "轻量化跑鞋", icon: "👟", description: "参数少了，腿脚快了", price: 17,
     effect: { moveSpeedPct: 14 }, statLines: [line("移速", "+14%")],
   },
   big_magnet: {
-    name: "大号磁铁", icon: "🧲", description: "豆子自己会过来", price: 29,
+    name: "大号磁铁", icon: "🧲", description: "豆子自己会过来", price: 18,
     effect: { pickupRadius: 45, goldDropPct: 15 },
     statLines: [line("吸豆范围", "+45"), line("金币掉落", "+15%")],
   },

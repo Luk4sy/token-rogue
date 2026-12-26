@@ -27,7 +27,7 @@ export function addShot(
   if (kind === "enemy_orb" || kind === "enemy_star") {
     shot = {
       ...base, ...rest, faction: "enemy", radius: kind === "enemy_orb" ? 7 : 8,
-      damage: kind === "enemy_orb" ? 10 : 12, tier: null, sourceWeapon: null, ticksLeft: FOREVER, hitsLeft: 1,
+      damage: kind === "enemy_orb" ? 9 : 12, tier: null, sourceWeapon: null, ticksLeft: FOREVER, hitsLeft: 1,
     };
   } else {
     const sourceWeapon = WEAPON_OF[kind];

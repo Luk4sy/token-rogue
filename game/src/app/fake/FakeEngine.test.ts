@@ -4,6 +4,7 @@ import { WALKABLE } from "../../contract/types";
 import { type Scene, SCENES } from "../params";
 import { ITEM_IDS, ITEMS, WEAPON_IDS, WEAPONS } from "./catalog";
 import { createFakeEngine } from "./FakeEngine";
+import { gameContent } from "../../data";
 
 const config: RunConfig = { seed: 3, lastWave: 5, shopAfterLastWave: false, levelUpEnabled: true };
 const idle: InputFrame = { moveX: 0, moveY: 0, pointer: null, dash: false };
@@ -25,6 +26,12 @@ function open(scene: Scene | null) {
   };
 }
 const count = (events: GameEvent[], type: GameEvent["type"]) => events.filter((e) => e.type === type).length;
+
+test("预览里的道具价格与正式内容表一致", () => {
+  for (const item of Object.values(gameContent.items)) {
+    expect(ITEMS[item.id].price).toBe(Math.round(item.basePrice * gameContent.hero.shopPriceMul));
+  }
+});
 
 test("每个场景直达对应阶段，事件里的阶段首尾相接，状态是纯 JSON", () => {
   const expected: Record<Scene, GamePhase> = {
