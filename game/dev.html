@@ -1,0 +1,44 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <link rel="icon" href="data:," />
+    <title>灰盒开发页</title>
+    <style>
+      body { max-width: 900px; margin: 32px auto; padding: 0 16px; background: #0b1220; color: #e2e8f0; font: 15px/1.7 system-ui, "PingFang SC", sans-serif; }
+      a { color: #67e8f9; }
+      td, th { padding: 4px 14px 4px 0; text-align: left; }
+      code { color: #fcd34d; }
+    </style>
+  </head>
+  <body>
+    <h1>灰盒开发页</h1>
+    <p>全部使用假引擎。美术未交付时正式画面是空的，UI 未交付时没有按钮，可用线框画面和开发面板代替。</p>
+    <table id="scenes"><tr><th>场景</th><th>美术</th><th>UI</th><th>音效</th></tr></table>
+    <ul>
+      <li>美术：<code>render/</code> 的画面加开发面板。UI：线框画面加 <code>ui/</code> 的界面。音效：线框画面加开发面板，进页面后先点一下解锁声音。</li>
+      <li>参数可自由组合：<code>scene=</code> 场景，<code>view=debug</code> 线框画面，<code>panel=1</code> 开发面板，<code>seed=数字</code> 固定种子。</li>
+      <li><code>battle</code> 和 <code>stress</code> 不会死、也不会结束；<code>battle</code> 里贴着主角来回晃的红弹只供检查层级。<code>sweep</code> 先打 5 秒再吸豆。</li>
+      <li>场景只作用于第一次开局，点「重开」后是正常的一局，会死，也会进商店。</li>
+      <li>操作：WASD 或方向键移动，按住画布左键跟随，Space 或 Shift 冲刺，Esc 或 P 暂停。</li>
+    </ul>
+    <script type="module">
+      const scenes = {
+        "": "从标题开始", battle: "战斗", stress: "压力（60 怪、150 弹、100 掉落）", sweep: "波末吸豆",
+        shop: "商店", "shop-full": "商店：满槽", "shop-poor": "商店：没钱", victory: "胜利", gameover: "阵亡",
+      };
+      const roles = ["&panel=1", "&view=debug", "&view=debug&panel=1"];
+      for (const [scene, label] of Object.entries(scenes)) {
+        const row = document.querySelector("#scenes").insertRow();
+        row.insertCell().textContent = label;
+        for (const extra of roles) {
+          const link = document.createElement("a");
+          link.href = `/?engine=fake${scene && `&scene=${scene}`}${extra}`;
+          link.textContent = "打开";
+          row.insertCell().append(link);
+        }
+      }
+    </script>
+  </body>
+</html>

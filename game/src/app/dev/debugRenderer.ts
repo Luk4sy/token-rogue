@@ -1,0 +1,84 @@
+/** 线框画面：不依赖美术，按状态画圆和叉。只用于开发预览。 */
+import type { StageRenderer } from "../../contract/types";
+import { ARENA_HEIGHT, ARENA_WIDTH, WALKABLE } from "../../contract/types";
+
+const TIER_COLORS = ["#cbd5e1", "#38bdf8", "#a78bfa", "#fb5660"];
+
+export function createDebugRenderer(): StageRenderer {
+  const canvas = document.createElement("canvas");
+  canvas.dataset.testid = "debug-stage";
+  canvas.style.cssText = "display:block;width:100%;height:100%";
+  const fit = () => {
+    const rect = canvas.getBoundingClientRect();
+    const scale = Math.min(rect.width / ARENA_WIDTH, rect.height / ARENA_HEIGHT);
+    return {
+      rect, scale,
+      left: (rect.width - ARENA_WIDTH * scale) / 2,
+      top: (rect.height - ARENA_HEIGHT * scale) / 2,
+    };
+  };
+  return {
+    async mount(host) { host.append(canvas); },
+    render({ state, alpha }) {
+      const ctx = canvas.getContext("2d");
+      if (!ctx) return;
+      const { rect, scale, left, top } = fit();
+      const ratio = window.devicePixelRatio;
+      const width = Math.round(rect.width * ratio);
+      const height = Math.round(rect.height * ratio);
+      if (canvas.width !== width) canvas.width = width;
+      if (canvas.height !== height) canvas.height = height;
+      ctx.setTransform(1, 0, 0, 1, 0, 0);
+      ctx.fillStyle = "#050a14";
+      ctx.fillRect(0, 0, width, height);
+      ctx.setTransform(scale * ratio, 0, 0, scale * ratio, left * ratio, top * ratio);
+      ctx.fillStyle = "#0b1a30";
+      ctx.fillRect(0, 0, ARENA_WIDTH, ARENA_HEIGHT);
+      ctx.strokeStyle = "#2b4a73";
+      ctx.strokeRect(WALKABLE.minX, WALKABLE.minY, WALKABLE.maxX - WALKABLE.minX, WALKABLE.maxY - WALKABLE.minY);
+
+      const at = (b: { x: number; y: number; prevX: number; prevY: number }) =>
+        [b.prevX + (b.x - b.prevX) * alpha, b.prevY + (b.y - b.prevY) * alpha] as const;
+      const circle = (x: number, y: number, r: number, fill: string) => {
+        ctx.beginPath();
+        ctx.arc(x, y, r, 0, Math.PI * 2);
+        ctx.fillStyle = fill;
+        ctx.fill();
+      };
+      ctx.lineWidth = 3;
+      ctx.strokeStyle = "#ef4444";
+      for (const { x, y } of state.spawnMarkers) {
+        ctx.beginPath();
+        ctx.moveTo(x - 12, y - 12);
+        ctx.lineTo(x + 12, y + 12);
+        ctx.moveTo(x + 12, y - 12);
+        ctx.lineTo(x - 12, y + 12);
+        ctx.stroke();
+      }
+      for (const p of state.pickups) circle(...at(p), p.radius, p.kind === "xp" ? "#22d3ee" : "#fbbf24");
+      for (const p of state.projectiles) {
+        if (p.faction === "player") circle(...at(p), p.radius, TIER_COLORS[(p.tier ?? 1) - 1]!);
+      }
+      for (const e of state.enemies) circle(...at(e), e.radius, "#94a3b8");
+      const [px, py] = at(state.player);
+      circle(px, py, 26, state.player.dashTicks > 0 ? "#67e8f9"
+        : state.player.invulnTicks > 0 ? "#fff" : "#2563eb");
+      ctx.strokeStyle = "#fff";
+      ctx.lineWidth = 1;
+      ctx.beginPath();
+      ctx.arc(px, py, state.player.radius, 0, Math.PI * 2);
+      ctx.stroke();
+      circle(px, py, 4, "#fff");
+      for (const p of state.projectiles) {
+        if (p.faction === "enemy") circle(...at(p), p.radius, "#fb7185");
+      }
+    },
+    toArena(clientX, clientY) {
+      const { rect, scale, left, top } = fit();
+      const x = (clientX - rect.left - left) / scale;
+      const y = (clientY - rect.top - top) / scale;
+      return x >= 0 && x <= ARENA_WIDTH && y >= 0 && y <= ARENA_HEIGHT ? { x, y } : null;
+    },
+    destroy() { canvas.remove(); },
+  };
+}

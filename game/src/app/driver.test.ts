@@ -1,0 +1,116 @@
+import { expect, test, vi } from "vitest";
+import type { GameEngine, GameEvent, RenderFrame } from "../contract/types";
+import { GameDriver, STEP_MS } from "./driver";
+import { createFakeEngine } from "./fake/FakeEngine";
+import type { Scene } from "./params";
+
+const NO_INPUT = { moveX: 0, moveY: 0, pointer: null, dash: false };
+const config = { seed: 7, lastWave: 1, shopAfterLastWave: true, levelUpEnabled: false };
+
+function setup(scene: Scene | null = "battle") {
+  const fake = createFakeEngine(scene);
+  const produced: GameEvent[] = [];
+  let steps = 0;
+  const engine: GameEngine = {
+    ...fake,
+    step(input) {
+      steps++;
+      const events = fake.step(input);
+      produced.push(...events);
+      return events;
+    },
+    dispatch(command) {
+      const result = fake.dispatch(command);
+      if (result.ok) produced.push(...result.events);
+      return result;
+    },
+  };
+  const frames: { events: readonly GameEvent[]; alpha: number }[] = [];
+  const onPhaseChange = vi.fn();
+  const driver = new GameDriver({
+    engine, takeInput: () => NO_INPUT, onPhaseChange,
+    onFrame: ({ events, alpha }: RenderFrame) => frames.push({ events, alpha }),
+  });
+  return { driver, engine, frames, produced, onPhaseChange, steps: () => steps };
+}
+
+test.each([60, 144, 30])("%iHz 跑 10 秒，步数在 600 ± 1", (hz) => {
+  const s = setup();
+  s.driver.dispatch({ type: "start_run", config });
+  for (let i = 0; i <= hz * 10; i++) s.driver.frame(i * 1000 / hz);
+  expect(Math.abs(s.steps() - 600)).toBeLessThanOrEqual(1);
+  expect(s.frames.every((f) => f.alpha >= 0 && f.alpha <= 1)).toBe(true);
+});
+
+test("卡顿 1 秒最多补 3 步，多余时间丢弃", () => {
+  const s = setup();
+  s.driver.dispatch({ type: "start_run", config });
+  s.driver.frame(0);
+  s.driver.frame(1000);
+  expect(s.steps()).toBe(3);
+  s.driver.frame(1000 + STEP_MS);
+  expect(s.steps()).toBeLessThanOrEqual(5);
+});
+
+test("每个事件恰好分发一次且顺序不变，包括切换阶段和操作产生的", () => {
+  const s = setup("sweep");
+  s.driver.frame(0);
+  s.driver.dispatch({ type: "start_run", config });
+  let now = 0;
+  for (let i = 0; i < 400; i++) s.driver.frame(now += STEP_MS);
+  expect(s.engine.getState().phase).toBe("shop");
+  s.driver.dispatch({ type: "leave_shop" });
+  s.driver.frame(now += STEP_MS);
+  s.driver.frame(now += STEP_MS);
+  const delivered = s.frames.flatMap((f) => f.events);
+  expect(delivered.length).toBe(s.produced.length);
+  delivered.forEach((event, i) => expect(event).toBe(s.produced[i]));
+  expect(s.onPhaseChange.mock.calls.map(([p]) => p)).toEqual(["playing", "wave_sweep", "shop", "victory"]);
+});
+
+test("快照最高 15Hz；操作和阶段变化后立即更新", () => {
+  const s = setup();
+  const listener = vi.fn();
+  s.driver.subscribe(listener);
+  s.driver.dispatch({ type: "start_run", config });
+  expect(listener).toHaveBeenCalled();
+  expect(s.driver.getSnapshot().phase).toBe("playing");
+  listener.mockClear();
+  for (let i = 0; i <= 144; i++) s.driver.frame(i * 1000 / 144);
+  expect(listener.mock.calls.length).toBeLessThanOrEqual(15);
+  s.driver.togglePause();
+  expect(s.driver.getSnapshot().phase).toBe("paused");
+});
+
+test("隐藏时暂停，暂停中不推进且 alpha 不变", () => {
+  const s = setup();
+  s.driver.dispatch({ type: "start_run", config });
+  s.driver.frame(0);
+  s.driver.frame(STEP_MS * 1.5);
+  s.driver.setHidden(true);
+  expect(s.engine.getState().phase).toBe("paused");
+  s.driver.setHidden(false);
+  const before = s.steps();
+  s.driver.frame(5000);
+  s.driver.frame(5100);
+  expect(s.steps()).toBe(before);
+  expect(s.frames.at(-1)!.alpha).toBeCloseTo(0.5);
+});
+
+test("波末吸豆时隐藏只停止推进，回来后接着走，不补时间", () => {
+  const s = setup("sweep");
+  s.driver.dispatch({ type: "start_run", config });
+  let now = 0;
+  s.driver.frame(now);
+  while (s.engine.getState().phase === "playing") s.driver.frame(now += STEP_MS);
+  s.driver.setHidden(true);
+  const before = s.steps();
+  s.driver.frame(now += 1000);
+  expect(s.steps()).toBe(before);
+  expect(s.engine.getState().phase).toBe("wave_sweep");
+  s.driver.setHidden(false);
+  s.driver.frame(now += 1000);
+  expect(s.steps()).toBe(before);
+  s.driver.frame(now += STEP_MS);
+  expect(s.steps()).toBe(before + 1);
+});

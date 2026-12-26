@@ -1,0 +1,108 @@
+/**
+ * 假引擎用的文字与价格，照 Spec 5.2～5.4 手写。只供表现层预览，不是数值基准；
+ * 真正的数值表在 data/，接入真引擎后这里不再参与游戏。
+ */
+import type { ItemId, PerTier, StatBlock, StatLineView, Tier, WeaponId } from "../../contract/types";
+
+const line = (label: string, value: string): StatLineView => ({ label, value });
+
+interface FakeWeapon {
+  name: string;
+  icon: string;
+  description: string;
+  price: PerTier<number>;
+  sell: PerTier<number>;
+  damage: PerTier<number>;
+  statLines(tier: Tier): StatLineView[];
+}
+type Row = PerTier<number>;
+const at = (row: Row, tier: Tier) => row[tier - 1]!;
+
+const gunDamage: Row = [18, 30, 48, 78];
+const rayDamage: Row = [28, 46, 74, 120];
+const boomDamage: Row = [20, 34, 54, 86];
+const turretDamage: Row = [12, 20, 32, 52];
+
+export const GUN_COOLDOWN: Row = [0.78, 0.68, 0.56, 0.44];
+export const GUN_HITS: Row = [1, 2, 3, 5];
+export const GUN_RADIUS: Row = [10, 11, 12, 14];
+
+export const WEAPONS: Record<WeaponId, FakeWeapon> = {
+  whale_gun: {
+    name: "小鲸鱼水炮", icon: "🐋", description: "朝最近的敌人喷出小鲸鱼",
+    price: [28, 48, 84, 140], sell: [14, 24, 42, 70], damage: gunDamage,
+    statLines: (t) => [
+      line("伤害", `${at(gunDamage, t)}`),
+      line("冷却", `${at(GUN_COOLDOWN, t)}s`),
+      line("最多命中", `${at(GUN_HITS, t)} 个`),
+    ],
+  },
+  think_ray: {
+    name: "深度思考射线", icon: "⚡", description: "想清楚了，专打血最多的",
+    price: [34, 58, 98, 164], sell: [17, 29, 49, 82], damage: rayDamage,
+    statLines: (t) => [
+      line("伤害", `${at(rayDamage, t)}`),
+      line("冷却", `${at([1.15, 1, 0.85, 0.68], t)}s`),
+      line("额外暴击", `+${at([15, 22, 30, 40], t)}%`),
+      ...(t === 4 ? [line("爆破", "50%，半径 70")] : []),
+    ],
+  },
+  boom_whale: {
+    name: "回旋大肥鱼", icon: "🌀", description: "甩出去还会飞回来",
+    price: [32, 54, 94, 156], sell: [16, 27, 47, 78], damage: boomDamage,
+    statLines: (t) => [
+      line("伤害", `${at(boomDamage, t)} ×2（去回）`),
+      line("冷却", `${at([1.25, 1.12, 0.96, 0.8], t)}s`),
+      line("命中", "不限"),
+    ],
+  },
+  mini_turret: {
+    name: "迷你分身炮台", icon: "🛰️", description: "原地放一只会开火的分身",
+    price: [35, 60, 102, 172], sell: [18, 30, 51, 86], damage: turretDamage,
+    statLines: (t) => [
+      line("伤害", `${at(turretDamage, t)}`),
+      line("射击间隔", `${at([0.65, 0.55, 0.45, 0.35], t)}s`),
+      line("放置间隔", `${at([4.2, 3.8, 3.4, 3], t)}s`),
+      line("存在", `${at([8, 9, 10, 12], t)}s`),
+    ],
+  },
+};
+export const WEAPON_IDS = Object.keys(WEAPONS) as WeaponId[];
+
+interface FakeItem {
+  name: string;
+  icon: string;
+  description: string;
+  price: number;
+  effect: Partial<StatBlock>;
+  statLines: StatLineView[];
+}
+export const ITEMS: Record<ItemId, FakeItem> = {
+  token_hp: {
+    name: "Token 扩容", icon: "❤️", description: "上下文更长，肚子更大", price: 30,
+    effect: { maxHp: 20 }, statLines: [line("最大血量", "+20")],
+  },
+  compute_dmg: {
+    name: "算力加压", icon: "💥", description: "大力出奇迹", price: 35,
+    effect: { damagePct: 18 }, statLines: [line("伤害", "+18%")],
+  },
+  infer_spd: {
+    name: "推理提速", icon: "⚡", description: "想得快，打得也快", price: 35,
+    effect: { attackSpeedPct: 16 }, statLines: [line("攻速", "+16%")],
+  },
+  crit_hit: {
+    name: "精准命中", icon: "🎯", description: "这次真的没有幻觉", price: 32,
+    effect: { critChance: 12 }, statLines: [line("暴击率", "+12%")],
+  },
+  light_shoes: {
+    name: "轻量化跑鞋", icon: "👟", description: "参数少了，腿脚快了", price: 28,
+    effect: { moveSpeedPct: 14 }, statLines: [line("移速", "+14%")],
+  },
+  big_magnet: {
+    name: "大号磁铁", icon: "🧲", description: "豆子自己会过来", price: 29,
+    effect: { pickupRadius: 45, goldDropPct: 15 },
+    statLines: [line("吸豆范围", "+45"), line("金币掉落", "+15%")],
+  },
+};
+export const ITEM_IDS = Object.keys(ITEMS) as ItemId[];
+export const rerollPrice = (count: number) => Math.round((10 + 4 * count) * 0.8);

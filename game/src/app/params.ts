@@ -1,0 +1,28 @@
+export const SCENES = [
+  "battle", "stress", "sweep", "shop", "shop-full", "shop-poor", "victory", "gameover",
+] as const;
+export type Scene = (typeof SCENES)[number];
+
+export interface AppParams {
+  /** 直达的假引擎场景；null = 从标题页正常开始 */
+  scene: Scene | null;
+  /** 固定种子；null = 每局随机 */
+  seed: number | null;
+  /** 用线框画面代替 render/，供 UI、音效在美术交付前使用 */
+  debugView: boolean;
+  /** 显示开发面板 */
+  panel: boolean;
+}
+
+export function parseParams(search: string): AppParams {
+  const q = new URLSearchParams(search);
+  const scene = SCENES.find((s) => s === q.get("scene")) ?? null;
+  const rawSeed = q.get("seed");
+  const seed = rawSeed !== null && /^\d+$/.test(rawSeed) ? Number(rawSeed) : null;
+  return {
+    scene,
+    seed: seed !== null && seed <= 0xffffffff ? seed : null,
+    debugView: q.get("view") === "debug",
+    panel: q.get("panel") === "1",
+  };
+}

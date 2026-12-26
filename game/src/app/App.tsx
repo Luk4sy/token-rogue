@@ -1,0 +1,50 @@
+import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
+import type { AppSettings, UiActions } from "../contract/types";
+import { GameUi } from "../ui";
+import { DevPanel } from "./dev/DevPanel";
+import type { AppParams } from "./params";
+import { createRuntime, type Runtime } from "./runtime";
+
+export function App({ params }: { params: AppParams }) {
+  const host = useRef<HTMLDivElement>(null);
+  const [runtime, setRuntime] = useState<Runtime | null>(null);
+  const [error, setError] = useState<string | null>(null);
+
+  // 运行时随 effect 创建和销毁：改 render/ 或 audio/ 触发热更新时会整套重建
+  useEffect(() => {
+    const created = createRuntime(params, host.current!, setError);
+    setRuntime(created);
+    return () => created.destroy();
+  }, [params]);
+
+  return (
+    <>
+      <div ref={host} className="stage" data-testid="stage" />
+      <div className="ui-layer">{runtime && <Interface runtime={runtime} showPanel={params.panel} />}</div>
+      {error && <div className="app-error" role="alert">{error}</div>}
+    </>
+  );
+}
+
+function Interface({ runtime, showPanel }: { runtime: Runtime; showPanel: boolean }) {
+  const [settings, setSettings] = useState<AppSettings>({ muted: false, followPointer: false });
+  const snapshot = useSyncExternalStore(runtime.driver.subscribe, runtime.driver.getSnapshot);
+
+  useEffect(() => runtime.applySettings(settings), [runtime, settings]);
+
+  const actions = useMemo<UiActions>(() => ({
+    startRun: runtime.startRun,
+    dispatch: runtime.driver.dispatch,
+    setMuted: (muted) => setSettings((s) => ({ ...s, muted })),
+    setFollowPointer: (followPointer) => setSettings((s) => ({ ...s, followPointer })),
+    cue: runtime.playCue,
+  }), [runtime]);
+  const props = { snapshot, settings, actions };
+
+  return (
+    <>
+      <GameUi {...props} />
+      {showPanel && <DevPanel {...props} eventLog={runtime.eventLog()} />}
+    </>
+  );
+}
