@@ -1,0 +1,13 @@
+flowchart LR
+    A(小肥鱼出海) --> B(战斗选技术)
+    B --> C(把技术交给岛民)
+    C --> D(获得社区回馈)
+    D -->|带回馈再出发| A
+    C -.-> E(即使落败返港<br/>交付成果依然保留)
+    classDef sea fill:#F5F8FF,stroke:#32386C,stroke-width:3px,color:#292F61
+    classDef wave fill:#CFEAFF,stroke:#32386C,stroke-width:3px,color:#253262
+    classDef gold fill:#FFF0CB,stroke:#32386C,stroke-width:3px,color:#323260
+    class A,B sea
+    class C,D wave
+    class E gold
+    linkStyle default stroke:#485D98,stroke-width:3px,color:#32386C

@@ -1,0 +1,16 @@
+flowchart LR
+    A(探索与普惠) --> B(两项达标)
+    A --> C(仅探索达标)
+    A --> D(仅普惠达标)
+    A --> E(都未达标)
+    B -->|协作点灯| F(群星)
+    C -->|独抵灯塔| G(孤独的神明)
+    D -->|主动托付| H(星星之火)
+    E --> I(继续出海)
+    classDef sea fill:#F5F8FF,stroke:#32386C,stroke-width:3px,color:#292F61
+    classDef wave fill:#CFEAFF,stroke:#32386C,stroke-width:3px,color:#253262
+    classDef gold fill:#FFF0CB,stroke:#32386C,stroke-width:3px,color:#323260
+    class A,C,E,G,I sea
+    class D,H wave
+    class B,F gold
+    linkStyle default stroke:#485D98,stroke-width:3px,color:#32386C

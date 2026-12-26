@@ -1,0 +1,13 @@
+flowchart LR
+    A(小肥鱼出海) --> B(打赢学新招)
+    B --> C(教给渔民)
+    C --> D(收到浮标)
+    D -->|带浮标再出发| A
+    C -.-> E(就算你输了<br/>渔民也不会忘记)
+    classDef sea fill:#F5F8FF,stroke:#32386C,stroke-width:3px,color:#292F61
+    classDef wave fill:#CFEAFF,stroke:#32386C,stroke-width:3px,color:#253262
+    classDef gold fill:#FFF0CB,stroke:#32386C,stroke-width:3px,color:#323260
+    class A,B sea
+    class C,D wave
+    class E gold
+    linkStyle default stroke:#485D98,stroke-width:3px,color:#32386C

@@ -1,0 +1,899 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>大肥鱼战斗爽 · MVP 技术架构与工程设计蓝图</title>
+<style>
+:root {
+  --ink: #172047;
+  --ink-soft: #43507d;
+  --navy-deep: #091029;
+  --navy-mid: #101b42;
+  --paper: #f4f7fe;
+  --white: #ffffff;
+  --cyan: #38c6ff;
+  --cyan-bright: #7ee7ff;
+  --cyan-deep: #1b6de0;
+  --gold: #ffcf52;
+  --coral: #ff5b77;
+  --mint: #2dd4a7;
+  --violet: #9a7bff;
+  --line: #d4def5;
+  --radius: 18px;
+  --shadow-ink: 0 5px 0 #172047;
+  --font-sans: "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", system-ui, -apple-system, sans-serif;
+  --font-mono: ui-monospace, "SF Mono", "JetBrains Mono", Menlo, Consolas, monospace;
+}
+
+* { box-sizing: border-box; }
+html { scroll-behavior: smooth; scroll-padding-top: 74px; }
+body {
+  margin: 0;
+  font-family: var(--font-sans);
+  color: var(--ink);
+  background: var(--paper);
+  line-height: 1.6;
+  -webkit-font-smoothing: antialiased;
+  overflow-x: hidden;
+}
+h1, h2, h3, h4, p, ul { margin: 0; }
+button, a { font-family: inherit; color: inherit; }
+button { cursor: pointer; }
+
+/* Topbar */
+.topbar {
+  position: sticky; top: 0; z-index: 100; height: 60px;
+  background: rgba(9, 16, 41, 0.92); backdrop-filter: blur(14px);
+  border-bottom: 1px solid rgba(126, 231, 255, 0.16); color: #fff;
+}
+.topbar-inner {
+  max-width: 1200px; height: 100%; margin: 0 auto; padding: 0 24px;
+  display: flex; align-items: center; justify-content: space-between; gap: 14px;
+}
+.brand { display: inline-flex; align-items: center; gap: 10px; text-decoration: none; font-weight: 900; font-size: 15.5px; }
+.brand-badge {
+  font-family: var(--font-mono); font-size: 11px; font-weight: 800; padding: 2px 9px;
+  border-radius: 999px; background: rgba(56, 198, 255, 0.18); border: 1px solid rgba(126, 231, 255, 0.4); color: var(--cyan-bright);
+}
+.nav-links { display: flex; gap: 4px; overflow-x: auto; scrollbar-width: none; }
+.nav-links::-webkit-scrollbar { display: none; }
+.nav-links a {
+  text-decoration: none; font-size: 13px; font-weight: 700; color: rgba(226, 238, 255, 0.78);
+  padding: 6px 11px; border-radius: 999px; white-space: nowrap; transition: all 0.15s;
+}
+.nav-links a:hover, .nav-links a.active { color: #fff; background: rgba(56, 198, 255, 0.22); }
+
+.wrap { max-width: 1200px; margin: 0 auto; padding: 0 24px; }
+section.band { padding: 64px 0; }
+section.band-dark { background: radial-gradient(circle at 80% 10%, #192964 0%, var(--navy-deep) 70%); color: #eef4ff; }
+
+.eyebrow {
+  font-family: var(--font-mono); font-size: 11.5px; font-weight: 800; letter-spacing: 0.08em;
+  color: var(--cyan-deep); text-transform: uppercase; margin-bottom: 6px;
+}
+.band-dark .eyebrow { color: var(--cyan-bright); }
+.sec-head { display: flex; flex-wrap: wrap; align-items: flex-end; justify-content: space-between; gap: 14px; margin-bottom: 26px; }
+.sec-title { font-size: clamp(25px, 2.8vw, 34px); font-weight: 900; line-height: 1.18; letter-spacing: -0.02em; }
+.sec-sub { max-width: 520px; font-size: 14.5px; color: var(--ink-soft); }
+.band-dark .sec-sub { color: rgba(215, 229, 255, 0.78); }
+
+.card {
+  background: var(--white); border: 2.5px solid var(--ink);
+  border-radius: var(--radius); box-shadow: var(--shadow-ink); padding: 22px 24px;
+}
+
+/* ================= 1. HERO SUMMARY ================= */
+#hero {
+  background: radial-gradient(circle at 85% 15%, #1d3178 0%, #0b1332 58%, #070c22 100%);
+  color: #fff; padding: 54px 0 56px; border-bottom: 3px solid #1e2d66;
+}
+.hero-top-tag {
+  display: inline-flex; align-items: center; gap: 8px; font-family: var(--font-mono);
+  font-size: 12px; font-weight: 800; padding: 5px 12px; border-radius: 999px;
+  background: rgba(45, 212, 167, 0.16); border: 1px solid rgba(45, 212, 167, 0.45); color: #8cfbe0; margin-bottom: 14px;
+}
+.hero-h1 { font-size: clamp(32px, 4.2vw, 48px); font-weight: 900; line-height: 1.12; margin-bottom: 12px; }
+.hero-p { font-size: 15.5px; color: rgba(224, 236, 255, 0.84); max-width: 720px; margin-bottom: 24px; }
+.stack-strip { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 12px; }
+.stack-pill {
+  background: rgba(255, 255, 255, 0.06); border: 1.5px solid rgba(126, 231, 255, 0.24);
+  border-radius: 14px; padding: 14px 14px;
+}
+.stack-pill small { display: block; font-family: var(--font-mono); font-size: 11px; color: var(--cyan-bright); margin-bottom: 4px; }
+.stack-pill strong { display: block; font-size: 15px; color: #fff; margin-bottom: 2px; }
+.stack-pill span { font-size: 12px; color: rgba(212, 228, 255, 0.72); display: block; line-height: 1.4; }
+
+/* ================= 2. 4-LAYER INTERACTIVE ARCHITECTURE ================= */
+.arch-grid { display: grid; grid-template-columns: minmax(0, 1.2fr) minmax(0, 0.85fr); gap: 22px; align-items: start; }
+.layer-stack { display: flex; flex-direction: column; gap: 12px; }
+.layer-row {
+  background: #f8faff; border: 2px solid var(--ink); border-radius: 14px; padding: 14px 16px;
+}
+.layer-label {
+  font-family: var(--font-mono); font-size: 11.5px; font-weight: 800; color: var(--cyan-deep);
+  margin-bottom: 8px; display: flex; justify-content: space-between; align-items: center;
+}
+.mod-chips { display: flex; flex-wrap: wrap; gap: 8px; }
+.mod-btn {
+  font-size: 13px; font-weight: 800; padding: 7px 13px; border-radius: 10px;
+  background: #fff; border: 2px solid #b6c8ec; color: var(--ink); transition: all 0.14s;
+}
+.mod-btn:hover { border-color: var(--ink); transform: translateY(-1px); }
+.mod-btn.active { background: var(--ink); color: var(--gold); border-color: var(--ink); box-shadow: 0 3px 0 #38c6ff; }
+
+.inspector-card {
+  background: linear-gradient(160deg, #101c45 0%, #091029 100%);
+  color: #eef5ff; border: 2.5px solid var(--ink); border-radius: var(--radius);
+  box-shadow: var(--shadow-ink); padding: 22px; min-height: 365px;
+}
+.ins-path {
+  font-family: var(--font-mono); font-size: 12px; font-weight: 800; color: var(--gold);
+  background: rgba(255, 207, 82, 0.14); border: 1px solid rgba(255, 207, 82, 0.35);
+  padding: 4px 10px; border-radius: 8px; display: inline-block; margin-bottom: 10px;
+}
+.inspector-card h3 { font-size: 20px; font-weight: 900; margin-bottom: 8px; }
+.inspector-card p { font-size: 13.5px; color: rgba(220, 234, 255, 0.84); margin-bottom: 14px; }
+.ins-list { list-style: none; padding: 0; display: flex; flex-direction: column; gap: 8px; }
+.ins-list li {
+  font-size: 13px; padding: 8px 11px; border-radius: 10px;
+  background: rgba(255, 255, 255, 0.06); border-left: 3px solid var(--cyan);
+}
+.ins-contract {
+  margin-top: 14px; padding: 10px 12px; border-radius: 10px;
+  background: rgba(45, 212, 167, 0.12); border: 1px solid rgba(45, 212, 167, 0.32);
+  font-size: 12.5px; color: #a9ffea; font-weight: 700;
+}
+
+/* ================= 3. INTERACTIVE STATE MACHINE ================= */
+.fsm-card {
+  background: rgba(15, 26, 62, 0.9); border: 2px solid rgba(126, 231, 255, 0.32);
+  border-radius: 20px; padding: 24px;
+}
+.fsm-controls { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 18px; }
+.btn {
+  display: inline-flex; align-items: center; gap: 7px; font-size: 13.5px; font-weight: 800;
+  padding: 9px 18px; border-radius: 999px; border: 2px solid var(--ink); transition: transform 0.14s;
+}
+.btn-gold { background: var(--gold); color: var(--ink); box-shadow: 0 3px 0 #091029; }
+.btn-gold:hover { transform: translateY(-1px); background: #ffdf7a; }
+.btn-ghost { background: rgba(255,255,255,0.08); color: #eef4ff; border-color: rgba(126,231,255,0.35); }
+.btn-ghost:hover { background: rgba(56,198,255,0.2); }
+
+.fsm-nodes { display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 10px; margin-bottom: 18px; }
+.fsm-node {
+  text-align: left; background: rgba(255, 255, 255, 0.05); border: 1.5px solid rgba(126, 231, 255, 0.22);
+  border-radius: 13px; padding: 13px 12px; color: #dbeaff; transition: all 0.18s;
+}
+.fsm-node:hover { border-color: var(--cyan); }
+.fsm-node.active {
+  background: linear-gradient(155deg, rgba(56, 198, 255, 0.28), rgba(255, 207, 82, 0.18));
+  border-color: var(--gold); box-shadow: 0 0 20px rgba(255, 207, 82, 0.25); transform: translateY(-3px);
+}
+.fsm-node small { font-family: var(--font-mono); font-size: 10.5px; font-weight: 800; color: var(--cyan-bright); display: block; }
+.fsm-node strong { display: block; font-size: 14.5px; color: #fff; margin: 3px 0; }
+.fsm-node span { font-size: 11.5px; color: rgba(215, 230, 255, 0.76); line-height: 1.4; display: block; }
+.fsm-explain {
+  background: rgba(6, 11, 29, 0.72); border: 1.5px solid rgba(255, 207, 82, 0.42);
+  border-radius: 14px; padding: 15px 18px; display: flex; flex-wrap: wrap; align-items: center; gap: 12px;
+}
+.fsm-explain-tag {
+  font-family: var(--font-mono); font-size: 12px; font-weight: 800;
+  padding: 4px 10px; border-radius: 999px; background: var(--gold); color: var(--ink);
+}
+.fsm-explain-text { flex: 1; min-width: 240px; font-size: 14px; font-weight: 600; color: #f2f7ff; }
+
+/* ================= 4. VISUAL DATA & BALANCE EXPLORER ================= */
+.tabs { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 18px; }
+.tab-btn {
+  font-size: 13.5px; font-weight: 800; padding: 8px 16px; border-radius: 999px;
+  background: #e4ecfb; color: var(--ink-soft); border: 2px solid transparent; transition: all 0.14s;
+}
+.tab-btn:hover { color: var(--ink); border-color: var(--ink); }
+.tab-btn.active { background: var(--ink); color: #fff; border-color: var(--ink); }
+.tab-pane { display: none; }
+.tab-pane.active { display: block; }
+
+.tier-picker { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-bottom: 16px; }
+.t-btn {
+  font-family: var(--font-mono); font-size: 12.5px; font-weight: 800; padding: 6px 13px;
+  border-radius: 999px; border: 2px solid var(--ink); background: #fff;
+}
+.t-btn.active.t1 { background: #e2e8f0; }
+.t-btn.active.t2 { background: #bae6fd; }
+.t-btn.active.t3 { background: #ddd6fe; }
+.t-btn.active.t4 { background: #fecaca; }
+
+.weapons-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 14px; }
+.w-card {
+  background: #f8faff; border: 2px solid var(--ink); border-radius: 15px; padding: 16px 18px;
+}
+.w-top { display: flex; justify-content: space-between; align-items: center; margin-bottom: 10px; }
+.w-top strong { font-size: 16.5px; }
+.w-price {
+  font-family: var(--font-mono); font-size: 12px; font-weight: 800;
+  padding: 3px 9px; border-radius: 999px; background: #fff3c4; border: 1.5px solid var(--ink);
+}
+.bar-row { display: grid; grid-template-columns: 74px 1fr 56px; align-items: center; gap: 8px; margin-bottom: 7px; font-size: 12.5px; font-weight: 700; }
+.bar-bg { height: 10px; border-radius: 999px; background: #dce6fa; overflow: hidden; }
+.bar-fill { height: 100%; border-radius: 999px; background: linear-gradient(90deg, #1b6de0, #38c6ff); transition: width 0.22s ease; }
+.bar-fill.gold { background: linear-gradient(90deg, #f59e0b, #ffcf52); }
+.w-note { margin-top: 8px; font-size: 12.5px; color: var(--ink-soft); background: #edf4ff; padding: 7px 10px; border-radius: 9px; }
+
+.wave-chart-grid { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 12px; }
+.wc-col {
+  background: #f8faff; border: 2px solid var(--ink); border-radius: 14px; padding: 14px 12px;
+  display: flex; flex-direction: column; justify-content: space-between; gap: 10px;
+}
+.wc-col.boss { background: #fff9e6; }
+.wc-bars { height: 110px; display: flex; align-items: flex-end; justify-content: center; gap: 10px; padding-top: 10px; }
+.wc-bar-wrap { display: flex; flex-direction: column; align-items: center; gap: 4px; font-family: var(--font-mono); font-size: 10.5px; font-weight: 800; }
+.wc-bar { width: 24px; border-radius: 6px 6px 2px 2px; border: 1.5px solid var(--ink); }
+.wc-col h4 { font-size: 15px; font-weight: 900; }
+.wc-col p { font-size: 12px; color: var(--ink-soft); line-height: 1.45; }
+
+.items-6-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; }
+.item-mini { background: #f8faff; border: 2px solid var(--ink); border-radius: 13px; padding: 14px; }
+.item-mini-top { display: flex; justify-content: space-between; align-items: center; margin-bottom: 5px; }
+.item-mini strong { font-size: 15px; }
+.item-mini p { font-size: 13px; color: #047857; font-weight: 700; }
+
+/* ================= 5. Z-ORDER & LIVE WEB AUDIO SFX LAB ================= */
+.juice-grid { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 22px; }
+.z-stack { display: flex; flex-direction: column; gap: 7px; }
+.z-row {
+  display: flex; align-items: center; justify-content: space-between; gap: 10px;
+  padding: 10px 14px; border-radius: 11px; background: rgba(255, 255, 255, 0.06);
+  border: 1px solid rgba(126, 231, 255, 0.2); font-size: 13px;
+}
+.z-row.top-danger { background: rgba(255, 91, 119, 0.2); border-color: var(--coral); }
+.z-badge {
+  font-family: var(--font-mono); font-size: 11px; font-weight: 800; padding: 2px 8px;
+  border-radius: 6px; background: rgba(126, 231, 255, 0.2); color: var(--cyan-bright); white-space: nowrap;
+}
+.z-row.top-danger .z-badge { background: var(--coral); color: #fff; }
+
+.sfx-pad-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; margin-top: 12px; }
+.sfx-btn {
+  text-align: left; padding: 13px 14px; border-radius: 13px;
+  background: rgba(255, 255, 255, 0.08); border: 1.5px solid rgba(126, 231, 255, 0.3);
+  color: #fff; transition: all 0.14s;
+}
+.sfx-btn:hover { background: rgba(56, 198, 255, 0.22); border-color: var(--cyan-bright); transform: translateY(-2px); }
+.sfx-btn:active { transform: scale(0.97); }
+.sfx-btn strong { display: block; font-size: 14px; margin-bottom: 2px; }
+.sfx-btn span { font-size: 12px; color: rgba(215, 230, 255, 0.74); }
+.sfx-status {
+  margin-top: 12px; font-family: var(--font-mono); font-size: 12px; color: var(--gold);
+  background: rgba(255, 207, 82, 0.1); border: 1px solid rgba(255, 207, 82, 0.3);
+  padding: 8px 12px; border-radius: 10px;
+}
+
+/* ================= 6. 7 CALLS & ACCEPTANCE ================= */
+.calls-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; margin-bottom: 20px; }
+.call-card {
+  background: #fff; border: 2px solid var(--ink); border-radius: 14px; padding: 15px 17px;
+  display: flex; gap: 12px; align-items: flex-start;
+}
+.call-num {
+  width: 28px; height: 28px; border-radius: 8px; background: var(--ink); color: var(--gold);
+  font-family: var(--font-mono); font-size: 13px; font-weight: 900; display: grid; place-items: center; flex-shrink: 0;
+}
+.call-card h4 { font-size: 14.5px; font-weight: 900; margin-bottom: 3px; }
+.call-card p { font-size: 13px; color: var(--ink-soft); line-height: 1.48; }
+
+.verify-strip {
+  background: #ecfdf5; border: 2.5px solid #059669; border-radius: 16px; padding: 18px 20px;
+  display: grid; grid-template-columns: 1fr 1fr; gap: 16px;
+}
+.verify-strip h4 { font-size: 15px; font-weight: 900; color: #065f46; margin-bottom: 4px; }
+.verify-strip p { font-size: 13px; color: #047857; }
+
+footer.site-footer {
+  background: var(--navy-deep); color: rgba(215, 229, 255, 0.72);
+  padding: 28px 0; border-top: 1px solid rgba(126, 231, 255, 0.14); font-size: 13px;
+}
+.footer-inner { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 12px; }
+.footer-inner a { color: var(--cyan-bright); text-decoration: none; font-weight: 700; }
+
+@media (max-width: 1024px) {
+  .stack-strip { grid-template-columns: repeat(2, 1fr); }
+  .arch-grid, .juice-grid, .verify-strip { grid-template-columns: 1fr; }
+  .fsm-nodes { grid-template-columns: repeat(3, 1fr); }
+  .wave-chart-grid { grid-template-columns: repeat(2, 1fr); }
+}
+@media (max-width: 680px) {
+  .nav-links { display: none; }
+  .weapons-grid, .items-6-grid, .calls-grid, .fsm-nodes, .wave-chart-grid, .sfx-pad-grid { grid-template-columns: 1fr; }
+  .stack-strip { grid-template-columns: 1fr; }
+}
+</style>
+</head>
+<body>
+
+<header class="topbar">
+  <div class="topbar-inner">
+    <a class="brand" href="#hero">
+      <span>🔧 大肥鱼战斗爽</span>
+      <span class="brand-badge">MVP 技术设计蓝图</span>
+    </a>
+    <nav class="nav-links">
+      <a href="#hero" class="active">技术底座</a>
+      <a href="#arch">4层架构</a>
+      <a href="#fsm">状态流转</a>
+      <a href="#balance">数值与5波</a>
+      <a href="#juice">层级与音效试听</a>
+      <a href="#calls">7条确认项</a>
+    </nav>
+  </div>
+</header>
+
+<!-- ==================== 1. HERO TECH SUMMARY ==================== -->
+<section id="hero">
+  <div class="wrap">
+    <div class="hero-top-tag">READY TO BUILD · 已通过独立工程师评审 · 30 秒看完即可拍板开工</div>
+    <h1 class="hero-h1">MVP 技术与工程设计蓝图</h1>
+    <p class="hero-p">
+      不啃长文档——这页把我们要新建的 <code>game/</code> 工程拆成一眼看懂的可视化模块、可演示的状态机、可对比的 5 波数值表，外加可以直接点击试听的 Web Audio 合成音效台。
+    </p>
+    <div class="stack-strip">
+      <div class="stack-pill"><small>RENDER · 2D GPU</small><strong>PixiJS v8</strong><span>WebGL/WebGPU 加速，满屏怪潮与水花粒子稳 60fps</span></div>
+      <div class="stack-pill"><small>UI · 精致界面</small><strong>React + CSS</strong><span>商店 6 槽合并、三选一弹窗与 HUD 叠层开发极快</span></div>
+      <div class="stack-pill"><small>LOGIC · 零耦合</small><strong>纯 TypeScript</strong><span>固定 60Hz 引擎逻辑与渲染分离，全量 Vitest 单测</span></div>
+      <div class="stack-pill"><small>ART · 零阻塞</small><strong>策略 A 轻美术</strong><span>小肥鱼高清图 + Q 弹动画；怪/武用赛璐璐矢量可一键换图</span></div>
+      <div class="stack-pill"><small>AUDIO · 零素材</small><strong>Web Audio 合成</strong><span>程序合成水泡、暴击与吃豆连升音阶，下面可直接点听</span></div>
+    </div>
+  </div>
+</section>
+
+<!-- ==================== 2. 4-LAYER ARCHITECTURE ==================== -->
+<section id="arch" class="band">
+  <div class="wrap">
+    <div class="sec-head">
+      <div>
+        <div class="eyebrow">01 · DECOUPLED 4-LAYER ARCHITECTURE</div>
+        <h2 class="sec-title">工程怎么拆：4 层解耦，以后扩 20 波不返工</h2>
+      </div>
+      <p class="sec-sub">点击左边任意模块按钮，右边立刻显示该文件负责什么、怎么给 V1.1～V2.0 留好扩展口。</p>
+    </div>
+
+    <div class="arch-grid">
+      <div class="layer-stack">
+        <div class="layer-row">
+          <div class="layer-label"><span>LAYER 1 · 纯数据配置表（后续加武器/角色/波次只改这里）</span><span>src/data/</span></div>
+          <div class="mod-chips">
+            <button class="mod-btn active" data-mod="data_weapons" type="button">weapons.ts (4武×4阶)</button>
+            <button class="mod-btn" data-mod="data_waves" type="button">waves.ts &amp; enemies.ts (5波表)</button>
+            <button class="mod-btn" data-mod="data_items" type="button">items.ts (6道具+升级池)</button>
+          </div>
+        </div>
+        <div class="layer-row">
+          <div class="layer-label"><span>LAYER 2 · 纯 TS 核心引擎（零 Pixi/React 依赖，支持 Vitest 单测）</span><span>src/engine/</span></div>
+          <div class="mod-chips">
+            <button class="mod-btn" data-mod="eng_core" type="button">GameEngine.ts (60Hz主循环)</button>
+            <button class="mod-btn" data-mod="eng_combat" type="button">CombatSystem.ts (走位/6武/碰撞)</button>
+            <button class="mod-btn" data-mod="eng_wave" type="button">WaveDirector.ts (红叉刷怪)</button>
+            <button class="mod-btn" data-mod="eng_boss" type="button">BossAI.ts (Grok &amp; Gemini)</button>
+            <button class="mod-btn" data-mod="eng_shop" type="button">ShopSystem.ts (8折/合并)</button>
+          </div>
+        </div>
+        <div class="layer-row">
+          <div class="layer-label"><span>LAYER 3 · GPU 渲染 &amp; 合成音效（只读引擎状态，绝不改逻辑）</span><span>src/render/ &amp; audio/</span></div>
+          <div class="mod-chips">
+            <button class="mod-btn" data-mod="ren_pixi" type="button">PixiStage + SpriteRegistry</button>
+            <button class="mod-btn" data-mod="ren_juice" type="button">JuiceFX.ts (闪白/飘字/粒子)</button>
+            <button class="mod-btn" data-mod="aud_sfx" type="button">SoundFX.ts (Web Audio)</button>
+          </div>
+        </div>
+        <div class="layer-row">
+          <div class="layer-label"><span>LAYER 4 · React 覆盖层 UI（节流快照推送，绝不拖慢帧率）</span><span>src/ui/</span></div>
+          <div class="mod-chips">
+            <button class="mod-btn" data-mod="ui_overlays" type="button">Title / HUD / LevelUp / Shop / Result</button>
+          </div>
+        </div>
+      </div>
+
+      <div class="inspector-card" id="modInspector"></div>
+    </div>
+  </div>
+</section>
+
+<!-- ==================== 3. INTERACTIVE STATE MACHINE ==================== -->
+<section id="fsm" class="band band-dark">
+  <div class="wrap">
+    <div class="sec-head">
+      <div>
+        <div class="eyebrow">02 · RUNTIME STATE MACHINE</div>
+        <h2 class="sec-title">一局完整状态流转：波中不打断，波末爽吸豆</h2>
+      </div>
+      <p class="sec-sub">结合你选定的「土豆兄弟波末升级 + 全图吸豆」两条规则，整局只有 6 个极简清晰状态，没有任何卡死死角。</p>
+    </div>
+
+    <div class="fsm-card">
+      <div class="fsm-controls">
+        <strong style="font-size:15px;color:#fff;">点击下方状态卡片，或点右侧按钮一步步演练单波流转</strong>
+        <div style="display:flex;gap:8px;">
+          <button class="btn btn-gold" id="fsmStepBtn" type="button">▶ 下一步演练</button>
+          <button class="btn btn-ghost" id="fsmResetBtn" type="button">↻ 回到开场</button>
+        </div>
+      </div>
+
+      <div class="fsm-nodes" id="fsmNodes">
+        <button class="fsm-node active" data-fsm="0" type="button"><small>STATE 01</small><strong>Title 破墙</strong><span>拍碎收费高墙，一键进 Wave 1</span></button>
+        <button class="fsm-node" data-fsm="1" type="button"><small>STATE 02</small><strong>Playing 割草</strong><span>25～45s 纯走位，升级先攒着不弹窗</span></button>
+        <button class="fsm-node" data-fsm="2" type="button"><small>STATE 03</small><strong>Wave Sweep</strong><span>0.9s 无敌吸豆，全场掉落哗啦吸干</span></button>
+        <button class="fsm-node" data-fsm="3" type="button"><small>STATE 04</small><strong>Level Up</strong><span>按本波升级次数连弹三选一属性</span></button>
+        <button class="fsm-node" data-fsm="4" type="button"><small>STATE 05</small><strong>3 格商店</strong><span>8 折买武/合并升星，出门自动回满血</span></button>
+        <button class="fsm-node" data-fsm="5" type="button"><small>STATE 06</small><strong>结算重开</strong><span>Wave 5 过关或归零，一键再来一把</span></button>
+      </div>
+
+      <div class="fsm-explain">
+        <span class="fsm-explain-tag" id="fsmTag">STATE 01 · TITLE</span>
+        <div class="fsm-explain-text" id="fsmText">简洁版拍碎权限高墙开场（首次点击同步解锁浏览器 Web Audio 音效上下文）；Wave 1 开局自带 2 把「小鲸鱼水炮 白 Lv.1」与 80 满血。</div>
+      </div>
+    </div>
+  </div>
+</section>
+
+<!-- ==================== 4. VISUAL DATA & BALANCE EXPLORER ==================== -->
+<section id="balance" class="band">
+  <div class="wrap">
+    <div class="sec-head">
+      <div>
+        <div class="eyebrow">03 · CONCRETE DATA &amp; 5-WAVE BALANCE</div>
+        <h2 class="sec-title">核心数值可视化：4 武×4 阶、5 波曲线、6 道具</h2>
+      </div>
+      <p class="sec-sub">所有数字都已敲实可直接抄进 <code>src/data/</code>，切换下方标签一眼核对强度曲线与 8 折价格。</p>
+    </div>
+
+    <div class="card">
+      <div class="tabs" id="balTabs">
+        <button class="tab-btn active" data-pane="paneWeapons" type="button">⚔️ 4 种武器 × 4 品阶对比</button>
+        <button class="tab-btn" data-pane="paneWaves" type="button">📈 5 波血量 &amp; 金币曲线</button>
+        <button class="tab-btn" data-pane="paneItems" type="button">🎁 6 项正向道具 &amp; 升级档位</button>
+      </div>
+
+      <!-- Pane 1: Weapons -->
+      <div class="tab-pane active" id="paneWeapons">
+        <div class="tier-picker">
+          <span style="font-size:13px;font-weight:800;color:var(--ink-soft);">切换查看品阶：</span>
+          <button class="t-btn t1 active" data-tier="0" type="button">白 Lv.1</button>
+          <button class="t-btn t2" data-tier="1" type="button">蓝 Lv.2</button>
+          <button class="t-btn t3" data-tier="2" type="button">紫 Lv.3</button>
+          <button class="t-btn t4" data-tier="3" type="button">红 Lv.4</button>
+          <span style="font-size:12px;color:var(--cyan-deep);font-weight:700;margin-left:auto;">💰 显示价已含 DeepSeek 8 折｜卖出返 50% 目录折后价</span>
+        </div>
+        <div class="weapons-grid" id="weaponsGrid"></div>
+      </div>
+
+      <!-- Pane 2: 5 Waves -->
+      <div class="tab-pane" id="paneWaves">
+        <div style="display:flex;gap:16px;flex-wrap:wrap;margin-bottom:14px;font-size:12.5px;font-weight:800;color:var(--ink-soft);">
+          <span><i style="display:inline-block;width:12px;height:12px;background:#38c6ff;border:1.5px solid #172047;border-radius:3px;vertical-align:middle;margin-right:5px;"></i>杂兵血量倍率</span>
+          <span><i style="display:inline-block;width:12px;height:12px;background:#ffcf52;border:1.5px solid #172047;border-radius:3px;vertical-align:middle;margin-right:5px;"></i>预期单波产出金币</span>
+          <span style="margin-left:auto;color:#dc2626;">⚠️ 所有怪物刷出前必在距玩家 ≥180px 处亮 0.8s 红叉预警</span>
+        </div>
+        <div class="wave-chart-grid">
+          <div class="wc-col">
+            <div><div class="eyebrow">WAVE 01 · 25s</div><h4>弹窗虫热身</h4></div>
+            <div class="wc-bars">
+              <div class="wc-bar-wrap"><span>1.0×</span><div class="wc-bar" style="height:40px;background:#38c6ff;"></div></div>
+              <div class="wc-bar-wrap"><span>60💰</span><div class="wc-bar" style="height:30px;background:#ffcf52;"></div></div>
+            </div>
+            <p>100% 弹窗虫。自带 2 把白武轻松起手，波末够再买 2 把并首次合蓝武。</p>
+          </div>
+          <div class="wc-col">
+            <div><div class="eyebrow">WAVE 02 · 30s</div><h4>加入广告炮台</h4></div>
+            <div class="wc-bars">
+              <div class="wc-bar-wrap"><span>1.25×</span><div class="wc-bar" style="height:52px;background:#38c6ff;"></div></div>
+              <div class="wc-bar-wrap"><span>95💰</span><div class="wc-bar" style="height:46px;background:#ffcf52;"></div></div>
+            </div>
+            <p>70% 弹窗虫 + 30% 慢弹炮台。学会躲红球，逛完店基本凑齐 5～6 槽。</p>
+          </div>
+          <div class="wc-col">
+            <div><div class="eyebrow">WAVE 03 · 35s</div><h4>胖史莱姆怪潮</h4></div>
+            <div class="wc-bars">
+              <div class="wc-bar-wrap"><span>1.55×</span><div class="wc-bar" style="height:68px;background:#38c6ff;"></div></div>
+              <div class="wc-bar-wrap"><span>140💰</span><div class="wc-bar" style="height:66px;background:#ffcf52;"></div></div>
+            </div>
+            <p>三怪齐上密度翻倍。合出 1～2 把紫武，开始体验割草爆豆爽感。</p>
+          </div>
+          <div class="wc-col boss">
+            <div><div class="eyebrow" style="color:#b45309;">WAVE 04 · 40s 精英</div><h4>Grok 红线冲锋</h4></div>
+            <div class="wc-bars">
+              <div class="wc-bar-wrap"><span>1.85×</span><div class="wc-bar" style="height:82px;background:#38c6ff;"></div></div>
+              <div class="wc-bar-wrap"><span>220💰</span><div class="wc-bar" style="height:96px;background:#ffcf52;"></div></div>
+            </div>
+            <p>t=5s Grok (720HP) 进场，0.85s 红线预警突刺。撑满过波，击杀狂爆 +80💰！</p>
+          </div>
+          <div class="wc-col boss">
+            <div><div class="eyebrow" style="color:#b45309;">WAVE 05 · 45s 关底</div><h4>Gemini 双子星猫</h4></div>
+            <div class="wc-bars">
+              <div class="wc-bar-wrap"><span>2.1×</span><div class="wc-bar" style="height:95px;background:#38c6ff;"></div></div>
+              <div class="wc-bar-wrap"><span>通关</span><div class="wc-bar" style="height:95px;background:#2dd4a7;"></div></div>
+            </div>
+            <p>t=4s 两只双子 (600HP×2) 交替发星弹并换位突进。全灭立即通关或撑满 45s 胜利！</p>
+          </div>
+        </div>
+      </div>
+
+      <!-- Pane 3: 6 Items & Level Up -->
+      <div class="tab-pane" id="paneItems">
+        <div class="items-6-grid" style="margin-bottom:16px;">
+          <div class="item-mini"><div class="item-mini-top"><strong>❤️ Token 扩容</strong><span class="w-price">30 💰</span></div><p>最大血量 +20（进下波即满血生效）</p></div>
+          <div class="item-mini"><div class="item-mini-top"><strong>💥 算力加压</strong><span class="w-price">35 💰</span></div><p>所有武器最终伤害 +18%</p></div>
+          <div class="item-mini"><div class="item-mini-top"><strong>⚡ 推理提速</strong><span class="w-price">35 💰</span></div><p>所有武器与炮台攻速 +16%</p></div>
+          <div class="item-mini"><div class="item-mini-top"><strong>🎯 精准命中</strong><span class="w-price">32 💰</span></div><p>暴击率 +12%（上限 75%，暴击 1.7×）</p></div>
+          <div class="item-mini"><div class="item-mini-top"><strong>👟 轻量化跑鞋</strong><span class="w-price">28 💰</span></div><p>移动速度 +30 px/s（躲弹更丝滑）</p></div>
+          <div class="item-mini"><div class="item-mini-top"><strong>🧲 大号磁铁</strong><span class="w-price">29 💰</span></div><p>吸豆半径 +45，金币掉落 +15%</p></div>
+        </div>
+        <div style="background:#edf4ff;border:2px solid #b8d2fb;border-radius:12px;padding:13px 16px;font-size:13px;font-weight:700;">
+          🎲 <strong>升级三选一规则</strong>：从上述 6 项基础属性随机抽 3 项不重复（随波次刷出 白 1× / 蓝 1.5× / 紫 2.2× 档位），无复杂副作用，3 秒即可做出决策。
+        </div>
+      </div>
+    </div>
+  </div>
+</section>
+
+<!-- ==================== 5. Z-ORDER & LIVE WEB AUDIO SFX LAB ==================== -->
+<section id="juice" class="band band-dark">
+  <div class="wrap">
+    <div class="sec-head">
+      <div>
+        <div class="eyebrow">04 · VISUAL READABILITY &amp; LIVE WEB AUDIO LAB</div>
+        <h2 class="sec-title">满屏不糊眼的 7 层绘制顺序 &amp; 合成音效现场试听</h2>
+      </div>
+      <p class="sec-sub">零外部音频文件、零版权风险。右边 6 个按钮已经接好了真 Web Audio 代码，直接点一下就能听见游戏里的真实音效！</p>
+    </div>
+
+    <div class="juice-grid">
+      <div class="fsm-card">
+        <div class="eyebrow">PIXIJS Z-ORDER STACK（从顶到底）</div>
+        <h3 style="font-size:18px;font-weight:900;margin-bottom:12px;">敌方红弹永远置顶，友方满屏自动降透明</h3>
+        <div class="z-stack">
+          <div class="z-row top-danger"><span><strong>Layer 7 · 敌方珊瑚红弹幕 &amp; 伤害飘字</strong>（亮白内芯+红描边）</span><span class="z-badge">最高优先级</span></div>
+          <div class="z-row"><span><strong>Layer 6 · DeepSeek 主角</strong>（核心小受击箱 r=12px，鲸尾不算挨打）</span><span class="z-badge">主角层</span></div>
+          <div class="z-row"><span><strong>Layer 5 · 怪物、Boss &amp; 6 把悬浮武器</strong>（白/蓝/紫/红光圈）</span><span class="z-badge">实体层</span></div>
+          <div class="z-row"><span><strong>Layer 4 · 友方鲸鱼弹道 &amp; 炮台</strong>（同屏 &gt;25 颗自动降透明度 0.72）</span><span class="z-badge">弹幕层</span></div>
+          <div class="z-row"><span><strong>Layer 3 · Token 经验豆（青菱形）&amp; 金币（金圆）</strong></span><span class="z-badge">掉落层</span></div>
+          <div class="z-row"><span><strong>Layer 2 · 0.8s 红叉刷怪预警 &amp; Grok/Gemini 冲锋红线</strong></span><span class="z-badge">地面预警</span></div>
+          <div class="z-row"><span><strong>Layer 1 · 1200×760 机房网格地板 &amp; 发光边界框</strong></span><span class="z-badge">背景底图</span></div>
+        </div>
+      </div>
+
+      <div class="fsm-card">
+        <div class="eyebrow" style="color:var(--gold);">INTERACTIVE SOUND LAB · 点击试听</div>
+        <h3 style="font-size:18px;font-weight:900;margin-bottom:4px;">Web Audio 零素材合成音效台</h3>
+        <p style="font-size:13px;color:rgba(215,230,255,0.76);">下面就是将要写进 <code>SoundFX.ts</code> 的同款合成算法，点一下听手感：</p>
+        <div class="sfx-pad-grid">
+          <button class="sfx-btn" data-sfx="bubble" type="button"><strong>💧 发射水泡音</strong><span>小鲸鱼水炮自动连发</span></button>
+          <button class="sfx-btn" data-sfx="laser" type="button"><strong>⚡ 深度思考激光</strong><span>高暴击清脆射线</span></button>
+          <button class="sfx-btn" data-sfx="crit" type="button"><strong>💥 暴击命中脆响</strong><span>放大金字弹出同步音效</span></button>
+          <button class="sfx-btn" data-sfx="magnet" type="button"><strong>🧲 连吃 8 颗豆（推荐点！）</strong><span>五声音阶连续升调超解压</span></button>
+          <button class="sfx-btn" data-sfx="merge" type="button"><strong>✨ 合并升星和弦</strong><span>2 合 1 升蓝/紫/红武</span></button>
+          <button class="sfx-btn" data-sfx="alarm" type="button"><strong>🚨 Grok 冲锋警报</strong><span>红线预警双短提示音</span></button>
+        </div>
+        <div class="sfx-status" id="sfxStatus">🔊 点击上方任意按钮，现场试听合成音效（正式版带全局静音开关）</div>
+      </div>
+    </div>
+  </div>
+</section>
+
+<!-- ==================== 6. 7 ENGINEERING CALLS & VERIFICATION ==================== -->
+<section id="calls" class="band">
+  <div class="wrap">
+    <div class="sec-head">
+      <div>
+        <div class="eyebrow">05 · FINAL CHECKLIST BEFORE CODING</div>
+        <h2 class="sec-title">开工前确认这 7 条默认决定，没问题就立刻建工程！</h2>
+      </div>
+      <p class="sec-sub">评审已把所有边界漏洞都堵上了，下面 7 条我替你先选了最省心稳妥的做法，有哪条想改直接说。</p>
+    </div>
+
+    <div class="calls-grid">
+      <div class="call-card"><div class="call-num">1</div><div><h4>独立子目录 game/</h4><p>代码建在 <code>ai-rogue/game/</code>，不弄乱根目录的策划案 HTML/MD 和 <code>concepts/</code> 素材。</p></div></div>
+      <div class="call-card"><div class="call-num">2</div><div><h4>桌面 Web 优先</h4><p>键盘 WASD + 鼠标拖拽/自动跟随；触屏直接复用画布拖拽，专用手机虚拟摇杆延后至 V1.1。</p></div></div>
+      <div class="call-card"><div class="call-num">3</div><div><h4>开局 2 把白武 + 波间满血</h4><p>Wave 1 自带 2 把「小鲸鱼水炮 白 Lv.1」第一秒就能爽割；离开商店进下一波自动回满血。</p></div></div>
+      <div class="call-card"><div class="call-num">4</div><div><h4>单屏全视野 + 可选 Space 冲刺</h4><p><code>1200×760</code> 一屏看全无视觉盲区；带 3s 冷却短无敌冲刺保命（不按也能纯走位过关）。</p></div></div>
+      <div class="call-card"><div class="call-num">5</div><div><h4>满 6 槽防卡手 + 防 0 武器</h4><p>6 槽全满时商店同款武器可直接买并原地自动合星；卖出按目录折后价 50%，剩 1 把时禁卖。</p></div></div>
+      <div class="call-card"><div class="call-num">6</div><div><h4>迷你炮台防膨胀规则</h4><p>每个炮台槽上限 2 座（全场封顶 10 座，满额替最老），继承伤害/暴击，攻速只加速炮台射速。</p></div></div>
+      <div class="call-card" style="grid-column: 1 / -1;"><div class="call-num">7</div><div><h4>Wave 4 &amp; Wave 5 判定规则</h4><p>Wave 4 撑满 40s 即可过波，击杀 Grok 额外狂爆 <code>+80 💰</code>；Wave 5 两只 Gemini 双子全灭立即胜利，或撑满 45s 存活通关！</p></div></div>
+    </div>
+
+    <div class="verify-strip">
+      <div>
+        <h4>✅ 自动单测验收（Vitest）</h4>
+        <p>纯 TS 逻辑层全覆盖：8 折计价、合并升星（含满槽直购合星）、禁卖最后一把武器、刷怪距玩家 ≥180px、完整 6 状态机流转。</p>
+      </div>
+      <div>
+        <h4>✅ 实机浏览器验收（Orca 实测）</h4>
+        <p><code>npm run build</code> 零报错、控制台 0 异常；实测跑通破墙开场 → Wave 1 割草 → 全图吸豆 → 升级弹窗 → 商店合星 → Grok 冲锋与 Gemini 关底。</p>
+      </div>
+    </div>
+  </div>
+</section>
+
+<footer class="site-footer">
+  <div class="wrap footer-inner">
+    <span><strong style="color:#fff;">《大肥鱼战斗爽》MVP 技术与工程设计蓝图</strong> · 已通过独立工程师评审</span>
+    <div style="display:flex;gap:16px;">
+      <a href="大肥鱼战斗爽-策划案.html">🎮 返回 MVP 玩法策划案</a>
+      <a href="docs/superpowers/specs/2026-12-26-mvp-tech-design.md">📄 完整 Markdown 规格书</a>
+    </div>
+  </div>
+</footer>
+
+<script>
+/* ================= 1. MODULE INSPECTOR ================= */
+(function initArch() {
+  const mods = {
+    data_weapons: {
+      path: "game/src/data/weapons.ts",
+      title: "4 种武器 × 4 品阶纯数据表",
+      desc: "把伤害、射速、射程、穿透、原价全部抽成结构化配置，不写死在逻辑代码里。",
+      items: [
+        "whale_gun（小鲸鱼水炮）：直线穿透 1→2→3→5",
+        "think_ray（深度思考射线）：锁最高血目标 + 高暴击 + 红装爆破",
+        "boom_whale（回旋大肥鱼）：弧线飞回，往返两段无限穿透",
+        "mini_turret（迷你分身炮台）：每槽上限 2 座、全场上限 10 座 FIFO 替换"
+      ],
+      contract: "扩展性：V1.1 新增「超武进化」只需加 evolvedForm 字段，核心逻辑零重写。"
+    },
+    data_waves: {
+      path: "game/src/data/waves.ts + enemies.ts",
+      title: "5 波刷怪表与 5 种敌人参数",
+      desc: "集中管理每波时长、刷怪频率、血量倍率和精英/Boss 进场时间点。",
+      items: [
+        "3 种基础怪：弹窗虫（快追）、广告炮台（慢红球）、胖史莱姆（高血撞击）",
+        "Wave 4 (t=5s)：Grok 精英 720HP + 击杀爆 +80 金币",
+        "Wave 5 (t=4s)：Gemini 双子 600HP × 2，全灭或撑满 45s 胜利"
+      ],
+      contract: "扩展性：V2.0 扩到 20 波只需往数组追加 15 条配置对象。"
+    },
+    data_items: {
+      path: "game/src/data/items.ts",
+      title: "6 项正向道具 & 升级三选一池",
+      desc: "统一采用标准 StatDelta 结构描述属性加成，彻底消除特判代码。",
+      items: [
+        "6 个直白属性：血量 / 伤害% / 攻速% / 暴击% / 移速 / 吸豆范围",
+        "升级三选一按波次提升蓝/紫品阶出现权重（1× / 1.5× / 2.2×）",
+        "预留 negativeDelta 字段，V1.2 加「服务器繁忙」等双刃剑道具无缝接入"
+      ],
+      contract: "扩展性：所有数值加成自动汇聚进 CombatSystem 计算公式。"
+    },
+    eng_core: {
+      path: "game/src/engine/GameEngine.ts",
+      title: "固定 60Hz 主循环与状态机权威中心",
+      desc: "零浏览器渲染依赖的纯 TypeScript 引擎核心，保证 60Hz / 120Hz / 144Hz 屏幕手感完全一致。",
+      items: [
+        "固定步进 dt = 1/60s，切后台回来自动钳制最大步长防瞬移",
+        "统一管理 6 大状态：title / playing / wave_sweep / levelup / shop / victory|gameover",
+        "以最高 15Hz 节流输出轻量 HudSnapshot 给 React，彻底隔离高频重渲染"
+      ],
+      contract: "可测性：整局状态流转可在 Vitest 里毫秒级跑完自动化验证。"
+    },
+    eng_combat: {
+      path: "game/src/engine/CombatSystem.ts",
+      title: "走位、6 槽自动开火与碰撞结算",
+      desc: "负责玩家操控手感、小受击箱公平判定和 4 类武器的弹道更新。",
+      items: [
+        "支持 WASD/方向键 + 鼠标拖拽/自动跟随 + 可选 Space 0.18s 无敌冲刺",
+        "公平小受击箱 r=12px（鲸尾与呆毛不算受击）+ 0.65s 受击无敌闪烁",
+        "6 个悬浮武器各自独立冷却、自动索敌；暴击率上限 75%、倍率 1.7×"
+      ],
+      contract: "手感核心：升级与波末吸豆都在这里产生粒子/飘字事件发给渲染层。"
+    },
+    eng_wave: {
+      path: "game/src/engine/WaveDirector.ts",
+      title: "刷怪导演与安全预警机制",
+      desc: "专门解决幸存者游戏最讨厌的「怪直接刷脸上秒人」体验痛点。",
+      items: [
+        "每只怪刷出前必须在距玩家 ≥180px 处显示 0.8s 闪烁红叉预警",
+        "倒计时归零瞬间进入 0.9s wave_sweep：清怪消弹 + 开启无敌 + 全图磁铁吸豆",
+        "吸豆期间经验跨级照常计入 pendingLevelUps，绝不吞经验"
+      ],
+      contract: "防挫败底线：波末吸豆阶段玩家绝对无敌，只享受哗啦啦吃豆快感。"
+    },
+    eng_boss: {
+      path: "game/src/engine/BossAI.ts",
+      title: "Grok & Gemini 轻量 Boss 行为状态机",
+      desc: "用清晰可控的阶段循环做出一眼看懂、躲起来很爽的守关战。",
+      items: [
+        "Grok：追击 2.2s → 地面红线瞄准 0.85s → 600px/s 高速突刺 → 0.7s 硬直喘气",
+        "Gemini ×2：中距绕行交替射 5 发扇形星弹；每 6.5s 亮 0.9s 金红线交叉换位",
+        "两只 Gemini 独立血条，先集火干掉一只立刻降低一半弹幕压力"
+      ],
+      contract: "扩展性：后续新增 Muse / Claude / GPT 只需在此注册新行为脚本。"
+    },
+    eng_shop: {
+      path: "game/src/engine/ShopSystem.ts",
+      title: "DeepSeek 8 折商店与 6 槽合并逻辑",
+      desc: "完全纯函数化，负责发牌保底、合并升星与防卡手边界。",
+      items: [
+        "每次 3 格保底：2 把武器 + 1 个道具，品阶概率随波次递增",
+        "6 槽满时若商店刷出同款同阶武器，允许直接购买并原地自动合并升星",
+        "卖出按目录折后价 50% 返还，场上仅剩 1 把武器时禁止卖出防软锁"
+      ],
+      contract: "零 Bug 保证：每一条买卖/合星/防呆边界都会写进 Vitest 单元测试。"
+    },
+    ren_pixi: {
+      path: "game/src/render/PixiStage.ts + SpriteRegistry.ts",
+      title: "PixiJS v8 GPU 舞台与精灵映射表",
+      desc: "1200×760 逻辑战场等比自适应全屏，支持未来无缝替换手绘贴图。",
+      items: [
+        "DeepSeek 直接加载优化后的 deepseek.png + 程序呼吸/摇摆/踮脚弹跳动画",
+        "怪物、武器与弹道通过 SpriteRegistry 渲染赛璐璐深蓝描边矢量",
+        "严守 7 层 Z-Order：敌方珊瑚红弹幕永远置顶，绝不被友方鲸鱼特效盖住"
+      ],
+      contract: "换皮成本极低：以后画好 Grok / Gemini 透明图，改一行 Registry 路径立刻生效。"
+    },
+    ren_juice: {
+      path: "game/src/render/JuiceFX.ts",
+      title: "割草打击感「榨汁」特效层",
+      desc: "让 5 波 MVP 一上手就有正经商业独立游戏爽感的秘密武器。",
+      items: [
+        "受击 0.1s 纯白闪烁 + 击退 + 暴击黄色放大飘字",
+        "奔跑脚底水花、怪物爆裂粒子、满地吸豆发光拖尾",
+        "Grok 冲锋与主角受击触发轻量 4～8px 镜头微震"
+      ],
+      contract: "性能保护：同屏友方子弹 >25 颗自动降透明度至 0.72，既炫又清澈。"
+    },
+    aud_sfx: {
+      path: "game/src/audio/SoundFX.ts",
+      title: "Web Audio 零素材合成音效器",
+      desc: "几百行纯代码实时合成，零加载耗时、零版权问题，下方可直接试听。",
+      items: [
+        "发射水泡、思考激光、暴击脆响、受击低沉闷响",
+        "吃豆五声音阶连续升调（200ms 内连吃音高一路爬升，最多 12 阶）",
+        "合并升星三和弦、Grok 红线双短警报 + 全局一键静音开关"
+      ],
+      contract: "体验加倍：比静音割草爽感直接翻倍，且未来随时可换成专业音频文件。"
+    },
+    ui_overlays: {
+      path: "game/src/ui/*.tsx",
+      title: "React + CSS 精致覆盖层 UI",
+      desc: "叠在 PixiJS 画布上方，用网页技术做出最丝滑的土豆兄弟式商店交互。",
+      items: [
+        "TitleOverlay：可拍碎的收费高墙开场，点一下立刻进 Wave 1",
+        "HudOverlay：顶部波次倒计时、血条/经验条/金币、冲刺冷却、鼠标跟随与静音开关",
+        "LevelUpModal & ShopModal：波末排队三选一 + 发光可合并 6 槽商店 + 结算重开页"
+      ],
+      contract: "清晰美观：商店卡片悬停、合星闪光、8 折标签全部零痛点实现。"
+    }
+  };
+
+  const btns = Array.from(document.querySelectorAll(".mod-btn"));
+  const box = document.getElementById("modInspector");
+  function show(key) {
+    const m = mods[key];
+    btns.forEach(b => b.classList.toggle("active", b.dataset.mod === key));
+    box.innerHTML = `
+      <span class="ins-path">${m.path}</span>
+      <h3>${m.title}</h3>
+      <p>${m.desc}</p>
+      <ul class="ins-list">${m.items.map(i => `<li>${i}</li>`).join("")}</ul>
+      <div class="ins-contract">💡 ${m.contract}</div>
+    `;
+  }
+  btns.forEach(b => b.addEventListener("click", () => show(b.dataset.mod)));
+  show("data_weapons");
+})();
+
+/* ================= 2. INTERACTIVE STATE MACHINE ================= */
+(function initFsm() {
+  const steps = [
+    { tag: "STATE 01 · TITLE", text: "简洁版拍碎权限高墙开场（首次点击同步解锁 Web Audio 音效）；Wave 1 开局自带 2 把「小鲸鱼水炮 白 Lv.1」与 80 满血。" },
+    { tag: "STATE 02 · PLAYING", text: "25～45 秒割草战斗：纯走位 + 6 把悬浮武器自动索敌开火；刷怪前有 0.8s 红叉预警。吃满经验只攒 pendingLevelUps，绝不中途弹窗打断走位！" },
+    { tag: "STATE 03 · WAVE SWEEP (0.9s)", text: "倒计时归零瞬间清除敌弹和剩余杂兵、开启玩家无敌，触发全图大磁铁把满地经验豆和金币哗啦啦全吸进身体（连升音效超解压）！" },
+    { tag: "STATE 04 · LEVEL UP", text: "如果本波升了 N 级，这里依次弹出 N 次「属性三选一」弹窗（显示剩余次数），每次 3 秒选完立即生效。" },
+    { tag: "STATE 05 · 3-SLOT SHOP", text: "进入 DeepSeek 8 折 3 格商店（保底 2 武 + 1 道具）：买武器、同款 2 合 1 升星、满 6 槽同款直购自动合星；点击「进入下一波」自动回满血！" },
+    { tag: "STATE 06 · VICTORY / GAMEOVER", text: "Wave 5 双子全灭或撑满 45s 弹出通关战报（血量归零则弹出阵亡复盘），展示击杀数与最高伤害武器，一键秒开下一把！" }
+  ];
+  const nodes = Array.from(document.querySelectorAll(".fsm-node"));
+  const tagEl = document.getElementById("fsmTag"), textEl = document.getElementById("fsmText");
+  let cur = 0;
+  function select(i) {
+    cur = i;
+    nodes.forEach((n, idx) => n.classList.toggle("active", idx === cur));
+    tagEl.textContent = steps[cur].tag;
+    textEl.textContent = steps[cur].text;
+  }
+  nodes.forEach(n => n.addEventListener("click", () => select(Number(n.dataset.fsm))));
+  document.getElementById("fsmStepBtn").addEventListener("click", () => select((cur + 1) % steps.length));
+  document.getElementById("fsmResetBtn").addEventListener("click", () => select(0));
+})();
+
+/* ================= 3. BALANCE EXPLORER ================= */
+(function initBalance() {
+  const tabBtns = Array.from(document.querySelectorAll("#balTabs .tab-btn"));
+  const panes = Array.from(document.querySelectorAll(".tab-pane"));
+  tabBtns.forEach(b => b.addEventListener("click", () => {
+    tabBtns.forEach(x => x.classList.toggle("active", x === b));
+    panes.forEach(p => p.classList.toggle("active", p.id === b.dataset.pane));
+  }));
+
+  const weapons = [
+    { name: "🐋 小鲸鱼水炮", dmg: [18,30,48,78], cd: [0.78,0.68,0.56,0.44], price: [35,60,105,175], note: ["穿透 1 怪 · 直线万金油主力","穿透 2 怪 · 射速明显提升","穿透 3 怪 · 鲸鱼体积变大","穿透 5 怪 · 满屏穿透割草"] },
+    { name: "⚡ 深度思考射线", dmg: [28,46,74,120], cd: [1.15,1.00,0.85,0.68], price: [42,72,122,205], note: ["额外暴击 +15% · 锁最高血目标","额外暴击 +22% · 专点精英","额外暴击 +30% · 高频重击","额外暴击 +40% · 命中附带 70px 爆破！"] },
+    { name: "🌀 回旋大肥鱼", dmg: [20,34,54,86], cd: [1.25,1.12,0.96,0.80], price: [40,68,118,195], note: ["无限穿透 · 去程回程各伤 1 次","弧线扩大 · 清杂兵效率飙升","高频回旋 · 围剿怪海利器","巨型回旋 · 双段暴击清场"] },
+    { name: "🛰️ 迷你分身炮台", dmg: [12,20,32,52], cd: [0.65,0.55,0.45,0.35], price: [44,75,128,215], note: ["存在 8s · 每槽上限 2 座 (全场≤10)","存在 9s · 继承伤害%与暴击","存在 10s · 攻速只加速炮台射击","存在 12s · 满场炮台自动收割"] }
+  ];
+  const grid = document.getElementById("weaponsGrid");
+  const tBtns = Array.from(document.querySelectorAll(".t-btn"));
+  function renderTier(t) {
+    tBtns.forEach(b => b.classList.toggle("active", Number(b.dataset.tier) === t));
+    grid.innerHTML = weapons.map(w => {
+      const d = w.dmg[t], cd = w.cd[t], disc = Math.round(w.price[t] * 0.8), sell = Math.round(disc * 0.5);
+      const dmgPct = Math.min(100, Math.round((d / 120) * 100));
+      const spdPct = Math.min(100, Math.round(((1.4 - cd) / 1.1) * 100));
+      return `
+        <div class="w-card">
+          <div class="w-top"><strong>${w.name}</strong><span class="w-price">8折 ${disc}💰 · 卖 ${sell}💰</span></div>
+          <div class="bar-row"><span>单发伤害</span><div class="bar-bg"><div class="bar-fill" style="width:${dmgPct}%"></div></div><span>${d}</span></div>
+          <div class="bar-row"><span>攻击频率</span><div class="bar-bg"><div class="bar-fill gold" style="width:${spdPct}%"></div></div><span>${cd}s</span></div>
+          <div class="w-note">${w.note[t]}</div>
+        </div>
+      `;
+    }).join("");
+  }
+  tBtns.forEach(b => b.addEventListener("click", () => renderTier(Number(b.dataset.tier))));
+  renderTier(0);
+})();
+
+/* ================= 4. LIVE WEB AUDIO SYNTH LAB ================= */
+(function initSfxLab() {
+  let ctx = null;
+  const statusEl = document.getElementById("sfxStatus");
+  function ac() {
+    if (!ctx) ctx = new (window.AudioContext || window.webkitAudioContext)();
+    if (ctx.state === "suspended") ctx.resume();
+    return ctx;
+  }
+  function tone(freqStart, freqEnd, dur, type, vol, delay = 0) {
+    const a = ac(), now = a.currentTime + delay;
+    const o = a.createOscillator(), g = a.createGain();
+    o.type = type; o.frequency.setValueAtTime(freqStart, now);
+    if (freqEnd !== freqStart) o.frequency.exponentialRampToValueAtTime(Math.max(40, freqEnd), now + dur);
+    g.gain.setValueAtTime(0.0001, now);
+    g.gain.linearRampToValueAtTime(vol, now + 0.01);
+    g.gain.exponentialRampToValueAtTime(0.0001, now + dur);
+    o.connect(g); g.connect(a.destination);
+    o.start(now); o.stop(now + dur + 0.02);
+  }
+  const handlers = {
+    bubble: () => { tone(360, 740, 0.09, "sine", 0.14); statusEl.textContent = "🔊 播放：💧 发射水泡音（360Hz → 740Hz 短正弦上滑）"; },
+    laser: () => { tone(1180, 320, 0.14, "triangle", 0.13); statusEl.textContent = "🔊 播放：⚡ 深度思考激光（1180Hz → 320Hz 锐利三角波）"; },
+    crit: () => { tone(620, 1240, 0.07, "square", 0.08); tone(930, 1560, 0.11, "sine", 0.12, 0.04); statusEl.textContent = "🔊 播放：💥 暴击命中脆响（双频叠响）"; },
+    magnet: () => {
+      const pent = [523, 587, 659, 784, 880, 1046, 1175, 1318];
+      pent.forEach((f, i) => tone(f, f * 1.06, 0.09, "sine", 0.11, i * 0.065));
+      statusEl.textContent = "🔊 播放：🧲 连吃 8 颗豆（五声音阶连续升调 — 波末全图吸豆就是这个爽感！）";
+    },
+    merge: () => {
+      [523, 659, 784, 1046].forEach((f, i) => tone(f, f, 0.22, "triangle", 0.12, i * 0.055));
+      statusEl.textContent = "🔊 播放：✨ 合并升星和弦（C 大调琶音叮咚）";
+    },
+    alarm: () => {
+      tone(440, 560, 0.14, "sawtooth", 0.08, 0);
+      tone(440, 560, 0.14, "sawtooth", 0.08, 0.18);
+      statusEl.textContent = "🔊 播放：🚨 Grok 冲锋警报（双短促锯齿波提醒走位）";
+    }
+  };
+  document.querySelectorAll(".sfx-btn").forEach(b => b.addEventListener("click", () => handlers[b.dataset.sfx]()));
+})();
+
+/* ================= 5. SCROLL SPY ================= */
+(function initSpy() {
+  const links = Array.from(document.querySelectorAll(".nav-links a"));
+  const secs = links.map(a => document.querySelector(a.getAttribute("href"))).filter(Boolean);
+  const io = new IntersectionObserver(es => {
+    for (const e of es) if (e.isIntersecting) {
+      const id = "#" + e.target.id;
+      links.forEach(a => a.classList.toggle("active", a.getAttribute("href") === id));
+    }
+  }, { rootMargin: "-30% 0px -60% 0px" });
+  secs.forEach(s => io.observe(s));
+})();
+</script>
+</body>
+</html>
