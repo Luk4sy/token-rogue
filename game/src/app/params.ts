@@ -4,6 +4,8 @@ export const SCENES = [
 export type Scene = (typeof SCENES)[number];
 
 export interface AppParams {
+  /** 用假引擎；指定了场景也算，因为场景只有假引擎才有 */
+  fakeEngine: boolean;
   /** 直达的假引擎场景；null = 从标题页正常开始 */
   scene: Scene | null;
   /** 固定种子；null = 每局随机 */
@@ -20,6 +22,7 @@ export function parseParams(search: string): AppParams {
   const rawSeed = q.get("seed");
   const seed = rawSeed !== null && /^\d+$/.test(rawSeed) ? Number(rawSeed) : null;
   return {
+    fakeEngine: q.get("engine") === "fake" || scene !== null,
     scene,
     seed: seed !== null && seed <= 0xffffffff ? seed : null,
     debugView: q.get("view") === "debug",

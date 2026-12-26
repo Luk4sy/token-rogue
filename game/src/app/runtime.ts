@@ -1,5 +1,7 @@
 import { createSoundPlayer } from "../audio";
 import type { AppSettings } from "../contract/types";
+import { gameContent } from "../data";
+import { createEngine } from "../engine";
 import { createRenderer } from "../render";
 import { createDebugRenderer } from "./dev/debugRenderer";
 import { createEventLog } from "./dev/eventLog";
@@ -14,8 +16,7 @@ export type Runtime = ReturnType<typeof createRuntime>;
 export function createRuntime(params: AppParams, host: HTMLElement, onError: (message: string) => void) {
   const renderer = params.debugView ? createDebugRenderer() : createRenderer();
   const sound = createSoundPlayer();
-  // 阶段 2 在这里换成真引擎
-  const engine = createFakeEngine(params.scene);
+  const engine = params.fakeEngine ? createFakeEngine(params.scene) : createEngine(gameContent);
   const listeners = new AbortController();
   const { signal } = listeners;
   const eventLog = createEventLog();

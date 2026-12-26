@@ -14,11 +14,12 @@
   </head>
   <body>
     <h1>灰盒开发页</h1>
-    <p>全部使用假引擎。美术未交付时正式画面是空的，UI 未交付时没有按钮，可用线框画面和开发面板代替。</p>
+    <p>场景表全部使用假引擎，不能用来判断手感和数值。美术未交付时正式画面是空的，UI 未交付时没有按钮，可用线框画面和开发面板代替。</p>
+    <p>真引擎：<a href="/">正式入口</a>｜<a href="/?view=debug&amp;panel=1">线框画面加开发面板</a>｜<a href="/?view=debug&amp;panel=1&amp;seed=1">同上，固定种子 1</a></p>
     <table id="scenes"><tr><th>场景</th><th>美术</th><th>UI</th><th>音效</th></tr></table>
     <ul>
       <li>美术：<code>render/</code> 的画面加开发面板。UI：线框画面加 <code>ui/</code> 的界面。音效：线框画面加开发面板，进页面后先点一下解锁声音。</li>
-      <li>参数可自由组合：<code>scene=</code> 场景，<code>view=debug</code> 线框画面，<code>panel=1</code> 开发面板，<code>seed=数字</code> 固定种子。</li>
+      <li>参数可自由组合：<code>engine=fake</code> 假引擎，<code>scene=</code> 场景（自动用假引擎），<code>view=debug</code> 线框画面，<code>panel=1</code> 开发面板，<code>seed=数字</code> 固定种子。</li>
       <li><code>battle</code> 和 <code>stress</code> 不会死、也不会结束；<code>battle</code> 里贴着主角来回晃的红弹只供检查层级。<code>sweep</code> 先打 5 秒再吸豆。</li>
       <li>场景只作用于第一次开局，点「重开」后是正常的一局，会死，也会进商店。</li>
       <li>操作：WASD 或方向键移动，按住画布左键跟随，Space 或 Shift 冲刺，Esc 或 P 暂停。</li>

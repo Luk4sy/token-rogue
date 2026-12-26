@@ -55,7 +55,7 @@ export function createDebugRenderer(): StageRenderer {
         ctx.lineTo(x - 12, y + 12);
         ctx.stroke();
       }
-      for (const p of state.pickups) circle(...at(p), p.radius, p.kind === "xp" ? "#22d3ee" : "#fbbf24");
+      for (const p of state.pickups) circle(...at(p), 6, p.kind === "xp" ? "#22d3ee" : "#fbbf24");
       for (const p of state.projectiles) {
         if (p.faction === "player") circle(...at(p), p.radius, TIER_COLORS[(p.tier ?? 1) - 1]!);
       }

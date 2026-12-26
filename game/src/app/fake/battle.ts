@@ -62,7 +62,7 @@ export function addBug(battle: Battle, p: { x: number; y: number }): EnemyState 
 }
 export function addPickup(battle: Battle, p: { x: number; y: number }, kind: PickupState["kind"]) {
   battle.state.pickups.push({
-    ...body(battle.state, p, 6), kind, value: kind === "xp" ? 2 : 3, attracted: false,
+    ...body(battle.state, p, 0), kind, value: kind === "xp" ? 2 : 3, attracted: false,
   });
 }
 export function addMarker(battle: Battle, ticksLeft = MARKER_TICKS): GameEvent {
