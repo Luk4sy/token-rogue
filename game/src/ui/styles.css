@@ -1,0 +1,906 @@
+/* 灰盒 UI 样式：全部限定在 .ui-root 下，根节点 pointer-events: none 不挡画布 */
+
+.ui-root,
+.ui-root * {
+  box-sizing: border-box;
+}
+
+.ui-root {
+  position: fixed;
+  inset: 0;
+  pointer-events: none;
+  color: #e2e8f0;
+  font-family: system-ui, -apple-system, "PingFang SC", "Microsoft YaHei", sans-serif;
+  user-select: none;
+}
+
+/* ───────────── 通用按钮与标签 ───────────── */
+
+.ui-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  border: 1px solid #334155;
+  border-radius: 8px;
+  background: #1e293b;
+  color: #f1f5f9;
+  font: inherit;
+  font-size: 14px;
+  font-weight: 600;
+  line-height: 1.2;
+  padding: 8px 14px;
+  cursor: pointer;
+  transition: background-color 0.12s ease, border-color 0.12s ease, transform 0.08s ease;
+}
+
+.ui-btn:hover {
+  background: #283548;
+  border-color: #475569;
+}
+
+.ui-btn:active {
+  transform: translateY(1px);
+}
+
+.ui-btn-primary {
+  background: #0284c7;
+  border-color: #38bdf8;
+  color: #ffffff;
+}
+
+.ui-btn-primary:hover {
+  background: #0369a1;
+  border-color: #7dd3fc;
+}
+
+.ui-btn-accent {
+  background: #0f4c75;
+  border-color: #38bdf8;
+  color: #e0f2fe;
+}
+
+.ui-btn-accent:hover {
+  background: #155e8a;
+}
+
+.ui-btn-danger {
+  background: #7f1d1d;
+  border-color: #f87171;
+  color: #fee2e2;
+}
+
+.ui-btn-danger:hover {
+  background: #991b1b;
+}
+
+.ui-btn-ghost {
+  background: rgba(15, 23, 42, 0.88);
+  border-color: #334155;
+  color: #cbd5e1;
+}
+
+.ui-btn-ghost.is-active {
+  border-color: #38bdf8;
+  color: #e0f2fe;
+  background: rgba(14, 116, 144, 0.35);
+}
+
+.ui-btn-muted {
+  background: rgba(51, 65, 85, 0.72);
+  border-color: #64748b;
+  color: #94a3b8;
+}
+
+.ui-btn-blocked,
+.ui-btn.is-blocked {
+  background: rgba(30, 41, 59, 0.65);
+  border-color: #334155;
+  color: #64748b;
+  cursor: not-allowed;
+}
+
+.ui-btn-blocked:hover,
+.ui-btn.is-blocked:hover {
+  background: rgba(30, 41, 59, 0.65);
+  border-color: #475569;
+  transform: none;
+}
+
+.ui-btn-lg {
+  font-size: 16px;
+  padding: 12px 24px;
+}
+
+.ui-btn-sm {
+  font-size: 13px;
+  padding: 6px 11px;
+}
+
+.ui-btn-xs {
+  font-size: 12px;
+  padding: 4px 8px;
+  border-radius: 6px;
+}
+
+.ui-pill {
+  display: inline-flex;
+  align-items: center;
+  padding: 3px 10px;
+  border-radius: 999px;
+  font-size: 12px;
+  font-weight: 600;
+  background: rgba(30, 41, 59, 0.9);
+  border: 1px solid #334155;
+  color: #cbd5e1;
+}
+
+.ui-pill-accent {
+  background: rgba(14, 165, 233, 0.2);
+  border-color: #38bdf8;
+  color: #7dd3fc;
+}
+
+/* ───────────── 遮罩弹窗（开场 / 暂停 / 结算） ───────────── */
+
+.ui-overlay {
+  position: fixed;
+  inset: 0;
+  pointer-events: auto;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: rgba(5, 10, 20, 0.76);
+  padding: 20px;
+}
+
+.ui-title-overlay {
+  background: radial-gradient(circle at 50% 35%, rgba(14, 116, 144, 0.28), rgba(5, 10, 20, 0.92));
+}
+
+.ui-modal {
+  width: min(460px, 100%);
+  background: #0f172a;
+  border: 1px solid #334155;
+  border-radius: 14px;
+  padding: 28px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 16px;
+  box-shadow: 0 20px 50px rgba(0, 0, 0, 0.55);
+}
+
+.ui-badge-row {
+  display: flex;
+  gap: 8px;
+}
+
+.ui-title-heading {
+  margin: 0;
+  font-size: 38px;
+  font-weight: 800;
+  letter-spacing: 1px;
+  color: #f8fafc;
+}
+
+.ui-title-sub {
+  margin: 0;
+  font-size: 15px;
+  color: #94a3b8;
+  text-align: center;
+}
+
+.ui-controls-hint {
+  width: 100%;
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 6px 14px;
+  padding: 10px 12px;
+  border-radius: 8px;
+  background: rgba(15, 23, 42, 0.7);
+  border: 1px solid #1e293b;
+  font-size: 12px;
+  color: #94a3b8;
+}
+
+.ui-title-toggles,
+.ui-pause-toggles {
+  display: flex;
+  gap: 10px;
+}
+
+.ui-modal-title {
+  margin: 0;
+  font-size: 26px;
+  font-weight: 800;
+}
+
+.ui-modal-sub {
+  margin: 0;
+  font-size: 14px;
+  color: #94a3b8;
+  text-align: center;
+}
+
+.ui-modal-actions {
+  width: 100%;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+/* ───────────── 战斗 HUD ───────────── */
+
+.ui-hud {
+  position: fixed;
+  inset: 0;
+  pointer-events: none;
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  padding: 12px 16px;
+}
+
+.ui-hud-top {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+  pointer-events: none;
+}
+
+.ui-hud-panel {
+  pointer-events: auto;
+  background: rgba(15, 23, 42, 0.86);
+  border: 1px solid #334155;
+  border-radius: 10px;
+  padding: 8px 12px;
+}
+
+.ui-hud-vitals {
+  width: 264px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.ui-meter-row {
+  display: grid;
+  grid-template-columns: 42px 1fr auto;
+  align-items: center;
+  gap: 8px;
+  font-size: 12px;
+}
+
+.ui-meter-label {
+  font-weight: 700;
+  color: #cbd5e1;
+}
+
+.ui-meter-track {
+  height: 10px;
+  border-radius: 999px;
+  background: #1e293b;
+  overflow: hidden;
+  border: 1px solid #334155;
+}
+
+.ui-meter-fill {
+  height: 100%;
+  border-radius: 999px;
+  transition: width 0.08s linear;
+}
+
+.ui-meter-hp {
+  background: linear-gradient(90deg, #ef4444, #f87171);
+}
+
+.ui-meter-xp {
+  background: linear-gradient(90deg, #06b6d4, #38bdf8);
+}
+
+.ui-meter-dash {
+  background: linear-gradient(90deg, #0ea5e9, #67e8f9);
+}
+
+.ui-meter-boss {
+  background: linear-gradient(90deg, #dc2626, #fb923c);
+}
+
+.ui-meter-val {
+  font-variant-numeric: tabular-nums;
+  font-weight: 700;
+  color: #f8fafc;
+  min-width: 58px;
+  text-align: right;
+}
+
+.ui-hud-gold-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+
+.ui-gold-badge {
+  font-size: 14px;
+  font-weight: 700;
+  color: #fcd34d;
+  font-variant-numeric: tabular-nums;
+}
+
+.ui-hud-center {
+  pointer-events: none;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 6px;
+}
+
+.ui-hud-wave {
+  display: flex;
+  align-items: baseline;
+  gap: 12px;
+  padding: 6px 16px;
+}
+
+.ui-hud-wave.is-urgent {
+  border-color: #f87171;
+  background: rgba(127, 29, 29, 0.82);
+}
+
+.ui-wave-label {
+  font-size: 13px;
+  font-weight: 700;
+  color: #cbd5e1;
+}
+
+.ui-wave-timer {
+  font-size: 24px;
+  font-weight: 800;
+  font-variant-numeric: tabular-nums;
+  color: #f8fafc;
+}
+
+.ui-sweep-banner {
+  pointer-events: none;
+  padding: 4px 12px;
+  border-radius: 999px;
+  background: rgba(14, 116, 144, 0.88);
+  border: 1px solid #38bdf8;
+  font-size: 12px;
+  font-weight: 700;
+  color: #e0f2fe;
+}
+
+.ui-boss-list {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  width: 320px;
+}
+
+.ui-boss-bar {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.ui-boss-head {
+  display: flex;
+  justify-content: space-between;
+  font-size: 12px;
+  font-weight: 700;
+  color: #fecaca;
+}
+
+.ui-boss-track {
+  height: 12px;
+}
+
+.ui-hud-actions {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.ui-hud-bottom {
+  display: flex;
+  align-items: flex-end;
+  justify-content: flex-start;
+  pointer-events: none;
+}
+
+.ui-dash-box {
+  width: 176px;
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+}
+
+.ui-dash-box.is-ready {
+  border-color: #38bdf8;
+}
+
+.ui-dash-head {
+  display: flex;
+  justify-content: space-between;
+  font-size: 12px;
+  font-weight: 700;
+  color: #cbd5e1;
+}
+
+.ui-dash-box.is-ready .ui-dash-head span:last-child {
+  color: #67e8f9;
+}
+
+/* ───────────── 商店（1280×720 一屏放完，无滚动无裁切） ───────────── */
+
+.ui-shop {
+  position: fixed;
+  inset: 0;
+  pointer-events: auto;
+  background: rgba(6, 12, 24, 0.96);
+  padding: 14px 20px;
+  display: grid;
+  grid-template-rows: auto minmax(0, 1fr) auto;
+  gap: 12px;
+}
+
+.ui-shop-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 8px 14px;
+  background: #0f172a;
+  border: 1px solid #334155;
+  border-radius: 10px;
+}
+
+.ui-shop-title-group {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+}
+
+.ui-shop-title {
+  margin: 0;
+  font-size: 20px;
+  font-weight: 800;
+  color: #f8fafc;
+  white-space: nowrap;
+}
+
+.ui-shop-notice {
+  font-size: 13px;
+  font-weight: 700;
+  color: #fca5a5;
+  background: rgba(127, 29, 29, 0.65);
+  border: 1px solid #f87171;
+  border-radius: 6px;
+  padding: 2px 10px;
+  opacity: 0;
+  white-space: nowrap;
+}
+
+.ui-shop-notice.is-visible {
+  opacity: 1;
+}
+
+.ui-shop-header-actions {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-shrink: 0;
+}
+
+.ui-shop-gold {
+  padding: 6px 14px;
+  border-radius: 8px;
+  background: rgba(251, 191, 36, 0.14);
+  border: 1px solid #f59e0b;
+  color: #fde68a;
+  font-size: 16px;
+  font-weight: 800;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.ui-shop-reroll {
+  white-space: nowrap;
+}
+
+.ui-inline-reason {
+  font-size: 11px;
+  color: #fca5a5;
+  padding-left: 4px;
+}
+
+.ui-shop-leave {
+  white-space: nowrap;
+  padding: 8px 18px;
+}
+
+/* 中段：左侧 3 张商品卡 + 右侧 6 项属性 */
+
+.ui-shop-main {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 236px;
+  gap: 14px;
+  min-height: 0;
+}
+
+.ui-shop-cards {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 12px;
+  min-height: 0;
+}
+
+.ui-card {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 12px 14px;
+  background: #0f172a;
+  border: 2px solid #334155;
+  border-radius: 12px;
+  min-width: 0;
+}
+
+.ui-card.is-sold {
+  opacity: 0.58;
+}
+
+.ui-card-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.ui-card-title-wrap {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+
+.ui-card-icon {
+  font-size: 24px;
+  line-height: 1;
+  flex-shrink: 0;
+}
+
+.ui-card-name {
+  font-size: 16px;
+  font-weight: 800;
+  color: #f8fafc;
+}
+
+.ui-tier-badge {
+  display: inline-flex;
+  align-items: center;
+  padding: 2px 8px;
+  border-radius: 6px;
+  font-size: 12px;
+  font-weight: 700;
+  white-space: nowrap;
+  flex-shrink: 0;
+}
+
+.ui-tier-badge-sm {
+  font-size: 11px;
+  padding: 1px 6px;
+}
+
+.ui-item-badge {
+  color: #6ee7b7;
+  background: rgba(16, 185, 129, 0.16);
+}
+
+.ui-card-desc {
+  margin: 0;
+  font-size: 13px;
+  line-height: 1.35;
+  color: #94a3b8;
+}
+
+.ui-card-stats {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+}
+
+.ui-card-stat-line {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 5px 10px;
+  border-radius: 6px;
+  background: rgba(30, 41, 59, 0.85);
+  font-size: 13px;
+  line-height: 1.25;
+}
+
+.ui-statline-label {
+  color: #cbd5e1;
+}
+
+.ui-statline-val {
+  font-weight: 700;
+  color: #f8fafc;
+  font-variant-numeric: tabular-nums;
+}
+
+.ui-card-merge-hint {
+  padding: 5px 10px;
+  border-radius: 6px;
+  background: rgba(14, 165, 233, 0.16);
+  border: 1px solid #38bdf8;
+  color: #7dd3fc;
+  font-size: 12px;
+  font-weight: 700;
+  text-align: center;
+}
+
+.ui-card-footer {
+  margin-top: auto;
+  padding-top: 4px;
+}
+
+.ui-card-buy {
+  width: 100%;
+  padding: 9px 10px;
+  font-size: 14px;
+}
+
+/* 右侧属性面板 */
+
+.ui-shop-stats {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 12px;
+  background: #0f172a;
+  border: 1px solid #334155;
+  border-radius: 12px;
+}
+
+.ui-section-title {
+  font-size: 14px;
+  font-weight: 800;
+  color: #f1f5f9;
+}
+
+.ui-stat-list {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  flex: 1;
+  justify-content: space-between;
+}
+
+.ui-stat-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 7px 10px;
+  border-radius: 7px;
+  background: rgba(30, 41, 59, 0.78);
+  font-size: 13px;
+  line-height: 1.2;
+}
+
+.ui-stat-label {
+  color: #94a3b8;
+}
+
+.ui-stat-value {
+  font-weight: 700;
+  color: #f8fafc;
+  font-variant-numeric: tabular-nums;
+}
+
+/* 底段：6 槽武器 */
+
+.ui-shop-slots-section {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 10px 14px 12px;
+  background: #0f172a;
+  border: 1px solid #334155;
+  border-radius: 12px;
+}
+
+.ui-slots-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.ui-slots-bar-left {
+  display: flex;
+  align-items: baseline;
+  gap: 12px;
+}
+
+.ui-slots-tip {
+  font-size: 12px;
+  color: #94a3b8;
+}
+
+.ui-slots-grid {
+  display: grid;
+  grid-template-columns: repeat(6, minmax(0, 1fr));
+  gap: 10px;
+}
+
+.ui-slot {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 9px 10px;
+  border-radius: 10px;
+  background: rgba(30, 41, 59, 0.72);
+  border: 2px solid #334155;
+  cursor: pointer;
+  min-width: 0;
+  transition: background-color 0.12s ease, box-shadow 0.12s ease;
+}
+
+.ui-slot:hover {
+  background: rgba(30, 41, 59, 0.95);
+}
+
+.ui-slot.is-empty {
+  border-style: dashed;
+  border-color: #334155;
+  background: rgba(15, 23, 42, 0.5);
+  cursor: default;
+}
+
+.ui-slot.is-selected {
+  box-shadow: 0 0 0 2px rgba(34, 211, 238, 0.45);
+  background: rgba(14, 116, 144, 0.25);
+}
+
+.ui-slot.is-merge-target {
+  box-shadow: 0 0 0 2px rgba(56, 189, 248, 0.55);
+  background: rgba(14, 116, 144, 0.32);
+}
+
+.ui-slot-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 4px;
+}
+
+.ui-slot-idx {
+  font-size: 11px;
+  font-weight: 700;
+  color: #94a3b8;
+}
+
+.ui-slot-empty-text {
+  flex: 1;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 12px;
+  color: #475569;
+  padding: 20px 0;
+}
+
+.ui-slot-weapon {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.ui-slot-icon {
+  font-size: 18px;
+  line-height: 1;
+  flex-shrink: 0;
+}
+
+.ui-slot-name {
+  font-size: 13px;
+  font-weight: 700;
+  color: #f8fafc;
+  line-height: 1.25;
+}
+
+.ui-slot-status {
+  font-size: 11px;
+  color: #7dd3fc;
+  min-height: 15px;
+  line-height: 1.3;
+}
+
+.ui-slot-actions {
+  display: flex;
+  gap: 6px;
+  margin-top: auto;
+}
+
+.ui-slot-actions .ui-btn {
+  flex: 1;
+  padding: 4px 4px;
+}
+
+/* ───────────── 结算页 ───────────── */
+
+.ui-result-card {
+  width: min(500px, 100%);
+}
+
+.ui-result-card.is-victory {
+  border-color: #38bdf8;
+}
+
+.ui-result-card.is-gameover {
+  border-color: #f87171;
+}
+
+.ui-result-tag {
+  font-size: 12px;
+  font-weight: 800;
+  letter-spacing: 2px;
+  color: #7dd3fc;
+}
+
+.ui-result-card.is-gameover .ui-result-tag {
+  color: #fca5a5;
+}
+
+.ui-result-title {
+  margin: 0;
+  font-size: 30px;
+  font-weight: 800;
+}
+
+.ui-result-grid {
+  width: 100%;
+  margin: 0;
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px;
+}
+
+.ui-result-item {
+  padding: 10px 12px;
+  border-radius: 8px;
+  background: rgba(30, 41, 59, 0.72);
+  border: 1px solid #334155;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.ui-result-item-wide {
+  grid-column: 1 / -1;
+}
+
+.ui-result-item dt {
+  font-size: 12px;
+  color: #94a3b8;
+}
+
+.ui-result-item dd {
+  margin: 0;
+  font-size: 16px;
+  font-weight: 700;
+  color: #f8fafc;
+  font-variant-numeric: tabular-nums;
+}

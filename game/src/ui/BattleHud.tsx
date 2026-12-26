@@ -1,0 +1,156 @@
+import type { FC, MouseEvent } from "react";
+import type { AppSettings, DeepReadonly, GamePhase, HudView, UiActions } from "../contract/types";
+import { BOSS_LABEL } from "./labels";
+
+interface BattleHudProps {
+  phase: GamePhase;
+  hud: DeepReadonly<HudView>;
+  settings: Readonly<AppSettings>;
+  actions: UiActions;
+}
+
+const clampPct = (value: number) => Math.max(0, Math.min(100, value));
+
+export const BattleHud: FC<BattleHudProps> = ({ phase, hud, settings, actions }) => {
+  const hpPct = hud.maxHp > 0 ? clampPct((hud.hp / hud.maxHp) * 100) : 0;
+  const xpPct = hud.xpNeed > 0 ? clampPct((hud.xp / hud.xpNeed) * 100) : 0;
+  const dashReady = hud.dashCooldownRatio <= 0;
+  const dashFillPct = clampPct((1 - hud.dashCooldownRatio) * 100);
+  const lowTime = phase === "playing" && hud.secondsLeft <= 5;
+  const isSweep = phase === "wave_sweep";
+
+  const blurThen = (fn: () => void) => (e: MouseEvent<HTMLButtonElement>) => {
+    e.currentTarget.blur();
+    fn();
+  };
+
+  const onToggleMute = blurThen(() => {
+    actions.setMuted(!settings.muted);
+    actions.cue("click");
+  });
+
+  const onToggleFollow = blurThen(() => {
+    actions.setFollowPointer(!settings.followPointer);
+    actions.cue("click");
+  });
+
+  const onPause = blurThen(() => {
+    const res = actions.dispatch({ type: "pause" });
+    actions.cue(res.ok ? "click" : "denied");
+  });
+
+  return (
+    <div className="ui-hud" data-testid="hud-root">
+      <div className="ui-hud-top">
+        <div className="ui-hud-panel ui-hud-vitals" data-testid="hud-vitals">
+          <div className="ui-meter-row">
+            <span className="ui-meter-label">生命</span>
+            <div className="ui-meter-track">
+              <div className="ui-meter-fill ui-meter-hp" style={{ width: `${hpPct}%` }} />
+            </div>
+            <span className="ui-meter-val" data-testid="hud-hp">
+              {hud.hp} / {hud.maxHp}
+            </span>
+          </div>
+          <div className="ui-meter-row">
+            <span className="ui-meter-label" data-testid="hud-level">
+              Lv.{hud.level}
+            </span>
+            <div className="ui-meter-track">
+              <div className="ui-meter-fill ui-meter-xp" style={{ width: `${xpPct}%` }} />
+            </div>
+            <span className="ui-meter-val" data-testid="hud-xp">
+              {hud.xp} / {hud.xpNeed}
+            </span>
+          </div>
+          <div className="ui-hud-gold-row">
+            <span className="ui-gold-badge" data-testid="hud-gold">
+              💰 {hud.gold}
+            </span>
+          </div>
+        </div>
+
+        <div className="ui-hud-center">
+          <div className={`ui-hud-panel ui-hud-wave ${lowTime ? "is-urgent" : ""}`}>
+            <span className="ui-wave-label" data-testid="hud-wave">
+              第 {hud.wave} / {hud.lastWave} 波
+            </span>
+            <span className="ui-wave-timer" data-testid="hud-timer">
+              {hud.secondsLeft}s
+            </span>
+          </div>
+          {isSweep && (
+            <div className="ui-sweep-banner" data-testid="hud-sweep">
+              波次结束 · 全图吸豆中…
+            </div>
+          )}
+          {hud.bosses.length > 0 && (
+            <div className="ui-boss-list">
+              {hud.bosses.map((boss) => {
+                const pct = boss.maxHp > 0 ? clampPct((boss.hp / boss.maxHp) * 100) : 0;
+                return (
+                  <div key={boss.id} className="ui-hud-panel ui-boss-bar">
+                    <div className="ui-boss-head">
+                      <span>{BOSS_LABEL[boss.enemyId]}</span>
+                      <span>
+                        {Math.ceil(boss.hp)} / {boss.maxHp}
+                      </span>
+                    </div>
+                    <div className="ui-meter-track ui-boss-track">
+                      <div className="ui-meter-fill ui-meter-boss" style={{ width: `${pct}%` }} />
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+          )}
+        </div>
+
+        <div className="ui-hud-panel ui-hud-actions">
+          <button
+            type="button"
+            className={`ui-btn ui-btn-sm ${settings.followPointer ? "ui-btn-accent" : "ui-btn-ghost"}`}
+            data-testid="hud-follow"
+            aria-pressed={settings.followPointer}
+            onClick={onToggleFollow}
+          >
+            跟鼠标：{settings.followPointer ? "开" : "关"}
+          </button>
+          <button
+            type="button"
+            className={`ui-btn ui-btn-sm ${settings.muted ? "ui-btn-muted" : "ui-btn-ghost"}`}
+            data-testid="hud-mute"
+            aria-pressed={settings.muted}
+            onClick={onToggleMute}
+          >
+            {settings.muted ? "🔇 静音" : "🔊 声音"}
+          </button>
+          <button
+            type="button"
+            className={`ui-btn ui-btn-sm ui-btn-ghost ${isSweep ? "is-blocked" : ""}`}
+            data-testid="hud-pause"
+            aria-disabled={isSweep}
+            onClick={onPause}
+          >
+            ⏸ 暂停
+          </button>
+        </div>
+      </div>
+
+      <div className="ui-hud-bottom">
+        <div
+          className={`ui-hud-panel ui-dash-box ${dashReady ? "is-ready" : ""}`}
+          data-testid="hud-dash"
+        >
+          <div className="ui-dash-head">
+            <span>冲刺 [Space]</span>
+            <span>{dashReady ? "就绪" : "冷却中"}</span>
+          </div>
+          <div className="ui-meter-track">
+            <div className="ui-meter-fill ui-meter-dash" style={{ width: `${dashFillPct}%` }} />
+          </div>
+        </div>
+      </div>
+    </div>
+  );
+};

@@ -1,0 +1,55 @@
+import type { BossId, DeepReadonly, RejectReason, StatsView, Tier } from "../contract/types";
+
+export interface TierMeta {
+  readonly label: string;
+  readonly color: string;
+  readonly bg: string;
+}
+
+export const TIER_META: Record<Tier, TierMeta> = {
+  1: { label: "白 Lv.1", color: "#cbd5e1", bg: "rgba(203, 213, 225, 0.14)" },
+  2: { label: "蓝 Lv.2", color: "#38bdf8", bg: "rgba(56, 189, 248, 0.16)" },
+  3: { label: "紫 Lv.3", color: "#a78bfa", bg: "rgba(167, 139, 250, 0.18)" },
+  4: { label: "红 Lv.4", color: "#fb5660", bg: "rgba(251, 86, 96, 0.18)" },
+};
+
+export const REJECT_LABEL: Record<RejectReason, string> = {
+  wrong_phase: "当前阶段不可操作",
+  invalid_target: "目标无效",
+  not_enough_gold: "金币不足",
+  already_sold: "已售出",
+  slots_full: "槽位已满",
+  not_mergeable: "无可合并武器",
+  max_tier: "已达最高阶",
+  last_weapon: "至少保留 1 把武器",
+};
+
+export const BOSS_LABEL: Record<BossId, string> = {
+  grok_elite: "Grok 精英",
+  gemini_twin: "Gemini 双子",
+};
+
+export function formatDuration(seconds: number): string {
+  const safe = Math.max(0, seconds);
+  if (safe < 60) return `${safe} 秒`;
+  const m = Math.floor(safe / 60);
+  const s = safe - m * 60;
+  return `${m} 分 ${String(s).padStart(2, "0")} 秒`;
+}
+
+export interface PlayerStatRow {
+  readonly label: string;
+  readonly value: string;
+}
+
+export function buildStatRows(stats: DeepReadonly<StatsView>): readonly PlayerStatRow[] {
+  const signedPct = (n: number) => `${n >= 0 ? "+" : ""}${n}%`;
+  return [
+    { label: "最大血量", value: `${stats.maxHp}` },
+    { label: "伤害加成", value: signedPct(stats.damagePct) },
+    { label: "攻速加成", value: signedPct(stats.attackSpeedPct) },
+    { label: "暴击率", value: `${stats.critChance}%` },
+    { label: "移动速度", value: `${stats.moveSpeed} px/s` },
+    { label: "吸豆范围", value: `${stats.pickupRadius} px` },
+  ];
+}

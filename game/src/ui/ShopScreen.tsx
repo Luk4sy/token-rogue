@@ -1,0 +1,360 @@
+import { type FC, type MouseEvent, useEffect, useState } from "react";
+import type {
+  CardView,
+  DeepReadonly,
+  GameCommand,
+  HudView,
+  RejectReason,
+  ShopView,
+  SlotIndex,
+  SlotView,
+  StatsView,
+  UiActions,
+} from "../contract/types";
+import { buildStatRows, REJECT_LABEL, TIER_META } from "./labels";
+
+interface ShopScreenProps {
+  runId: number;
+  hud: DeepReadonly<HudView>;
+  stats: DeepReadonly<StatsView>;
+  slots: DeepReadonly<readonly (SlotView | null)[]>;
+  shop: DeepReadonly<ShopView>;
+  actions: UiActions;
+}
+
+type ShopActionCommand = Exclude<GameCommand, { type: "start_run" }>;
+
+export const ShopScreen: FC<ShopScreenProps> = ({ runId, hud, stats, slots, shop, actions }) => {
+  const [selectedSlot, setSelectedSlot] = useState<SlotIndex | null>(null);
+  const [notice, setNotice] = useState<string | null>(null);
+
+  useEffect(() => {
+    setSelectedSlot(null);
+    setNotice(null);
+  }, [runId]);
+
+  const activeSelected =
+    selectedSlot !== null && slots[selectedSlot] != null ? selectedSlot : null;
+  const selectedView = activeSelected !== null ? slots[activeSelected] ?? null : null;
+
+  const deny = (reason: RejectReason) => {
+    actions.cue("denied");
+    setNotice(REJECT_LABEL[reason]);
+  };
+
+  /** 购买、刷新、合并、卖出成功的声音由引擎事件触发，UI 不再发 click；被拒时发一次 denied。 */
+  const runEconomyCommand = (command: ShopActionCommand) => {
+    const res = actions.dispatch(command);
+    if (!res.ok) {
+      deny(res.reason);
+      return;
+    }
+    setSelectedSlot(null);
+    setNotice(null);
+  };
+
+  const onBuyCard = (card: DeepReadonly<CardView>) => {
+    if (card.buyBlock !== null) {
+      deny(card.buyBlock);
+      return;
+    }
+    runEconomyCommand({ type: "buy_card", index: card.index });
+  };
+
+  const onReroll = () => {
+    if (shop.rerollBlock !== null) {
+      deny(shop.rerollBlock);
+      return;
+    }
+    runEconomyCommand({ type: "reroll_shop" });
+  };
+
+  const onMergeAll = () => {
+    if (!shop.canMergeAll) {
+      deny("not_mergeable");
+      return;
+    }
+    runEconomyCommand({ type: "merge_all" });
+  };
+
+  const onLeave = () => {
+    const res = actions.dispatch({ type: "leave_shop" });
+    if (res.ok) {
+      actions.cue("click");
+    } else {
+      deny(res.reason);
+    }
+  };
+
+  const onSlotClick = (slot: DeepReadonly<SlotView>) => {
+    if (activeSelected === null) {
+      setSelectedSlot(slot.slot);
+      setNotice(null);
+      actions.cue("click");
+      return;
+    }
+    if (activeSelected === slot.slot) {
+      setSelectedSlot(null);
+      actions.cue("click");
+      return;
+    }
+    runEconomyCommand({ type: "merge_weapons", slotA: activeSelected, slotB: slot.slot });
+  };
+
+  const onQuickMerge = (e: MouseEvent, slot: DeepReadonly<SlotView>) => {
+    e.stopPropagation();
+    const target = slot.mergeWith[0];
+    if (target === undefined) {
+      deny("not_mergeable");
+      return;
+    }
+    runEconomyCommand({ type: "merge_weapons", slotA: slot.slot, slotB: target });
+  };
+
+  const onSell = (e: MouseEvent, slot: DeepReadonly<SlotView>) => {
+    e.stopPropagation();
+    if (slot.sellBlock !== null) {
+      deny(slot.sellBlock);
+      return;
+    }
+    runEconomyCommand({ type: "sell_weapon", slot: slot.slot });
+  };
+
+  const statRows = buildStatRows(stats);
+  const equippedCount = slots.filter(Boolean).length;
+
+  return (
+    <div className="ui-shop" data-testid="shop-root">
+      <header className="ui-shop-header">
+        <div className="ui-shop-title-group">
+          <h2 className="ui-shop-title">波间商店</h2>
+          <span className="ui-pill">
+            第 {hud.wave} / {hud.lastWave} 波完成
+          </span>
+          <span className={`ui-shop-notice ${notice ? "is-visible" : ""}`} role="status">
+            {notice ?? ""}
+          </span>
+        </div>
+        <div className="ui-shop-header-actions">
+          <div className="ui-shop-gold" data-testid="shop-gold">
+            💰 {hud.gold}
+          </div>
+          <button
+            type="button"
+            className={`ui-btn ui-btn-ghost ui-shop-reroll ${shop.rerollBlock !== null ? "is-blocked" : ""}`}
+            data-testid="shop-reroll"
+            aria-disabled={shop.rerollBlock !== null}
+            onClick={onReroll}
+          >
+            <span>刷新 · 💰 {shop.rerollPrice}</span>
+            {shop.rerollBlock !== null && (
+              <span className="ui-inline-reason">{REJECT_LABEL[shop.rerollBlock]}</span>
+            )}
+          </button>
+          <button
+            type="button"
+            className="ui-btn ui-btn-primary ui-shop-leave"
+            data-testid="shop-leave"
+            onClick={onLeave}
+          >
+            {shop.isFinalShop ? "完成灰盒" : "进入下一波"}
+          </button>
+        </div>
+      </header>
+
+      <div className="ui-shop-main">
+        <section className="ui-shop-cards" aria-label="商品列表">
+          {shop.cards.map((card) => {
+            const tierMeta = card.tier !== null ? TIER_META[card.tier] : null;
+            const blocked = card.buyBlock !== null;
+            const blockReason = card.buyBlock !== null ? REJECT_LABEL[card.buyBlock] : null;
+            const buyLabel = card.sold
+              ? "已售出"
+              : blocked
+                ? `💰 ${card.price} · ${blockReason}`
+                : card.mergeIntoSlot !== null
+                  ? `💰 ${card.price} · 购买升阶`
+                  : `💰 ${card.price} · 购买`;
+
+            return (
+              <article
+                key={card.index}
+                className={`ui-card ${card.sold ? "is-sold" : ""} ${blocked ? "is-blocked" : ""}`}
+                style={tierMeta ? { borderColor: tierMeta.color } : undefined}
+                data-testid={`shop-card-${card.index}`}
+              >
+                <div className="ui-card-head">
+                  <div className="ui-card-title-wrap">
+                    <span className="ui-card-icon" aria-hidden="true">
+                      {card.icon}
+                    </span>
+                    <span className="ui-card-name">{card.name}</span>
+                  </div>
+                  {tierMeta ? (
+                    <span
+                      className="ui-tier-badge"
+                      style={{ color: tierMeta.color, backgroundColor: tierMeta.bg }}
+                    >
+                      {tierMeta.label}
+                    </span>
+                  ) : (
+                    <span className="ui-tier-badge ui-item-badge">道具</span>
+                  )}
+                </div>
+
+                <p className="ui-card-desc">{card.description}</p>
+
+                <ul className="ui-card-stats">
+                  {card.statLines.map((line, lineIdx) => (
+                    <li key={`${line.label}-${lineIdx}`} className="ui-card-stat-line">
+                      <span className="ui-statline-label">{line.label}</span>
+                      <span className="ui-statline-val">{line.value}</span>
+                    </li>
+                  ))}
+                </ul>
+
+                {card.mergeIntoSlot !== null && !card.sold && (
+                  <div className="ui-card-merge-hint" data-testid={`shop-card-merge-${card.index}`}>
+                    满槽直购：与槽 {card.mergeIntoSlot + 1} 合并升阶
+                  </div>
+                )}
+
+                <div className="ui-card-footer">
+                  <button
+                    type="button"
+                    className={`ui-btn ui-card-buy ${blocked ? "ui-btn-blocked" : "ui-btn-accent"}`}
+                    data-testid={`shop-buy-${card.index}`}
+                    aria-disabled={blocked}
+                    onClick={() => onBuyCard(card)}
+                  >
+                    {buyLabel}
+                  </button>
+                </div>
+              </article>
+            );
+          })}
+        </section>
+
+        <aside className="ui-shop-stats" aria-label="当前属性">
+          <div className="ui-section-title">当前属性</div>
+          <div className="ui-stat-list">
+            {statRows.map((row, idx) => (
+              <div key={row.label} className="ui-stat-row" data-testid={`shop-stat-${idx}`}>
+                <span className="ui-stat-label">{row.label}</span>
+                <span className="ui-stat-value">{row.value}</span>
+              </div>
+            ))}
+          </div>
+        </aside>
+      </div>
+
+      <section className="ui-shop-slots-section" aria-label="武器槽">
+        <div className="ui-slots-bar">
+          <div className="ui-slots-bar-left">
+            <span className="ui-section-title">武器槽（{equippedCount} / 6）</span>
+            <span className="ui-slots-tip">
+              {activeSelected !== null
+                ? `已选槽 ${activeSelected + 1}，请点击同款同阶槽位合并（再点取消）`
+                : "点选两把同款同阶武器可合并，或点一键合并"}
+            </span>
+          </div>
+          <button
+            type="button"
+            className={`ui-btn ui-btn-sm ${shop.canMergeAll ? "ui-btn-accent" : "ui-btn-blocked"}`}
+            data-testid="shop-merge-all"
+            aria-disabled={!shop.canMergeAll}
+            onClick={onMergeAll}
+          >
+            一键合并
+          </button>
+        </div>
+
+        <div className="ui-slots-grid">
+          {slots.map((slot, idx) => {
+            if (!slot) {
+              return (
+                <div key={idx} className="ui-slot is-empty" data-testid={`shop-slot-${idx}`}>
+                  <div className="ui-slot-head">
+                    <span className="ui-slot-idx">槽 {idx + 1}</span>
+                  </div>
+                  <div className="ui-slot-empty-text">空槽位</div>
+                </div>
+              );
+            }
+
+            const tierMeta = TIER_META[slot.tier];
+            const isSelected = activeSelected === slot.slot;
+            const isTarget =
+              selectedView !== null &&
+              !isSelected &&
+              selectedView.mergeWith.includes(slot.slot);
+            const canMerge = slot.mergeWith.length > 0;
+            const sellBlocked = slot.sellBlock !== null;
+
+            return (
+              <div
+                key={idx}
+                className={`ui-slot ${isSelected ? "is-selected" : ""} ${isTarget ? "is-merge-target" : ""}`}
+                style={{ borderColor: isSelected || isTarget ? "#22d3ee" : tierMeta.color }}
+                data-testid={`shop-slot-${idx}`}
+                onClick={() => onSlotClick(slot)}
+              >
+                <div className="ui-slot-head">
+                  <span className="ui-slot-idx">槽 {slot.slot + 1}</span>
+                  <span
+                    className="ui-tier-badge ui-tier-badge-sm"
+                    style={{ color: tierMeta.color, backgroundColor: tierMeta.bg }}
+                  >
+                    {tierMeta.label}
+                  </span>
+                </div>
+
+                <div className="ui-slot-weapon">
+                  <span className="ui-slot-icon" aria-hidden="true">
+                    {slot.icon}
+                  </span>
+                  <span className="ui-slot-name">{slot.name}</span>
+                </div>
+
+                <div className="ui-slot-status">
+                  {isSelected
+                    ? "已选中"
+                    : isTarget
+                      ? `点此合并→槽 ${Math.min(activeSelected!, slot.slot) + 1}`
+                      : canMerge
+                        ? `可合槽 ${slot.mergeWith.map((s) => s + 1).join("/")}`
+                        : slot.tier === 4
+                          ? "最高品阶"
+                          : "\u00A0"}
+                </div>
+
+                <div className="ui-slot-actions">
+                  {canMerge && (
+                    <button
+                      type="button"
+                      className="ui-btn ui-btn-xs ui-btn-accent"
+                      data-testid={`shop-slot-merge-${slot.slot}`}
+                      onClick={(e) => onQuickMerge(e, slot)}
+                    >
+                      合并
+                    </button>
+                  )}
+                  <button
+                    type="button"
+                    className={`ui-btn ui-btn-xs ${sellBlocked ? "ui-btn-blocked" : "ui-btn-ghost"}`}
+                    data-testid={`shop-slot-sell-${slot.slot}`}
+                    aria-disabled={sellBlocked}
+                    title={sellBlocked ? REJECT_LABEL[slot.sellBlock!] : `卖出得 ${slot.sellPrice} 金币`}
+                    onClick={(e) => onSell(e, slot)}
+                  >
+                    {sellBlocked ? "不可卖" : `卖 +${slot.sellPrice}`}
+                  </button>
+                </div>
+              </div>
+            );
+          })}
+        </div>
+      </section>
+    </div>
+  );
+};
