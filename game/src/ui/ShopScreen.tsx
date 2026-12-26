@@ -1,4 +1,4 @@
-import { type FC, type MouseEvent, useEffect, useState } from "react";
+import { type FC, type KeyboardEvent, type MouseEvent, useEffect, useState } from "react";
 import type {
   CardView,
   DeepReadonly,
@@ -86,7 +86,7 @@ export const ShopScreen: FC<ShopScreenProps> = ({ runId, hud, stats, slots, shop
     }
   };
 
-  const onSlotClick = (slot: DeepReadonly<SlotView>) => {
+  const onSlotActivate = (slot: DeepReadonly<SlotView>) => {
     if (activeSelected === null) {
       setSelectedSlot(slot.slot);
       setNotice(null);
@@ -99,6 +99,27 @@ export const ShopScreen: FC<ShopScreenProps> = ({ runId, hud, stats, slots, shop
       return;
     }
     runEconomyCommand({ type: "merge_weapons", slotA: activeSelected, slotB: slot.slot });
+  };
+
+  const onSlotKeyDown = (e: KeyboardEvent<HTMLButtonElement>, slot: DeepReadonly<SlotView>) => {
+    if (e.key === "Enter" || e.key === " ") {
+      e.preventDefault();
+      e.stopPropagation();
+      onSlotActivate(slot);
+    } else if (e.key === "Escape" && activeSelected !== null) {
+      e.preventDefault();
+      e.stopPropagation();
+      setSelectedSlot(null);
+      actions.cue("click");
+    }
+  };
+
+  const onShopKeyDown = (e: KeyboardEvent<HTMLDivElement>) => {
+    if (e.key === "Escape" && activeSelected !== null) {
+      e.preventDefault();
+      setSelectedSlot(null);
+      actions.cue("click");
+    }
   };
 
   const onQuickMerge = (e: MouseEvent, slot: DeepReadonly<SlotView>) => {
@@ -124,7 +145,7 @@ export const ShopScreen: FC<ShopScreenProps> = ({ runId, hud, stats, slots, shop
   const equippedCount = slots.filter(Boolean).length;
 
   return (
-    <div className="ui-shop" data-testid="shop-root">
+    <div className="ui-shop" data-testid="shop-root" onKeyDown={onShopKeyDown}>
       <header className="ui-shop-header">
         <div className="ui-shop-title-group">
           <h2 className="ui-shop-title">波间商店</h2>
@@ -254,8 +275,8 @@ export const ShopScreen: FC<ShopScreenProps> = ({ runId, hud, stats, slots, shop
             <span className="ui-section-title">武器槽（{equippedCount} / 6）</span>
             <span className="ui-slots-tip">
               {activeSelected !== null
-                ? `已选槽 ${activeSelected + 1}，请点击同款同阶槽位合并（再点取消）`
-                : "点选两把同款同阶武器可合并，或点一键合并"}
+                ? `已选槽 ${activeSelected + 1}，点击或按回车/空格选同款同阶槽位合并（Esc 取消）`
+                : "点选或 Tab + 回车/空格选两把同款同阶武器合并，或点一键合并"}
             </span>
           </div>
           <button
@@ -297,36 +318,49 @@ export const ShopScreen: FC<ShopScreenProps> = ({ runId, hud, stats, slots, shop
                 className={`ui-slot ${isSelected ? "is-selected" : ""} ${isTarget ? "is-merge-target" : ""}`}
                 style={{ borderColor: isSelected || isTarget ? "#22d3ee" : tierMeta.color }}
                 data-testid={`shop-slot-${idx}`}
-                onClick={() => onSlotClick(slot)}
+                onClick={() => onSlotActivate(slot)}
               >
-                <div className="ui-slot-head">
-                  <span className="ui-slot-idx">槽 {slot.slot + 1}</span>
-                  <span
-                    className="ui-tier-badge ui-tier-badge-sm"
-                    style={{ color: tierMeta.color, backgroundColor: tierMeta.bg }}
-                  >
-                    {tierMeta.label}
-                  </span>
-                </div>
+                <button
+                  type="button"
+                  className="ui-slot-select"
+                  data-testid={`shop-slot-select-${slot.slot}`}
+                  aria-pressed={isSelected}
+                  aria-label={`槽 ${slot.slot + 1} ${slot.name} ${tierMeta.label}${isSelected ? "，已选中" : isTarget ? "，可合并目标" : ""}`}
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    onSlotActivate(slot);
+                  }}
+                  onKeyDown={(e) => onSlotKeyDown(e, slot)}
+                >
+                  <div className="ui-slot-head">
+                    <span className="ui-slot-idx">槽 {slot.slot + 1}</span>
+                    <span
+                      className="ui-tier-badge ui-tier-badge-sm"
+                      style={{ color: tierMeta.color, backgroundColor: tierMeta.bg }}
+                    >
+                      {tierMeta.label}
+                    </span>
+                  </div>
 
-                <div className="ui-slot-weapon">
-                  <span className="ui-slot-icon" aria-hidden="true">
-                    {slot.icon}
-                  </span>
-                  <span className="ui-slot-name">{slot.name}</span>
-                </div>
+                  <div className="ui-slot-weapon">
+                    <span className="ui-slot-icon" aria-hidden="true">
+                      {slot.icon}
+                    </span>
+                    <span className="ui-slot-name">{slot.name}</span>
+                  </div>
 
-                <div className="ui-slot-status">
-                  {isSelected
-                    ? "已选中"
-                    : isTarget
-                      ? `点此合并→槽 ${Math.min(activeSelected!, slot.slot) + 1}`
-                      : canMerge
-                        ? `可合槽 ${slot.mergeWith.map((s) => s + 1).join("/")}`
-                        : slot.tier === 4
-                          ? "最高品阶"
-                          : "\u00A0"}
-                </div>
+                  <div className="ui-slot-status">
+                    {isSelected
+                      ? "已选中"
+                      : isTarget
+                        ? `点此合并→槽 ${Math.min(activeSelected!, slot.slot) + 1}`
+                        : canMerge
+                          ? `可合槽 ${slot.mergeWith.map((s) => s + 1).join("/")}`
+                          : slot.tier === 4
+                            ? "最高品阶"
+                            : "\u00A0"}
+                  </div>
+                </button>
 
                 <div className="ui-slot-actions">
                   {canMerge && (

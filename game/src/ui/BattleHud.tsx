@@ -43,35 +43,38 @@ export const BattleHud: FC<BattleHudProps> = ({ phase, hud, settings, actions })
     <div className="ui-hud" data-testid="hud-root">
       <div className="ui-hud-top">
         <div className="ui-hud-panel ui-hud-vitals" data-testid="hud-vitals">
-          <div className="ui-meter-row">
+          <div className="ui-meter-inline">
             <span className="ui-meter-label">生命</span>
-            <div className="ui-meter-track">
+            <div className="ui-meter-track ui-meter-track-hp">
               <div className="ui-meter-fill ui-meter-hp" style={{ width: `${hpPct}%` }} />
             </div>
             <span className="ui-meter-val" data-testid="hud-hp">
               {hud.hp} / {hud.maxHp}
             </span>
           </div>
-          <div className="ui-meter-row">
+          <span className="ui-hud-sep" aria-hidden="true" />
+          <div className="ui-meter-inline">
             <span className="ui-meter-label" data-testid="hud-level">
               Lv.{hud.level}
             </span>
-            <div className="ui-meter-track">
+            <div className="ui-meter-track ui-meter-track-xp">
               <div className="ui-meter-fill ui-meter-xp" style={{ width: `${xpPct}%` }} />
             </div>
             <span className="ui-meter-val" data-testid="hud-xp">
               {hud.xp} / {hud.xpNeed}
             </span>
           </div>
-          <div className="ui-hud-gold-row">
-            <span className="ui-gold-badge" data-testid="hud-gold">
-              💰 {hud.gold}
-            </span>
-          </div>
+          <span className="ui-hud-sep" aria-hidden="true" />
+          <span className="ui-gold-badge" data-testid="hud-gold">
+            💰 {hud.gold}
+          </span>
         </div>
 
         <div className="ui-hud-center">
-          <div className={`ui-hud-panel ui-hud-wave ${lowTime ? "is-urgent" : ""}`}>
+          <div
+            className={`ui-hud-panel ui-hud-wave ${lowTime ? "is-urgent" : ""}`}
+            data-testid="hud-wave-panel"
+          >
             <span className="ui-wave-label" data-testid="hud-wave">
               第 {hud.wave} / {hud.lastWave} 波
             </span>
@@ -106,7 +109,7 @@ export const BattleHud: FC<BattleHudProps> = ({ phase, hud, settings, actions })
           )}
         </div>
 
-        <div className="ui-hud-panel ui-hud-actions">
+        <div className="ui-hud-actions" data-testid="hud-actions">
           <button
             type="button"
             className={`ui-btn ui-btn-sm ${settings.followPointer ? "ui-btn-accent" : "ui-btn-ghost"}`}
@@ -142,13 +145,11 @@ export const BattleHud: FC<BattleHudProps> = ({ phase, hud, settings, actions })
           className={`ui-hud-panel ui-dash-box ${dashReady ? "is-ready" : ""}`}
           data-testid="hud-dash"
         >
-          <div className="ui-dash-head">
-            <span>冲刺 [Space]</span>
-            <span>{dashReady ? "就绪" : "冷却中"}</span>
-          </div>
-          <div className="ui-meter-track">
+          <span className="ui-dash-label">冲刺 [Space]</span>
+          <div className="ui-meter-track ui-meter-track-dash">
             <div className="ui-meter-fill ui-meter-dash" style={{ width: `${dashFillPct}%` }} />
           </div>
+          <span className="ui-dash-state">{dashReady ? "就绪" : "冷却中"}</span>
         </div>
       </div>
     </div>

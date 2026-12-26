@@ -480,4 +480,67 @@ describe("商店展示、statLines 顺序与操作拒判", () => {
     expect(cue).toHaveBeenLastCalledWith("denied");
     expect(screen.getByRole("status").textContent).toBe("无可合并武器");
   });
+
+  test("武器槽支持键盘 Enter / Space 选中合并以及 Escape 取消选中", () => {
+    const { actions, dispatch, cue } = makeActions();
+    render(
+      <GameUi
+        snapshot={makeSnapshot({
+          phase: "shop",
+          slots: makeSlots(),
+          shop: {
+            cards: makeShopCards(),
+            rerollPrice: 8,
+            rerollBlock: null,
+            canMergeAll: true,
+            isFinalShop: true,
+          },
+        })}
+        settings={defaultSettings}
+        actions={actions}
+      />,
+    );
+
+    const slot0Btn = screen.getByTestId("shop-slot-select-0");
+    const slot1Btn = screen.getByTestId("shop-slot-select-1");
+    expect(slot0Btn.tagName).toBe("BUTTON");
+    expect(slot1Btn.tagName).toBe("BUTTON");
+    expect(slot0Btn.getAttribute("aria-pressed")).toBe("false");
+
+    // Enter 选中槽 0，Escape 取消选中
+    fireEvent.keyDown(slot0Btn, { key: "Enter" });
+    expect(slot0Btn.getAttribute("aria-pressed")).toBe("true");
+    expect(cue).toHaveBeenLastCalledWith("click");
+
+    fireEvent.keyDown(slot0Btn, { key: "Escape" });
+    expect(slot0Btn.getAttribute("aria-pressed")).toBe("false");
+    expect(dispatch).not.toHaveBeenCalled();
+
+    // Space 选中槽 0，再 Enter 槽 1 完成合并
+    fireEvent.keyDown(slot0Btn, { key: " " });
+    expect(slot0Btn.getAttribute("aria-pressed")).toBe("true");
+
+    fireEvent.keyDown(slot1Btn, { key: "Enter" });
+    expect(dispatch).toHaveBeenCalledTimes(1);
+    expect(dispatch).toHaveBeenCalledWith({ type: "merge_weapons", slotA: 0, slotB: 1 });
+    expect(slot0Btn.getAttribute("aria-pressed")).toBe("false");
+  });
+
+  test("HUD 纯信息面板不接收鼠标，操作按钮容器仍保留可点击按钮", () => {
+    const { actions } = makeActions();
+    render(
+      <GameUi
+        snapshot={makeSnapshot({ phase: "playing" })}
+        settings={defaultSettings}
+        actions={actions}
+      />,
+    );
+
+    for (const id of ["hud-vitals", "hud-wave-panel", "hud-dash"]) {
+      expect(screen.getByTestId(id).classList.contains("ui-hud-panel")).toBe(true);
+    }
+    const actionsBox = screen.getByTestId("hud-actions");
+    expect(actionsBox.classList.contains("ui-hud-panel")).toBe(false);
+    expect(within(actionsBox).getAllByRole("button")).toHaveLength(3);
+  });
 });

@@ -43,6 +43,12 @@
   transform: translateY(1px);
 }
 
+.ui-btn:focus-visible,
+.ui-slot-select:focus-visible {
+  outline: 2px solid #38bdf8;
+  outline-offset: 2px;
+}
+
 .ui-btn-primary {
   background: #0284c7;
   border-color: #38bdf8;
@@ -231,7 +237,7 @@
   gap: 10px;
 }
 
-/* ───────────── 战斗 HUD ───────────── */
+/* ───────────── 战斗 HUD（贴齐非可行走边带，纯信息面板不拦截鼠标） ───────────── */
 
 .ui-hud {
   position: fixed;
@@ -240,38 +246,46 @@
   display: flex;
   flex-direction: column;
   justify-content: space-between;
-  padding: 12px 16px;
+  padding: 6px 14px;
 }
 
 .ui-hud-top {
   display: flex;
   align-items: flex-start;
   justify-content: space-between;
-  gap: 12px;
+  gap: 10px;
   pointer-events: none;
 }
 
+/* 纯信息面板绝不接收鼠标，避免自动跟随时停住 */
 .ui-hud-panel {
-  pointer-events: auto;
-  background: rgba(15, 23, 42, 0.86);
-  border: 1px solid #334155;
-  border-radius: 10px;
-  padding: 8px 12px;
+  pointer-events: none;
+  background: rgba(10, 18, 34, 0.8);
+  border: 1px solid rgba(51, 65, 85, 0.9);
+  border-radius: 8px;
+  padding: 5px 10px;
 }
 
 .ui-hud-vitals {
-  width: 264px;
   display: flex;
-  flex-direction: column;
-  gap: 6px;
+  align-items: center;
+  gap: 10px;
+  height: 36px;
 }
 
-.ui-meter-row {
-  display: grid;
-  grid-template-columns: 42px 1fr auto;
+.ui-meter-inline {
+  display: flex;
   align-items: center;
-  gap: 8px;
+  gap: 6px;
   font-size: 12px;
+  white-space: nowrap;
+}
+
+.ui-hud-sep {
+  width: 1px;
+  height: 16px;
+  background: #334155;
+  flex-shrink: 0;
 }
 
 .ui-meter-label {
@@ -280,11 +294,24 @@
 }
 
 .ui-meter-track {
-  height: 10px;
+  height: 9px;
   border-radius: 999px;
   background: #1e293b;
   overflow: hidden;
   border: 1px solid #334155;
+}
+
+.ui-meter-track-hp {
+  width: 84px;
+}
+
+.ui-meter-track-xp {
+  width: 66px;
+}
+
+.ui-meter-track-dash {
+  width: 72px;
+  height: 8px;
 }
 
 .ui-meter-fill {
@@ -313,21 +340,14 @@
   font-variant-numeric: tabular-nums;
   font-weight: 700;
   color: #f8fafc;
-  min-width: 58px;
-  text-align: right;
-}
-
-.ui-hud-gold-row {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
 }
 
 .ui-gold-badge {
-  font-size: 14px;
+  font-size: 13px;
   font-weight: 700;
   color: #fcd34d;
   font-variant-numeric: tabular-nums;
+  white-space: nowrap;
 }
 
 .ui-hud-center {
@@ -335,14 +355,15 @@
   display: flex;
   flex-direction: column;
   align-items: center;
-  gap: 6px;
+  gap: 4px;
 }
 
 .ui-hud-wave {
   display: flex;
-  align-items: baseline;
-  gap: 12px;
-  padding: 6px 16px;
+  align-items: center;
+  gap: 10px;
+  height: 36px;
+  padding: 4px 14px;
 }
 
 .ui-hud-wave.is-urgent {
@@ -351,21 +372,23 @@
 }
 
 .ui-wave-label {
-  font-size: 13px;
+  font-size: 12px;
   font-weight: 700;
   color: #cbd5e1;
+  white-space: nowrap;
 }
 
 .ui-wave-timer {
-  font-size: 24px;
+  font-size: 20px;
   font-weight: 800;
+  line-height: 1;
   font-variant-numeric: tabular-nums;
   color: #f8fafc;
 }
 
 .ui-sweep-banner {
   pointer-events: none;
-  padding: 4px 12px;
+  padding: 3px 12px;
   border-radius: 999px;
   background: rgba(14, 116, 144, 0.88);
   border: 1px solid #38bdf8;
@@ -377,14 +400,15 @@
 .ui-boss-list {
   display: flex;
   flex-direction: column;
-  gap: 6px;
-  width: 320px;
+  gap: 4px;
+  width: 300px;
+  pointer-events: none;
 }
 
 .ui-boss-bar {
   display: flex;
   flex-direction: column;
-  gap: 4px;
+  gap: 3px;
 }
 
 .ui-boss-head {
@@ -396,13 +420,21 @@
 }
 
 .ui-boss-track {
-  height: 12px;
+  height: 10px;
 }
 
+/* 右上角仅按钮本体可点击，容器留白保持穿透 */
 .ui-hud-actions {
+  pointer-events: none;
   display: flex;
   align-items: center;
   gap: 6px;
+}
+
+.ui-hud-actions .ui-btn {
+  pointer-events: auto;
+  height: 36px;
+  padding: 0 10px;
 }
 
 .ui-hud-bottom {
@@ -413,25 +445,31 @@
 }
 
 .ui-dash-box {
-  width: 176px;
-  display: flex;
-  flex-direction: column;
-  gap: 5px;
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  height: 28px;
+  padding: 0 10px;
+  font-size: 12px;
+  font-weight: 700;
+  white-space: nowrap;
 }
 
 .ui-dash-box.is-ready {
   border-color: #38bdf8;
 }
 
-.ui-dash-head {
-  display: flex;
-  justify-content: space-between;
-  font-size: 12px;
-  font-weight: 700;
+.ui-dash-label {
   color: #cbd5e1;
 }
 
-.ui-dash-box.is-ready .ui-dash-head span:last-child {
+.ui-dash-state {
+  color: #94a3b8;
+  min-width: 36px;
+  text-align: right;
+}
+
+.ui-dash-box.is-ready .ui-dash-state {
   color: #67e8f9;
 }
 
@@ -777,6 +815,21 @@
 .ui-slot.is-merge-target {
   box-shadow: 0 0 0 2px rgba(56, 189, 248, 0.55);
   background: rgba(14, 116, 144, 0.32);
+}
+
+.ui-slot-select {
+  width: 100%;
+  border: 0;
+  padding: 0;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  border-radius: 6px;
 }
 
 .ui-slot-head {
