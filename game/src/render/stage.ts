@@ -25,16 +25,9 @@ function lerp(prev: number, curr: number, alpha: number): number {
   return prev + (curr - prev) * alpha;
 }
 
-/** 仅在无真实画布实现的测试环境（如 jsdom）返回 true，避免 Pixi 初始化报错阻塞集成单测 */
-function isCanvasUnavailable(): boolean {
-  if (typeof document === "undefined") return true;
-  if (typeof navigator !== "undefined" && /jsdom/i.test(navigator.userAgent)) return true;
-  try {
-    const probe = document.createElement("canvas");
-    return !(probe.getContext("webgl2") || probe.getContext("webgl") || probe.getContext("2d"));
-  } catch {
-    return true;
-  }
+export interface PixiStageOptions {
+  /** 仅在 Vitest 无画布测试模式下跳过 Pixi 初始化；真实浏览器（dev/prod）恒为 false */
+  headlessTestMode?: boolean;
 }
 
 /** 绘制机房深蓝网格地板与可行走边界框（只画一次） */
@@ -149,7 +142,8 @@ class SpritePool {
   }
 }
 
-export function createPixiStage(): StageRenderer {
+export function createPixiStage(options: PixiStageOptions = {}): StageRenderer {
+  const headlessTestMode = options.headlessTestMode ?? import.meta.env.MODE === "test";
   let app: Application | null = null;
   let fallbackCanvas: HTMLCanvasElement | null = null;
   let hostEl: HTMLElement | null = null;
@@ -581,7 +575,7 @@ export function createPixiStage(): StageRenderer {
       if (destroyed) return;
       hostEl = host;
 
-      if (isCanvasUnavailable()) {
+      if (headlessTestMode) {
         fallbackCanvas = document.createElement("canvas");
         fallbackCanvas.dataset.testid = "pixi-stage";
         fallbackCanvas.style.cssText = "display:block;width:100%;height:100%";
@@ -605,7 +599,7 @@ export function createPixiStage(): StageRenderer {
       });
 
       if (destroyed) {
-        pixi.destroy(true, { children: true });
+        pixi.destroy({ removeView: true }, { children: true, context: true });
         return;
       }
 
@@ -618,7 +612,7 @@ export function createPixiStage(): StageRenderer {
       if (destroyed) {
         textures.destroy();
         textures = null;
-        pixi.destroy(true, { children: true });
+        pixi.destroy({ removeView: true }, { children: true, context: true });
         app = null;
         return;
       }
@@ -771,7 +765,7 @@ export function createPixiStage(): StageRenderer {
         textures = null;
       }
       if (app) {
-        app.destroy(true, { children: true });
+        app.destroy({ removeView: true }, { children: true, context: true });
         app = null;
       }
       if (fallbackCanvas) {

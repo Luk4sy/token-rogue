@@ -71,7 +71,15 @@ interface TrackedEnemy {
   enemyId: EnemyId;
 }
 
+interface EnemyTextStackEntry {
+  count: number;
+  lastMs: number;
+}
+
 const MAX_DT_MS = 50;
+const ENEMY_TEXT_STAGGER_WINDOW_MS = 320;
+const ENEMY_TEXT_STAGGER_Y_STEP = 24;
+const ENEMY_TEXT_STAGGER_X_OFFSETS = [0, 20, -20, 30, -30] as const;
 
 /** 纯表现特效状态（粒子、飘字、闪白、残影、清场淡出、震屏），与 Pixi 解耦便于单测 */
 export class FxSystem {
@@ -97,6 +105,7 @@ export class FxSystem {
   private fadeCursor = 0;
   private shockwaveCursor = 0;
   private readonly prevEnemies = new Map<EntityId, TrackedEnemy>();
+  private readonly enemyTextStack = new Map<EntityId, EnemyTextStackEntry>();
 
   constructor() {
     for (let i = 0; i < MAX_PARTICLES; i++) {
@@ -133,6 +142,7 @@ export class FxSystem {
     for (const s of this.shockwaves) s.active = false;
     this.enemyFlashMs.clear();
     this.prevEnemies.clear();
+    this.enemyTextStack.clear();
     for (let i = 0; i < this.weaponRecoilMs.length; i++) this.weaponRecoilMs[i] = 0;
     this.shakeMagnitude = 0;
     this.shakeX = 0;
@@ -170,11 +180,13 @@ export class FxSystem {
         }
         case "enemy_hit": {
           this.enemyFlashMs.set(ev.id, 95);
+          const stagger = this.nextEnemyTextStagger(ev.id);
           this.spawnFloatingText(
-            ev.x + (Math.random() - 0.5) * 16,
-            ev.y - 16,
+            ev.x + stagger.offsetX + (Math.random() - 0.5) * 6,
+            ev.y - 18 + stagger.offsetY,
             ev.crit ? `${ev.damage}!` : `${ev.damage}`,
             ev.crit ? "crit" : "normal",
+            stagger.driftVx,
           );
           const count = ev.crit ? 6 : 3;
           for (let i = 0; i < count; i++) {
@@ -361,11 +373,16 @@ export class FxSystem {
       }
     }
 
-    // 衰减受击闪白与武器后坐力
+    // 衰减受击闪白、武器后坐力并清理过期飘字堆叠计数
     for (const [id, remaining] of this.enemyFlashMs) {
       const next = remaining - dtMs;
       if (next <= 0) this.enemyFlashMs.delete(id);
       else this.enemyFlashMs.set(id, next);
+    }
+    for (const [id, entry] of this.enemyTextStack) {
+      if (this.elapsedMs - entry.lastMs > ENEMY_TEXT_STAGGER_WINDOW_MS) {
+        this.enemyTextStack.delete(id);
+      }
     }
     for (let i = 0; i < this.weaponRecoilMs.length; i++) {
       const v = this.weaponRecoilMs[i] ?? 0;
@@ -473,13 +490,38 @@ export class FxSystem {
     slot.shape = shape;
   }
 
-  private spawnFloatingText(x: number, y: number, text: string, kind: FloatingTextKind): void {
+  private nextEnemyTextStagger(enemyId: EntityId): {
+    offsetX: number;
+    offsetY: number;
+    driftVx: number;
+  } {
+    const existing = this.enemyTextStack.get(enemyId);
+    const index =
+      existing && this.elapsedMs - existing.lastMs <= ENEMY_TEXT_STAGGER_WINDOW_MS
+        ? existing.count
+        : 0;
+    this.enemyTextStack.set(enemyId, { count: index + 1, lastMs: this.elapsedMs });
+
+    const slot = index % ENEMY_TEXT_STAGGER_X_OFFSETS.length;
+    const offsetX = ENEMY_TEXT_STAGGER_X_OFFSETS[slot] ?? 0;
+    const offsetY = -slot * ENEMY_TEXT_STAGGER_Y_STEP;
+    const driftVx = offsetX === 0 ? 0 : Math.sign(offsetX) * 16;
+    return { offsetX, offsetY, driftVx };
+  }
+
+  private spawnFloatingText(
+    x: number,
+    y: number,
+    text: string,
+    kind: FloatingTextKind,
+    extraVx = 0,
+  ): void {
     const slot = this.floatingTexts[this.textCursor]!;
     this.textCursor = (this.textCursor + 1) % MAX_FLOATING_TEXTS;
     slot.active = true;
     slot.x = x;
     slot.y = y;
-    slot.vx = (Math.random() - 0.5) * (kind === "crit" ? 28 : 16);
+    slot.vx = extraVx + (Math.random() - 0.5) * (kind === "crit" ? 20 : 10);
     slot.vy = kind === "crit" ? -72 : kind === "player_hit" ? -64 : -52;
     slot.ageMs = 0;
     slot.lifeMs = kind === "crit" ? 620 : kind === "player_hit" ? 680 : 480;
