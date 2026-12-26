@@ -1,6 +1,10 @@
 #!/bin/bash
 # 在 game 目录执行 bash sim/all.sh 1000，八个进程各自跑一个配置，按固定顺序输出。
 set -eu
+if (( $# > 1 )) || ! [[ ${1-1000} =~ ^[0-9]+$ ]]; then
+  echo "用法：bash sim/all.sh [种子数]" >&2
+  exit 1
+fi
 out=$(mktemp -d)
 trap 'rm -f "$out"/*.md; rmdir "$out"' EXIT
 pids=()

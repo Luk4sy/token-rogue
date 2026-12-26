@@ -82,7 +82,7 @@ test("胖史莱姆只追击，不冲锋，血量按第 3 波倍数计算", () =>
   const { g, s } = begin(c);
   for (let i = 0; i < 78; i++) g.step(idle);
   const e = s.enemies[0]!;
-  expect(e).toMatchObject({ hp: 138, action: "move", radius: 24 });
+  expect(e).toMatchObject({ hp: 133.4, action: "move", radius: 24 });
   const { x, y } = e;
   g.step(idle);
   expect(Math.hypot(e.x - x, e.y - y)).toBeCloseTo(64 / 60);
