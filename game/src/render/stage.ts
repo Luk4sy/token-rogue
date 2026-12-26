@@ -306,12 +306,16 @@ export function createPixiStage(options: PixiStageOptions = {}): StageRenderer {
           .lineTo(cap.x2 - nx * r, cap.y2 - ny * r)
           .stroke({ color: borderColor, width: 2.8, alpha: borderAlpha });
 
-        // 起点与终点精确半圆外弧
+        // 起点与终点精确半圆外弧（先 moveTo 到弧起点，避免与上一笔连出内部斜线）
+        const startA1 = cap.angle + Math.PI / 2;
+        const startA2 = cap.angle - Math.PI / 2;
         telegraphGraphic
-          .arc(cap.x1, cap.y1, r, cap.angle + Math.PI / 2, cap.angle + (Math.PI * 3) / 2)
+          .moveTo(cap.x1 + Math.cos(startA1) * r, cap.y1 + Math.sin(startA1) * r)
+          .arc(cap.x1, cap.y1, r, startA1, cap.angle + (Math.PI * 3) / 2)
           .stroke({ color: isSwap ? TWIN_COLORS[0] : borderColor, width: 2.8, alpha: borderAlpha });
         telegraphGraphic
-          .arc(cap.x2, cap.y2, r, cap.angle - Math.PI / 2, cap.angle + Math.PI / 2)
+          .moveTo(cap.x2 + Math.cos(startA2) * r, cap.y2 + Math.sin(startA2) * r)
+          .arc(cap.x2, cap.y2, r, startA2, cap.angle + Math.PI / 2)
           .stroke({ color: isSwap ? TWIN_COLORS[1] : borderColor, width: 2.8, alpha: borderAlpha });
 
         // 中心高对比警示中线与方向箭头（不超出 x1..x2）
@@ -466,11 +470,13 @@ export function createPixiStage(options: PixiStageOptions = {}): StageRenderer {
       barrel.tint = 0xffffff;
       barrel.alpha = visAlpha;
 
-      // 最后 1.5s 绘制递减残余时间警示弧
+      // 最后 1.5s 绘制递减残余时间警示弧（先 moveTo 避免多座炮台弧线相连）
       if (blinking) {
         const ratio = Math.max(0, t.ticksLeft / 90);
+        const startAngle = -Math.PI / 2;
         turretRingGraphic
-          .arc(x, y, 22, -Math.PI / 2, -Math.PI / 2 + Math.PI * 2 * ratio)
+          .moveTo(x + Math.cos(startAngle) * 22, y + Math.sin(startAngle) * 22)
+          .arc(x, y, 22, startAngle, startAngle + Math.PI * 2 * ratio)
           .stroke({ color: 0xfef08a, width: 2.2, alpha: 0.85 });
       }
     }
@@ -552,14 +558,14 @@ export function createPixiStage(options: PixiStageOptions = {}): StageRenderer {
         if (shot.kind === "enemy_star") {
           const sprite = enemyProjPool.acquire(textures.enemyStar);
           sprite.position.set(x, y);
-          const pulse = 1 + 0.08 * Math.sin(fx.elapsedMs * 0.022 + shot.id);
+          const pulse = 1 + 0.04 * Math.sin(fx.elapsedMs * 0.022 + shot.id);
           sprite.scale.set((shot.radius / 8) * pulse);
           sprite.rotation = fx.elapsedMs * 0.008 + shot.id;
           sprite.alpha = 1;
         } else {
           const sprite = enemyProjPool.acquire(textures.enemyOrb);
           sprite.position.set(x, y);
-          const pulse = 1 + 0.08 * Math.sin(fx.elapsedMs * 0.02 + shot.id);
+          const pulse = 1 + 0.04 * Math.sin(fx.elapsedMs * 0.02 + shot.id);
           sprite.scale.set((shot.radius / 7) * pulse);
           sprite.rotation = 0;
           sprite.alpha = 1;
