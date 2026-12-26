@@ -207,7 +207,7 @@ const fireEvent = (weaponId: WeaponId = "whale_gun", tier: 1 | 2 | 3 | 4 = 1): G
   targetY: 380,
 });
 
-describe("SoundPlayer（灰盒合成音效）", () => {
+describe("SoundPlayer（完整 5 波合成音效）", () => {
   test("未解锁时 handle 与 playCue 不报错、不创建 AudioContext 也不发声", () => {
     const mock = installFakeAudioContext();
     const player = createSoundPlayer();
@@ -533,20 +533,247 @@ describe("SoundPlayer（灰盒合成音效）", () => {
     player.destroy();
   });
 
-  test("灰盒不做事件（Grok 警报等）静默忽略不发声也不报错", () => {
+  test("杂兵预警、刷怪改点、普通杂兵击杀与非通关阶段切换静默不发声", () => {
     const mock = installFakeAudioContext();
     const player = createSoundPlayer();
     player.unlock();
     const ctx = mock.latest();
 
     player.handle([
-      { type: "dash_warned", telegraphId: 1, ownerId: 2, enemyId: "grok_elite" },
-      { type: "boss_dashed", id: 2, enemyId: "grok_elite" },
-      { type: "enemy_fired", id: 3, enemyId: "ad_turret", x: 100, y: 100 },
-      { type: "explosion", x: 100, y: 100, radius: 70 },
+      { type: "spawn_warned", markerId: 1, enemyId: "popup_bug", x: 100, y: 100 },
+      { type: "spawn_warned", markerId: 2, enemyId: "ad_turret", x: 200, y: 100 },
+      { type: "spawn_warned", markerId: 3, enemyId: "fat_slime", x: 300, y: 100 },
+      { type: "spawn_relocated", markerId: 1, x: 400, y: 400 },
+      { type: "enemy_killed", id: 10, enemyId: "popup_bug", x: 100, y: 100 },
+      { type: "enemy_killed", id: 11, enemyId: "fat_slime", x: 100, y: 100 },
+      { type: "phase_changed", from: "playing", to: "paused" },
+      { type: "phase_changed", from: "wave_sweep", to: "shop" },
     ]);
 
     expect(ctx.oscillators.length).toBe(0);
+    player.destroy();
+  });
+
+  test("完整 5 波全部新增音效均可触发，且不同武器与不同 Boss 参数互不相同", () => {
+    const mock = installFakeAudioContext();
+    const player = createSoundPlayer();
+    player.unlock();
+    const ctx = mock.latest();
+
+    let t = 0;
+    const capture = (events: GameEvent[]) => {
+      t += 1.0;
+      ctx.currentTime = t;
+      const before = ctx.oscillators.length;
+      player.handle(events);
+      const added = ctx.oscillators.slice(before);
+      expect(added.length).toBeGreaterThan(0);
+      for (const osc of added) {
+        expect(osc.startedAt).not.toBeNull();
+        expect(osc.stoppedAt).not.toBeNull();
+        expect(ctx.hasPathToDestination(osc)).toBe(true);
+      }
+      return added;
+    };
+
+    const sig = (oscs: FakeOscillatorNode[]) =>
+      oscs.map((o) => `${o.type}:${Math.round(o.initialFrequency())}`).join(",");
+
+    // 四种武器开火彼此区分
+    const weaponSigs = new Set([
+      sig(capture([fireEvent("whale_gun", 1)])),
+      sig(capture([fireEvent("think_ray", 1)])),
+      sig(capture([fireEvent("boom_whale", 1)])),
+      sig(capture([fireEvent("mini_turret", 1)])),
+    ]);
+    expect(weaponSigs.size).toBe(4);
+
+    // 炮台开火（轻，且 10 座同批齐射只响 1 声）
+    const turretOscs = capture(
+      Array.from({ length: 10 }, (_, i) => ({ type: "turret_fired" as const, turretId: i + 1, x: 100, y: 100 })),
+    );
+    expect(turretOscs.length).toBe(1);
+    const turretGain = [...turretOscs[0]!.outputs][0] as FakeGainNode;
+    const turretPeakVol = turretGain.gain.calls.find((c) => c.op === "linear")?.value ?? 1;
+    expect(turretPeakVol).toBeLessThanOrEqual(0.05);
+
+    // 红阶爆破（低而短，音量低于受伤声）
+    const explosionOscs = capture([{ type: "explosion", x: 500, y: 300, radius: 70 }]);
+    const hitOscs = capture([{ type: "player_hit", damage: 12, hp: 60, x: 500, y: 300 }]);
+    const expGain = [...explosionOscs[0]!.outputs][0] as FakeGainNode;
+    const hitGain = [...hitOscs[0]!.outputs][0] as FakeGainNode;
+    const expVol = expGain.gain.calls.find((c) => c.op === "linear")?.value ?? 1;
+    const hitVol = hitGain.gain.calls.find((c) => c.op === "linear")?.value ?? 0;
+    expect(expVol).toBeLessThan(hitVol);
+
+    // 敌人发射：广告炮台与双子互不相同，且与玩家武器不同
+    const adFireSig = sig(capture([{ type: "enemy_fired", id: 20, enemyId: "ad_turret", x: 200, y: 200 }]));
+    const twinFireSig = sig(capture([{ type: "enemy_fired", id: 21, enemyId: "gemini_twin", x: 300, y: 300 }]));
+    expect(adFireSig).not.toBe(twinFireSig);
+    expect(weaponSigs.has(adFireSig)).toBe(false);
+    expect(weaponSigs.has(twinFireSig)).toBe(false);
+
+    // Boss 出场：Grok 与双子不同
+    const grokSpawnSig = sig(capture([{ type: "spawn_warned", markerId: 30, enemyId: "grok_elite", x: 300, y: 300 }]));
+    const twinSpawnSig = sig(capture([{ type: "spawn_warned", markerId: 31, enemyId: "gemini_twin", x: 300, y: 300 }]));
+    expect(grokSpawnSig).not.toBe(twinSpawnSig);
+
+    // Boss 预警：Grok 红线与双子换位不同
+    const grokWarnSig = sig(capture([{ type: "dash_warned", telegraphId: 40, ownerId: 50, enemyId: "grok_elite" }]));
+    const twinWarnSig = sig(capture([{ type: "dash_warned", telegraphId: 41, ownerId: 51, enemyId: "gemini_twin" }]));
+    expect(grokWarnSig).not.toBe(twinWarnSig);
+
+    // Boss 冲锋 / 换位突进：Grok 与双子不同
+    const grokDashSig = sig(capture([{ type: "boss_dashed", id: 50, enemyId: "grok_elite" }]));
+    const twinDashSig = sig(capture([{ type: "boss_dashed", id: 51, enemyId: "gemini_twin" }]));
+    expect(grokDashSig).not.toBe(twinDashSig);
+
+    // Boss 击杀：Grok 与双子不同，且双子分两次击杀每只各响一次
+    const grokKillSig = sig(capture([{ type: "enemy_killed", id: 50, enemyId: "grok_elite", x: 300, y: 300 }]));
+    const twinKill1 = capture([{ type: "enemy_killed", id: 51, enemyId: "gemini_twin", x: 300, y: 300 }]);
+    const twinKill2 = capture([{ type: "enemy_killed", id: 52, enemyId: "gemini_twin", x: 400, y: 300 }]);
+    expect(grokKillSig).not.toBe(sig(twinKill1));
+    expect(twinKill2.length).toBe(twinKill1.length);
+
+    // 升级选中与通关胜利
+    capture([
+      {
+        type: "upgrade_chosen",
+        option: { stat: "attackSpeedPct", tier: 2, value: 15 },
+      },
+    ]);
+    capture([{ type: "phase_changed", from: "wave_sweep", to: "victory" }]);
+
+    player.destroy();
+  });
+
+  test("双子同批两条 spawn_warned、两条 boss_dashed 各只响一次", () => {
+    const mock = installFakeAudioContext();
+    const player = createSoundPlayer();
+    player.unlock();
+    const ctx = mock.latest();
+
+    ctx.currentTime = 1.0;
+    const beforeSingleSpawn = ctx.oscillators.length;
+    player.handle([{ type: "spawn_warned", markerId: 1, enemyId: "gemini_twin", x: 200, y: 200 }]);
+    const singleSpawnCount = ctx.oscillators.length - beforeSingleSpawn;
+    expect(singleSpawnCount).toBeGreaterThan(0);
+
+    ctx.currentTime = 2.0;
+    const beforeDoubleSpawn = ctx.oscillators.length;
+    player.handle([
+      { type: "spawn_warned", markerId: 2, enemyId: "gemini_twin", x: 200, y: 200 },
+      { type: "spawn_warned", markerId: 3, enemyId: "gemini_twin", x: 900, y: 500 },
+    ]);
+    expect(ctx.oscillators.length - beforeDoubleSpawn).toBe(singleSpawnCount);
+
+    ctx.currentTime = 3.0;
+    const beforeSingleDash = ctx.oscillators.length;
+    player.handle([{ type: "boss_dashed", id: 10, enemyId: "gemini_twin" }]);
+    const singleDashCount = ctx.oscillators.length - beforeSingleDash;
+    expect(singleDashCount).toBeGreaterThan(0);
+
+    ctx.currentTime = 4.0;
+    const beforeDoubleDash = ctx.oscillators.length;
+    player.handle([
+      { type: "boss_dashed", id: 10, enemyId: "gemini_twin" },
+      { type: "boss_dashed", id: 11, enemyId: "gemini_twin" },
+    ]);
+    expect(ctx.oscillators.length - beforeDoubleDash).toBe(singleDashCount);
+
+    player.destroy();
+  });
+
+  test("先塞满普通声音与高额声部，再来 dash_warned 时最高优先级警报仍会响", () => {
+    const mock = installFakeAudioContext();
+    const player = createSoundPlayer();
+    player.unlock();
+    const ctx = mock.latest();
+
+    ctx.currentTime = 1.0;
+    // 用大量开火、命中、吃豆、爆破和升级和弦彻底塞满全部声部槽位
+    player.handle([
+      fireEvent("whale_gun", 4),
+      fireEvent("think_ray", 4),
+      { type: "enemy_hit", id: 1, enemyId: "popup_bug", x: 100, y: 100, damage: 100, crit: true, weaponId: "think_ray" },
+      { type: "explosion", x: 100, y: 100, radius: 70 },
+      pickupEvent("xp"),
+      pickupEvent("gold"),
+      pickupEvent("xp"),
+      pickupEvent("gold"),
+      { type: "level_gained", level: 2 },
+      { type: "weapon_merged", weaponId: "whale_gun", tier: 4, slot: 0, fromSlot: 1 },
+    ]);
+
+    const beforeGrokWarn = ctx.oscillators.length;
+    player.handle([{ type: "dash_warned", telegraphId: 1, ownerId: 2, enemyId: "grok_elite" }]);
+    const grokAdded = ctx.oscillators.slice(beforeGrokWarn);
+    expect(grokAdded.length).toBe(2);
+    for (const osc of grokAdded) expect(ctx.hasPathToDestination(osc)).toBe(true);
+
+    const beforeTwinWarn = ctx.oscillators.length;
+    player.handle([{ type: "dash_warned", telegraphId: 2, ownerId: 3, enemyId: "gemini_twin" }]);
+    const twinAdded = ctx.oscillators.slice(beforeTwinWarn);
+    expect(twinAdded.length).toBeGreaterThanOrEqual(2);
+    for (const osc of twinAdded) expect(ctx.hasPathToDestination(osc)).toBe(true);
+
+    player.destroy();
+  });
+
+  test("重开与切波后上一局/上一波的警报、Boss 出场与击杀声不残留，静音时全部新增事件不发声", () => {
+    const mock = installFakeAudioContext();
+    const player = createSoundPlayer();
+    player.unlock();
+    const ctx = mock.latest();
+
+    // 1. 重开清理警报、Boss 出场与 Boss 击杀延迟声部
+    ctx.currentTime = 1.0;
+    player.handle([
+      { type: "dash_warned", telegraphId: 1, ownerId: 2, enemyId: "grok_elite" },
+      { type: "spawn_warned", markerId: 3, enemyId: "grok_elite", x: 300, y: 300 },
+      { type: "enemy_killed", id: 2, enemyId: "grok_elite", x: 300, y: 300 },
+    ]);
+    const delayedBeforeRestart = ctx.oscillators.filter((o) => (o.startedAt ?? 0) > 1.04);
+    expect(delayedBeforeRestart.length).toBeGreaterThan(0);
+
+    ctx.currentTime = 1.04;
+    player.handle([{ type: "run_started", runId: 2 }]);
+    for (const osc of delayedBeforeRestart) {
+      expect(ctx.hasPathToDestination(osc)).toBe(false);
+    }
+
+    // 2. 切波（wave_cleared / wave_started）清理上一波尚未开始的警报延迟音
+    ctx.currentTime = 3.0;
+    const beforeWaveWarn = ctx.oscillators.length;
+    player.handle([{ type: "dash_warned", telegraphId: 10, ownerId: 20, enemyId: "grok_elite" }]);
+    const warnOscs = ctx.oscillators.slice(beforeWaveWarn);
+    const secondBeep = warnOscs.find((o) => (o.startedAt ?? 0) > 3.05);
+    expect(secondBeep).toBeDefined();
+
+    ctx.currentTime = 3.05;
+    player.handle([{ type: "wave_cleared", wave: 4, reason: "timeout" }]);
+    expect(ctx.hasPathToDestination(secondBeep!)).toBe(false);
+
+    // 3. 静音后全部新增 5 波事件均不发声
+    player.setMuted(true);
+    const beforeMuted = ctx.oscillators.length;
+    ctx.currentTime = 5.0;
+    player.handle([
+      fireEvent("think_ray", 4),
+      fireEvent("boom_whale", 4),
+      fireEvent("mini_turret", 4),
+      { type: "turret_fired", turretId: 1, x: 100, y: 100 },
+      { type: "explosion", x: 200, y: 200, radius: 70 },
+      { type: "enemy_fired", id: 1, enemyId: "gemini_twin", x: 200, y: 200 },
+      { type: "spawn_warned", markerId: 1, enemyId: "gemini_twin", x: 200, y: 200 },
+      { type: "dash_warned", telegraphId: 1, ownerId: 2, enemyId: "grok_elite" },
+      { type: "boss_dashed", id: 2, enemyId: "grok_elite" },
+      { type: "enemy_killed", id: 2, enemyId: "grok_elite", x: 200, y: 200 },
+      { type: "upgrade_chosen", option: { stat: "maxHp", tier: 1, value: 12 } },
+      { type: "phase_changed", from: "wave_sweep", to: "victory" },
+    ]);
+    expect(ctx.oscillators.length).toBe(beforeMuted);
+
     player.destroy();
   });
 
