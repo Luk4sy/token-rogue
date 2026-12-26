@@ -1,0 +1,532 @@
+import type { EnemyId, EntityId, RenderFrame } from "../contract/types";
+import { WEAPON_SLOT_COUNT } from "../contract/types";
+
+export const MAX_PARTICLES = 180;
+export const MAX_FLOATING_TEXTS = 72;
+export const MAX_DASH_GHOSTS = 16;
+export const MAX_FADE_GHOSTS = 64;
+export const MAX_SHOCKWAVES = 24;
+
+export interface FxParticle {
+  active: boolean;
+  x: number;
+  y: number;
+  vx: number;
+  vy: number;
+  ageMs: number;
+  lifeMs: number;
+  size: number;
+  color: number;
+  shape: "dot" | "diamond";
+}
+
+export type FloatingTextKind = "normal" | "crit" | "player_hit";
+
+export interface FxFloatingText {
+  active: boolean;
+  x: number;
+  y: number;
+  vx: number;
+  vy: number;
+  ageMs: number;
+  lifeMs: number;
+  text: string;
+  kind: FloatingTextKind;
+}
+
+export interface FxDashGhost {
+  active: boolean;
+  x: number;
+  y: number;
+  flipX: number;
+  ageMs: number;
+  lifeMs: number;
+}
+
+export interface FxFadeGhost {
+  active: boolean;
+  x: number;
+  y: number;
+  radius: number;
+  enemyId: EnemyId;
+  ageMs: number;
+  lifeMs: number;
+}
+
+export interface FxShockwave {
+  active: boolean;
+  x: number;
+  y: number;
+  startRadius: number;
+  endRadius: number;
+  color: number;
+  ageMs: number;
+  lifeMs: number;
+}
+
+interface TrackedEnemy {
+  x: number;
+  y: number;
+  radius: number;
+  enemyId: EnemyId;
+}
+
+const MAX_DT_MS = 50;
+
+/** 纯表现特效状态（粒子、飘字、闪白、残影、清场淡出、震屏），与 Pixi 解耦便于单测 */
+export class FxSystem {
+  readonly particles: FxParticle[] = [];
+  readonly floatingTexts: FxFloatingText[] = [];
+  readonly dashGhosts: FxDashGhost[] = [];
+  readonly fadeGhosts: FxFadeGhost[] = [];
+  readonly shockwaves: FxShockwave[] = [];
+  readonly enemyFlashMs = new Map<EntityId, number>();
+  readonly weaponRecoilMs: number[] = Array.from({ length: WEAPON_SLOT_COUNT }, () => 0);
+
+  shakeMagnitude = 0;
+  shakeX = 0;
+  shakeY = 0;
+  elapsedMs = 0;
+
+  private lastRunId: number | null = null;
+  private dashGhostTimerMs = 0;
+  private footstepTimerMs = 0;
+  private particleCursor = 0;
+  private textCursor = 0;
+  private dashCursor = 0;
+  private fadeCursor = 0;
+  private shockwaveCursor = 0;
+  private readonly prevEnemies = new Map<EntityId, TrackedEnemy>();
+
+  constructor() {
+    for (let i = 0; i < MAX_PARTICLES; i++) {
+      this.particles.push({
+        active: false, x: 0, y: 0, vx: 0, vy: 0, ageMs: 0, lifeMs: 1, size: 4, color: 0xffffff, shape: "dot",
+      });
+    }
+    for (let i = 0; i < MAX_FLOATING_TEXTS; i++) {
+      this.floatingTexts.push({
+        active: false, x: 0, y: 0, vx: 0, vy: 0, ageMs: 0, lifeMs: 1, text: "", kind: "normal",
+      });
+    }
+    for (let i = 0; i < MAX_DASH_GHOSTS; i++) {
+      this.dashGhosts.push({ active: false, x: 0, y: 0, flipX: 1, ageMs: 0, lifeMs: 1 });
+    }
+    for (let i = 0; i < MAX_FADE_GHOSTS; i++) {
+      this.fadeGhosts.push({
+        active: false, x: 0, y: 0, radius: 15, enemyId: "popup_bug", ageMs: 0, lifeMs: 1,
+      });
+    }
+    for (let i = 0; i < MAX_SHOCKWAVES; i++) {
+      this.shockwaves.push({
+        active: false, x: 0, y: 0, startRadius: 8, endRadius: 36, color: 0xffffff, ageMs: 0, lifeMs: 1,
+      });
+    }
+  }
+
+  /** 清空全部残留特效，run_started 或切局时调用 */
+  reset(): void {
+    for (const p of this.particles) p.active = false;
+    for (const t of this.floatingTexts) t.active = false;
+    for (const g of this.dashGhosts) g.active = false;
+    for (const f of this.fadeGhosts) f.active = false;
+    for (const s of this.shockwaves) s.active = false;
+    this.enemyFlashMs.clear();
+    this.prevEnemies.clear();
+    for (let i = 0; i < this.weaponRecoilMs.length; i++) this.weaponRecoilMs[i] = 0;
+    this.shakeMagnitude = 0;
+    this.shakeX = 0;
+    this.shakeY = 0;
+    this.dashGhostTimerMs = 0;
+    this.footstepTimerMs = 0;
+  }
+
+  update(frame: RenderFrame, playerX: number, playerY: number, playerFlipX: number): void {
+    const { state, events } = frame;
+    const dtMs = Math.min(Math.max(frame.deltaMs, 0), MAX_DT_MS);
+    const dtSec = dtMs / 1000;
+
+    let restarted = this.lastRunId !== null && state.runId !== this.lastRunId;
+    for (const ev of events) {
+      if (ev.type === "run_started") {
+        restarted = true;
+        break;
+      }
+    }
+    if (restarted) {
+      this.reset();
+    }
+    this.lastRunId = state.runId;
+
+    const killedIds = new Set<EntityId>();
+    for (const ev of events) {
+      switch (ev.type) {
+        case "run_started":
+          this.reset();
+          break;
+        case "weapon_fired": {
+          this.weaponRecoilMs[ev.slot] = 110;
+          break;
+        }
+        case "enemy_hit": {
+          this.enemyFlashMs.set(ev.id, 95);
+          this.spawnFloatingText(
+            ev.x + (Math.random() - 0.5) * 16,
+            ev.y - 16,
+            ev.crit ? `${ev.damage}!` : `${ev.damage}`,
+            ev.crit ? "crit" : "normal",
+          );
+          const count = ev.crit ? 6 : 3;
+          for (let i = 0; i < count; i++) {
+            const angle = Math.random() * Math.PI * 2;
+            const speed = (ev.crit ? 115 : 80) + Math.random() * 95;
+            this.spawnParticle(
+              ev.x,
+              ev.y,
+              Math.cos(angle) * speed,
+              Math.sin(angle) * speed,
+              ev.crit ? 260 + Math.random() * 120 : 180 + Math.random() * 90,
+              ev.crit ? 5.5 : 3.8,
+              ev.crit ? (i % 2 === 0 ? 0xfde047 : 0xffffff) : (i % 2 === 0 ? 0x67e8f9 : 0xe0f2fe),
+              ev.crit ? "diamond" : "dot",
+            );
+          }
+          break;
+        }
+        case "enemy_killed": {
+          killedIds.add(ev.id);
+          this.spawnShockwave(ev.x, ev.y, 10, 42, 0xfb7185, 240);
+          for (let i = 0; i < 9; i++) {
+            const angle = (Math.PI * 2 * i) / 9 + (Math.random() - 0.5) * 0.4;
+            const speed = 90 + Math.random() * 140;
+            this.spawnParticle(
+              ev.x,
+              ev.y,
+              Math.cos(angle) * speed,
+              Math.sin(angle) * speed,
+              260 + Math.random() * 160,
+              4.5 + Math.random() * 3,
+              i % 3 === 0 ? 0xfde047 : i % 3 === 1 ? 0xfb7185 : 0x38bdf8,
+              "diamond",
+            );
+          }
+          this.bumpShake(2.2);
+          break;
+        }
+        case "player_dashed": {
+          this.spawnDashGhost(playerX, playerY, playerFlipX);
+          this.spawnShockwave(ev.x, ev.y, 12, 46, 0x67e8f9, 220);
+          const backAngle = Math.atan2(-ev.dirY, -ev.dirX);
+          for (let i = 0; i < 8; i++) {
+            const spread = (Math.random() - 0.5) * 1.1;
+            const speed = 70 + Math.random() * 110;
+            this.spawnParticle(
+              ev.x,
+              ev.y,
+              Math.cos(backAngle + spread) * speed,
+              Math.sin(backAngle + spread) * speed,
+              220 + Math.random() * 140,
+              4 + Math.random() * 3,
+              i % 2 === 0 ? 0x67e8f9 : 0xe0f2fe,
+              "dot",
+            );
+          }
+          this.bumpShake(2.0);
+          break;
+        }
+        case "player_hit": {
+          this.spawnFloatingText(ev.x, ev.y - 34, `-${ev.damage}`, "player_hit");
+          this.spawnShockwave(ev.x, ev.y, 14, 58, 0xfb7185, 260);
+          for (let i = 0; i < 10; i++) {
+            const angle = Math.random() * Math.PI * 2;
+            const speed = 100 + Math.random() * 130;
+            this.spawnParticle(
+              ev.x,
+              ev.y,
+              Math.cos(angle) * speed,
+              Math.sin(angle) * speed,
+              240 + Math.random() * 140,
+              5,
+              i % 2 === 0 ? 0xfb7185 : 0xffffff,
+              "diamond",
+            );
+          }
+          this.bumpShake(6.5);
+          break;
+        }
+        case "player_died": {
+          this.spawnShockwave(ev.x, ev.y, 14, 96, 0xf43f5e, 460);
+          for (let i = 0; i < 22; i++) {
+            const angle = (Math.PI * 2 * i) / 22 + (Math.random() - 0.5) * 0.25;
+            const speed = 80 + Math.random() * 180;
+            this.spawnParticle(
+              ev.x,
+              ev.y,
+              Math.cos(angle) * speed,
+              Math.sin(angle) * speed,
+              420 + Math.random() * 240,
+              5 + Math.random() * 3.5,
+              i % 3 === 0 ? 0xfb7185 : i % 3 === 1 ? 0x38bdf8 : 0xffffff,
+              "diamond",
+            );
+          }
+          this.bumpShake(8.0);
+          break;
+        }
+        case "pickup_collected": {
+          const color = ev.kind === "xp" ? 0x22d3ee : 0xfbbf24;
+          for (let i = 0; i < 3; i++) {
+            const angle = Math.random() * Math.PI * 2;
+            const speed = 45 + Math.random() * 65;
+            this.spawnParticle(
+              ev.x,
+              ev.y,
+              Math.cos(angle) * speed,
+              Math.sin(angle) * speed,
+              180 + Math.random() * 90,
+              3.5,
+              color,
+              "diamond",
+            );
+          }
+          break;
+        }
+        case "wave_cleared": {
+          this.spawnShockwave(playerX, playerY, 24, 150, 0x38bdf8, 420);
+          break;
+        }
+        default:
+          break;
+      }
+    }
+
+    // 敌人从状态里消失且无 enemy_killed → 波末清场淡出
+    if (!restarted && this.prevEnemies.size > 0) {
+      const aliveIds = new Set<EntityId>();
+      for (const e of state.enemies) aliveIds.add(e.id);
+      for (const [id, prev] of this.prevEnemies) {
+        if (!aliveIds.has(id) && !killedIds.has(id)) {
+          this.spawnFadeGhost(prev.x, prev.y, prev.radius, prev.enemyId);
+        }
+      }
+    }
+    this.prevEnemies.clear();
+    for (const e of state.enemies) {
+      this.prevEnemies.set(e.id, { x: e.x, y: e.y, radius: e.radius, enemyId: e.enemyId });
+    }
+
+    if (state.phase === "paused") {
+      return;
+    }
+
+    this.elapsedMs += dtMs;
+
+    // 持续态特效：冲刺残影 & 奔跑脚底水花
+    const isActivePhase = state.phase === "playing" || state.phase === "wave_sweep";
+    if (isActivePhase) {
+      if (state.player.dashTicks > 0) {
+        this.dashGhostTimerMs -= dtMs;
+        if (this.dashGhostTimerMs <= 0) {
+          this.dashGhostTimerMs = 24;
+          this.spawnDashGhost(playerX, playerY, playerFlipX);
+          this.spawnParticle(
+            playerX + (Math.random() - 0.5) * 14,
+            playerY + (Math.random() - 0.5) * 14,
+            -state.player.dashDirX * 45 + (Math.random() - 0.5) * 35,
+            -state.player.dashDirY * 45 + (Math.random() - 0.5) * 35,
+            210,
+            4,
+            0x67e8f9,
+            "dot",
+          );
+        }
+      } else {
+        this.dashGhostTimerMs = 0;
+        if (state.player.moving) {
+          this.footstepTimerMs -= dtMs;
+          if (this.footstepTimerMs <= 0) {
+            this.footstepTimerMs = 75;
+            this.spawnParticle(
+              playerX + (Math.random() - 0.5) * 16,
+              playerY + 24,
+              -state.player.facingX * 28 + (Math.random() - 0.5) * 24,
+              -12 - Math.random() * 18,
+              240 + Math.random() * 80,
+              3.2,
+              0x7dd3fc,
+              "dot",
+            );
+          }
+        }
+      }
+    }
+
+    // 衰减受击闪白与武器后坐力
+    for (const [id, remaining] of this.enemyFlashMs) {
+      const next = remaining - dtMs;
+      if (next <= 0) this.enemyFlashMs.delete(id);
+      else this.enemyFlashMs.set(id, next);
+    }
+    for (let i = 0; i < this.weaponRecoilMs.length; i++) {
+      const v = this.weaponRecoilMs[i] ?? 0;
+      this.weaponRecoilMs[i] = v > dtMs ? v - dtMs : 0;
+    }
+
+    // 步进对象池
+    const drag = Math.pow(0.06, dtSec);
+    for (const p of this.particles) {
+      if (!p.active) continue;
+      p.ageMs += dtMs;
+      if (p.ageMs >= p.lifeMs) {
+        p.active = false;
+        continue;
+      }
+      p.x += p.vx * dtSec;
+      p.y += p.vy * dtSec;
+      p.vx *= drag;
+      p.vy *= drag;
+    }
+
+    for (const t of this.floatingTexts) {
+      if (!t.active) continue;
+      t.ageMs += dtMs;
+      if (t.ageMs >= t.lifeMs) {
+        t.active = false;
+        continue;
+      }
+      t.x += t.vx * dtSec;
+      t.y += t.vy * dtSec;
+      t.vy *= Math.pow(0.2, dtSec);
+    }
+
+    for (const g of this.dashGhosts) {
+      if (!g.active) continue;
+      g.ageMs += dtMs;
+      if (g.ageMs >= g.lifeMs) g.active = false;
+    }
+
+    for (const f of this.fadeGhosts) {
+      if (!f.active) continue;
+      f.ageMs += dtMs;
+      if (f.ageMs >= f.lifeMs) f.active = false;
+    }
+
+    for (const s of this.shockwaves) {
+      if (!s.active) continue;
+      s.ageMs += dtMs;
+      if (s.ageMs >= s.lifeMs) s.active = false;
+    }
+
+    // 衰减震屏
+    if (this.shakeMagnitude > 0) {
+      this.shakeMagnitude *= Math.pow(0.0005, dtSec);
+      if (this.shakeMagnitude < 0.15) {
+        this.shakeMagnitude = 0;
+        this.shakeX = 0;
+        this.shakeY = 0;
+      } else {
+        const angle = Math.random() * Math.PI * 2;
+        this.shakeX = Math.cos(angle) * this.shakeMagnitude;
+        this.shakeY = Math.sin(angle) * this.shakeMagnitude;
+      }
+    }
+  }
+
+  hasResidualEffects(): boolean {
+    if (this.shakeMagnitude > 0 || this.shakeX !== 0 || this.shakeY !== 0) return true;
+    if (this.enemyFlashMs.size > 0) return true;
+    if (this.particles.some((p) => p.active)) return true;
+    if (this.floatingTexts.some((t) => t.active)) return true;
+    if (this.dashGhosts.some((g) => g.active)) return true;
+    if (this.fadeGhosts.some((f) => f.active)) return true;
+    if (this.shockwaves.some((s) => s.active)) return true;
+    return false;
+  }
+
+  private bumpShake(magnitude: number): void {
+    if (magnitude > this.shakeMagnitude) {
+      this.shakeMagnitude = Math.min(8, magnitude);
+    }
+  }
+
+  private spawnParticle(
+    x: number,
+    y: number,
+    vx: number,
+    vy: number,
+    lifeMs: number,
+    size: number,
+    color: number,
+    shape: "dot" | "diamond",
+  ): void {
+    const slot = this.particles[this.particleCursor]!;
+    this.particleCursor = (this.particleCursor + 1) % MAX_PARTICLES;
+    slot.active = true;
+    slot.x = x;
+    slot.y = y;
+    slot.vx = vx;
+    slot.vy = vy;
+    slot.ageMs = 0;
+    slot.lifeMs = lifeMs;
+    slot.size = size;
+    slot.color = color;
+    slot.shape = shape;
+  }
+
+  private spawnFloatingText(x: number, y: number, text: string, kind: FloatingTextKind): void {
+    const slot = this.floatingTexts[this.textCursor]!;
+    this.textCursor = (this.textCursor + 1) % MAX_FLOATING_TEXTS;
+    slot.active = true;
+    slot.x = x;
+    slot.y = y;
+    slot.vx = (Math.random() - 0.5) * (kind === "crit" ? 28 : 16);
+    slot.vy = kind === "crit" ? -72 : kind === "player_hit" ? -64 : -52;
+    slot.ageMs = 0;
+    slot.lifeMs = kind === "crit" ? 620 : kind === "player_hit" ? 680 : 480;
+    slot.text = text;
+    slot.kind = kind;
+  }
+
+  private spawnDashGhost(x: number, y: number, flipX: number): void {
+    const slot = this.dashGhosts[this.dashCursor]!;
+    this.dashCursor = (this.dashCursor + 1) % MAX_DASH_GHOSTS;
+    slot.active = true;
+    slot.x = x;
+    slot.y = y;
+    slot.flipX = flipX;
+    slot.ageMs = 0;
+    slot.lifeMs = 210;
+  }
+
+  private spawnFadeGhost(x: number, y: number, radius: number, enemyId: EnemyId): void {
+    const slot = this.fadeGhosts[this.fadeCursor]!;
+    this.fadeCursor = (this.fadeCursor + 1) % MAX_FADE_GHOSTS;
+    slot.active = true;
+    slot.x = x;
+    slot.y = y;
+    slot.radius = radius;
+    slot.enemyId = enemyId;
+    slot.ageMs = 0;
+    slot.lifeMs = 360;
+  }
+
+  private spawnShockwave(
+    x: number,
+    y: number,
+    startRadius: number,
+    endRadius: number,
+    color: number,
+    lifeMs: number,
+  ): void {
+    const slot = this.shockwaves[this.shockwaveCursor]!;
+    this.shockwaveCursor = (this.shockwaveCursor + 1) % MAX_SHOCKWAVES;
+    slot.active = true;
+    slot.x = x;
+    slot.y = y;
+    slot.startRadius = startRadius;
+    slot.endRadius = endRadius;
+    slot.color = color;
+    slot.ageMs = 0;
+    slot.lifeMs = lifeMs;
+  }
+}

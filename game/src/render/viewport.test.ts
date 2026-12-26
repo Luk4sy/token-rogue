@@ -1,0 +1,63 @@
+import { describe, expect, it } from "vitest";
+import { ARENA_HEIGHT, ARENA_WIDTH } from "../contract/types";
+import { clientToArena, computeViewport, type ViewportRect } from "./viewport";
+
+const TEST_POINTS = [
+  { name: "左上角", x: 0, y: 0 },
+  { name: "右上角", x: ARENA_WIDTH, y: 0 },
+  { name: "左下角", x: 0, y: ARENA_HEIGHT },
+  { name: "右下角", x: ARENA_WIDTH, y: ARENA_HEIGHT },
+  { name: "中心", x: ARENA_WIDTH / 2, y: ARENA_HEIGHT / 2 },
+] as const;
+
+function expectCornerAccuracy(rect: ViewportRect) {
+  const vp = computeViewport(rect.width, rect.height);
+  for (const pt of TEST_POINTS) {
+    const clientX = rect.left + vp.offsetX + pt.x * vp.scale;
+    const clientY = rect.top + vp.offsetY + pt.y * vp.scale;
+    const mapped = clientToArena(clientX, clientY, rect);
+    expect(mapped, pt.name).not.toBeNull();
+    expect(Math.abs(mapped!.x - pt.x), `${pt.name} X 误差`).toBeLessThanOrEqual(0.5);
+    expect(Math.abs(mapped!.y - pt.y), `${pt.name} Y 误差`).toBeLessThanOrEqual(0.5);
+  }
+}
+
+describe("viewport / toArena 坐标换算", () => {
+  it("宽屏适配下四角与中心误差 <= 0.5，左右黑边返回 null", () => {
+    const rect: ViewportRect = { left: 24, top: 10, width: 1920, height: 900 };
+    const vp = computeViewport(rect.width, rect.height);
+    expect(vp.offsetX).toBeGreaterThan(0);
+    expect(vp.offsetY).toBe(0);
+
+    expectCornerAccuracy(rect);
+
+    // 左侧黑边与右侧黑边均返回 null
+    expect(clientToArena(rect.left + vp.offsetX - 1, rect.top + rect.height / 2, rect)).toBeNull();
+    expect(clientToArena(rect.left + 2, rect.top + 2, rect)).toBeNull();
+    expect(
+      clientToArena(rect.left + vp.offsetX + vp.arenaPixelWidth + 1, rect.top + rect.height / 2, rect),
+    ).toBeNull();
+    expect(clientToArena(rect.left + rect.width - 2, rect.top + rect.height - 2, rect)).toBeNull();
+  });
+
+  it("窄屏适配下四角与中心误差 <= 0.5，上下黑边返回 null", () => {
+    const rect: ViewportRect = { left: 16, top: 40, width: 800, height: 1000 };
+    const vp = computeViewport(rect.width, rect.height);
+    expect(vp.offsetX).toBe(0);
+    expect(vp.offsetY).toBeGreaterThan(0);
+
+    expectCornerAccuracy(rect);
+
+    // 上侧黑边与下侧黑边均返回 null
+    expect(clientToArena(rect.left + rect.width / 2, rect.top + vp.offsetY - 1, rect)).toBeNull();
+    expect(clientToArena(rect.left + 10, rect.top + 5, rect)).toBeNull();
+    expect(
+      clientToArena(rect.left + rect.width / 2, rect.top + vp.offsetY + vp.arenaPixelHeight + 1, rect),
+    ).toBeNull();
+    expect(clientToArena(rect.left + rect.width - 10, rect.top + rect.height - 5, rect)).toBeNull();
+  });
+
+  it("容器尺寸为 0 时安全返回 null", () => {
+    expect(clientToArena(100, 100, { left: 0, top: 0, width: 0, height: 0 })).toBeNull();
+  });
+});

@@ -1,8 +1,4 @@
 import type { CreateRenderer } from "../contract/types";
+import { createPixiStage } from "./stage";
 
-export const createRenderer: CreateRenderer = () => ({
-  async mount() {},
-  render() {},
-  toArena: () => null,
-  destroy() {},
-});
+export const createRenderer: CreateRenderer = () => createPixiStage();
