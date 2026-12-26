@@ -372,9 +372,15 @@ function buildBoomWhale(renderer: Renderer, tierIndex: number, returning: boolea
     // 外旋风环
     g.circle(0, 0, 25).fill({ color: returning ? 0x22d3ee : glowColor, alpha: returning ? 0.22 : 0.16 });
     if (returning) {
-      // 回程醒目双弧旋涡（玩家一眼看出它正在高速回飞）
-      g.arc(0, 0, 24, -0.6, 1.5).stroke({ color: 0xfde047, width: 3, cap: "round" });
-      g.arc(0, 0, 24, Math.PI - 0.6, Math.PI + 1.5).stroke({ color: 0x67e8f9, width: 3, cap: "round" });
+      // 回程醒目双弧旋涡（先 moveTo 到各弧起点，避免内部连线）
+      const a1 = -0.6;
+      const a2 = Math.PI - 0.6;
+      g.moveTo(Math.cos(a1) * 24, Math.sin(a1) * 24)
+        .arc(0, 0, 24, a1, 1.5)
+        .stroke({ color: 0xfde047, width: 3, cap: "round" });
+      g.moveTo(Math.cos(a2) * 24, Math.sin(a2) * 24)
+        .arc(0, 0, 24, a2, Math.PI + 1.5)
+        .stroke({ color: 0x67e8f9, width: 3, cap: "round" });
       g.circle(0, 0, 19).stroke({ color: 0xffffff, width: 1.6, alpha: 0.75 });
     } else {
       g.circle(0, 0, 23).stroke({ color: mainColor, width: 1.8, alpha: 0.55 });
@@ -399,30 +405,32 @@ function buildTurretShot(renderer: Renderer, tierIndex: number): Texture {
   });
 }
 
-/** 广告炮台红球：高对比靶心圆（纯白亮芯 + 粗暗黑隔离圈 + 珊瑚红光环），灰度下依然最刺眼 */
+/** 广告炮台红球：实心主体紧贴判定半径 r=7（外留淡光晕），黑白靶心对比在混战与灰度下都最醒目 */
 function buildEnemyOrb(renderer: Renderer): Texture {
   return bake(renderer, (g) => {
-    g.circle(0, 0, 15).fill({ color: 0xff2a55, alpha: 0.35 });
-    g.circle(0, 0, 10.5).fill(0xff3b5c).stroke({ color: 0xffc2ce, width: 2 });
-    // 暗黑强对比环：转灰度后与白芯形成极强黑白靶心，绝不与友方弹丸混淆
-    g.circle(0, 0, 7.2).fill(0x1a030a);
-    g.circle(0, 0, 4.6).fill(0xffffff);
+    // 柔和淡光晕（不误导判定范围，但在密集混战中保持高辨识度）
+    g.circle(0, 0, 12.2).fill({ color: 0xff2a55, alpha: 0.22 });
+    // 实心主体收至接近判定半径 7（含描边外缘约 7.4）
+    g.circle(0, 0, 6.8).fill(0xff3b5c).stroke({ color: 0xffd6de, width: 1.3 });
+    // 暗黑对比环 + 极亮白芯（转灰度后仍呈清晰黑白靶心）
+    g.circle(0, 0, 4.9).fill(0x1a030a);
+    g.circle(0, 0, 3.2).fill(0xffffff);
   });
 }
 
-/** 双子星弹：高对比锐利四角星（纯白亮芯 + 暗黑描边 + 橙金锐利星芒），灰度下形态唯一 */
+/** 双子星弹：实心四角星主体收至贴近判定半径 r=8（尖角 9.2，外留淡光晕），灰度下形态唯一 */
 function buildEnemyStar(renderer: Renderer): Texture {
   return bake(renderer, (g) => {
-    // 柔和外辉光
-    g.circle(0, 0, 15).fill({ color: 0xff5722, alpha: 0.28 });
-    // 锐利四角外星
-    const outer = [0, -14, 4.5, -4.5, 14, 0, 4.5, 4.5, 0, 14, -4.5, 4.5, -14, 0, -4.5, -4.5];
-    g.poly(outer).fill(0xff5a36).stroke({ color: 0x1a030a, width: 2.6, join: "miter" });
+    // 柔和淡光晕
+    g.circle(0, 0, 12.8).fill({ color: 0xff5722, alpha: 0.2 });
+    // 实心锐利四角星（尖角 9.2、腰宽 3.8，整体视觉面积紧贴 r=8 判定圆）
+    const outer = [0, -9.2, 3.4, -3.4, 9.2, 0, 3.4, 3.4, 0, 9.2, -3.4, 3.4, -9.2, 0, -3.4, -3.4];
+    g.poly(outer).fill(0xff5a36).stroke({ color: 0x1a030a, width: 1.9, join: "miter" });
     // 内金星环
-    const mid = [0, -9, 3, -3, 9, 0, 3, 3, 0, 9, -3, 3, -9, 0, -3, -3];
+    const mid = [0, -6.2, 2.2, -2.2, 6.2, 0, 2.2, 2.2, 0, 6.2, -2.2, 2.2, -6.2, 0, -2.2, -2.2];
     g.poly(mid).fill(0xfde047);
     // 极亮白芯
-    g.circle(0, 0, 3.8).fill(0xffffff);
+    g.circle(0, 0, 2.7).fill(0xffffff);
   });
 }
 
