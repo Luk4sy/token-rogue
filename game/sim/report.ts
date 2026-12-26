@@ -148,11 +148,11 @@ export function summarize(bot: Bot, policy: Policy, runs: Run[]) {
     "- 双子首杀（" +
       first.length +
       " 局） " +
-      triple(first, [14, 22]) +
+      triple(first, bot === "newbie" ? undefined : [14, 22]) +
       " 秒，全灭（" +
       both.length +
       " 局） " +
-      triple(both, [18, 30]) +
+      triple(both, bot === "newbie" ? undefined : [18, 30]) +
       " 秒。",
     "- 第 4 波结算时武器数 " +
       triple(

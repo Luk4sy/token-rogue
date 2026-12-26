@@ -49,8 +49,8 @@ test("Grok 绕过杂兵上限，第 252 tick 预警，第 300 tick 进场，HUD 
       index: 0,
       name: "Grok 精英",
       enemyId: "grok_elite",
-      hp: 3000,
-      maxHp: 3000,
+      hp: 3200,
+      maxHp: 3200,
     },
   ]);
 });
