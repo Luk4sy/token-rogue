@@ -1,6 +1,6 @@
 # 引擎接口契约
 
-> **状态：v1.1 已冻结（2026-12-27）。** 变更办法见第 6 节；何时开工由主人决定。  
+> **状态：v1.2 已冻结（2026-12-27），覆盖完整 5 波。** 变更办法见第 6 节。  
 > **负责人**：主程。改动必须由主程提交。  
 > **规则与数值**：见 [Spec](../superpowers/specs/2026-12-26-mvp-tech-design.md)。本文不定义玩法；两边冲突时退回主策裁定。  
 > **类型的唯一来源**：[`game/src/contract/types.ts`](../../game/src/contract/types.ts)（脚手架已合并，第 5 节不再放代码）。
@@ -52,8 +52,8 @@ game/
 2. 玩家移动与冲刺。
 3. 刷怪预警推进、落地或改点。
 4. 敌人与 Boss 行为、敌方发射。
-5. 武器与炮台开火。
-6. 弹丸移动与命中，结算击杀和掉落。
+5. 武器与炮台开火。射线和爆破瞬间命中，在这一步就结算伤害、击杀和掉落。
+6. 弹丸移动与命中，结算击杀和掉落。本 tick 内已被打到 0 血的敌人不再被锁定、命中，也不再伤害玩家。
 7. 玩家受伤：汇总本 tick 全部来源（第 6 步已死的敌人不算），只取最高一次。冲刺中或 `invulnTicks > 0` 时不受伤。血量最低记为 0。
 8. 掉落吸附与拾取，结算经验和升级次数。
 9. 末尾统一判定：先看过波/通关，再看死亡。只有 `phase === "playing"` 才判定，所以每波最多触发一次。
@@ -62,7 +62,12 @@ game/
 
 **`wave_sweep` 期间**只做玩家移动（含冲刺）、掉落飞行和拾取。全部掉落视为已吸住，每 tick 飞行距离取 `max(pickupFlySpeed / 60, 剩余距离 / sweepTicksLeft)`，这样再远也能按时飞到；最后一个 tick 把剩余掉落全部入账，再切换阶段。弧线由渲染层加偏移表现。
 
-**开波重置**（`start_run` 与进入下一波的 `leave_shop`）：血量回满；第 `n` 槽冷却设为 `slotFireStaggerSec × n`；无敌、击退、冲刺及其冷却清零。玩家回到场地中心 `(600, 380)`，`prev` 等于当前位置，`moving` 为 `false`。朝向：`start_run` 设为 `(1, 0)`，`leave_shop` 保留上一波最后的朝向。最后一波之后的 `leave_shop` 进入 `victory`，不做开波重置。
+**开波重置**（`start_run` 与进入下一波的 `leave_shop`）：血量回满；第 `n` 槽冷却设为 `slotFireStaggerSec × n`；无敌、击退、冲刺及其冷却清零。玩家回到场地中心 `(600, 380)`，`prev` 等于当前位置，`moving` 为 `false`。`bossesExpected` 设为本波 `boss.count`（没有则为 0），`bossesSpawned` 归零，`clearReason` 清为 `null`。朝向：`start_run` 设为 `(1, 0)`，`leave_shop` 保留上一波最后的朝向。最后一波之后的 `leave_shop` 进入 `victory`，不做开波重置。
+
+**吸豆结束后去哪里**（在最后一个 `wave_sweep` tick 判断）：
+1. 是最后一波且 `shopAfterLastWave` 为 `false`：直接 `victory`，未选的升级作废。
+2. `levelUpEnabled` 且 `pendingLevelUps > 0`：进入 `levelup`，选完最后一次再进 `shop`。
+3. 其余进入 `shop`。商店的货在进入 `shop` 那一刻才生成。
 
 双子全灭的条件是 `bossesSpawned === bossesExpected && 存活 Boss === 0`，且 `bossesExpected > 0`。
 
@@ -101,15 +106,37 @@ game/
 
 事件顺序约定：
 - `start_run`：`run_started` → `phase_changed` → `wave_started`。
+- 选升级：`upgrade_chosen`；选完最后一次再加 `phase_changed`。
+- 进入下一波：`phase_changed` → `wave_started`。
+- 红阶射线：`weapon_fired` → 目标的 `enemy_hit` → `explosion` → 其他敌人的 `enemy_hit`。爆破的 `enemy_hit.crit` 恒为 `false`，因为它不单独判定暴击。
 - 满槽直购：`card_bought`（`slot` 为目标槽）→ `weapon_merged`（`fromSlot: null`）。
 - `merge_all`：每合并一对发一条 `weapon_merged`。
 - 敌人从状态里消失而没有 `enemy_killed`，表示波末清场，渲染层据此淡出。
+
+**表现层怎么知道发生了什么**（v1.2 逐条核对过，现有事件够用，没有新增事件类型）：
+
+| 要表现的事 | 事件 | 状态 |
+| --- | --- | --- |
+| 四种武器开火 | `weapon_fired`，按 `weaponId` 区分；射线从 `x / y` 画到 `targetX / targetY` | — |
+| 炮台放下 / 开火 / 快消失 | `weapon_fired`（`mini_turret`，目标等于自身位置）/ `turret_fired` / 无 | `turrets[].ticksLeft`、`aimX / aimY` |
+| 红阶爆破 | `explosion` | — |
+| 回旋鱼去程与回程 | 无 | `projectiles[].returning` |
+| 敌人将要开火 | 无 | `action === "move"` 且 `0 < shotCooldownTicks ≤ 18`（0.3 秒） |
+| 敌人开火 | `enemy_fired`，每次发射一条，双子五颗星弹也只有一条 | — |
+| Boss 将要出场 | `spawn_warned`，`enemyId` 是 Boss；双子两条在同一 tick | `spawnMarkers[].enemyId` |
+| 红线、换位预警 | `dash_warned`，每次预警一条；换位也只有一条 | `telegraphs[]` |
+| 冲锋、突进开始 | `boss_dashed`；换位时两只各一条，在同一 tick | `action === "dash"` |
+| Boss 被击杀 | `enemy_killed`，`enemyId` 是 Boss | — |
+| 升级选中 | `upgrade_chosen` | — |
+| 通关 / 阵亡 | `phase_changed` 到 `victory` / `player_died` | — |
 
 **读取**：
 - `getState()` 返回只读的活引用，每 tick 原地更新，供渲染直接读，不得跨 tick 保存；`start_run` 会换成新对象，所以每帧都要重新调用。它必须是纯 JSON 数据（无类实例、`Map`、`Set`、函数、`undefined`、`NaN`、`Infinity`），便于测试比较。允许出现 `-0`，比较时视同 `0`。引擎运行所需的一切都在其中，不得另藏影响结果的私有状态。`title` 阶段返回主角初始值、`wave.wave = 0`。
 - `getUiSnapshot()` 返回不可变快照；界面可见内容没变时返回**同一引用**，引擎不做节流：由 `app/driver.ts` 缓存一份，最高 15Hz 更新，阶段变化和 `dispatch` 之后立即更新。`useSyncExternalStore` 读的是 driver 的缓存，不直接读引擎。
 - 价格、能否购买、为何不能买、卖价、可合并对象全部由快照给出，**UI 不自己算规则**。
 - 商店卡的数值行由引擎写进 `CardView.statLines`，内容、标签和先后顺序照 [Spec 5.4](../superpowers/specs/2026-12-26-mvp-tech-design.md) 的表，UI 按数组顺序原样显示。数值取自注入的 `GameContent`，不得写死，也不计入玩家当前加成。`value` 是带单位的成品文字：数字直接转字符串，不补零（`1.00` 秒写 `1s`，`0.80` 秒写 `0.8s`）；比例换算成百分数后取整；加成带 `+` 号。标签与固定文字（如 `×2（去回）`、`不限`）写在引擎里。
+- 升级选项的 `valueText` 也由引擎写好：`maxHp` 和 `pickupRadius` 写 `+30`，其余写 `+15%`。UI 原样显示。
+- 双子两只同名，`HudView.bosses[].index` 与 `EnemyState.bossIndex` 相同，血条和画面靠它对上配色。先死一只时，另一只的编号不变。
 - `buyBlock`、`sellBlock`、`rerollBlock` 恒等于此刻发对应操作会得到的拒绝原因，`null` 表示会成功。
 
 **输入**：
@@ -118,7 +145,9 @@ game/
 - `dash` 是边沿信号：每次按下只在紧接着的一个 `step` 里为 `true`。该帧没有 step 时保留到下一帧；补多步时只给第一步。阶段切换或失焦时，未送出的 `dash` 作废。冷却中的 `dash` 直接忽略，不排队。
 - 冲刺方向在开始时锁定，记在 `dashDirX / dashDirY`。
 
-**灰盒模式**：不写特殊分支，用 `RunConfig` 表达：`lastWave: 1`、`shopAfterLastWave: true`、`levelUpEnabled: false`。最后一波之后的商店里发 `leave_shop` 进入 `victory`。关闭升级时等级和经验照常累计，但不产生待选升级。
+**完整版**的 `RunConfig` 是 `lastWave: 5`、`shopAfterLastWave: false`、`levelUpEnabled: true`。
+
+**灰盒模式**（只留给测试）：不写特殊分支，用 `RunConfig` 表达：`lastWave: 1`、`shopAfterLastWave: true`、`levelUpEnabled: false`。最后一波之后的商店里发 `leave_shop` 进入 `victory`。关闭升级时等级和经验照常累计，但不产生待选升级。
 
 **表现层如何拼起来**：`render`、`ui`、`audio` 互不导入，全部由 `app` 连接。
 - 每个动画帧，`app` 先推进引擎，再把同一批事件各交给 `renderer.render` 和 `sound.handle` 一次；界面只拿快照，不拿事件。
@@ -132,7 +161,17 @@ game/
 
 **判定细则**：索敌距离按圆心算；命中按两圆半径之和算。一颗弹丸同一 tick 碰到多个敌人时，按离弹丸上一位置的距离、再按实体编号依次结算。杂兵血量乘系数后不取整。敌人互相挤开按实体编号顺序做确定性分离，不用随机数。冲锋预警在冲锋开始的 tick 移除。
 
-**弹丸寿命**：`maxTravel` 非空时，发射时设 `ticksLeft = Math.round(maxTravel / projectileSpeed * 60)`，所以实际距离与 `maxTravel` 最多差半个 tick 的路程。所有弹丸整个圆离开 `ARENA_WIDTH × ARENA_HEIGHT` 后移除，不是离开 `WALKABLE` 就移除。
+**弹丸寿命**：`maxTravel` 非空时，发射时设 `ticksLeft = Math.round(maxTravel / projectileSpeed * 60)`，所以实际距离与 `maxTravel` 最多差半个 tick 的路程。所有弹丸整个圆离开 `ARENA_WIDTH × ARENA_HEIGHT` 后移除，不是离开 `WALKABLE` 就移除。**唯一例外是回旋大肥鱼**，见下。
+
+**回旋大肥鱼**：发射时 `ticksLeft = Math.round(range / outSpeed * 60)`、`hitsLeft = null`。去程飞满，或圆心碰到 `0..ARENA_WIDTH`、`0..ARENA_HEIGHT` 的边缘（位置夹回边上），就在当 tick 折返：`returning = true`，清空 `hitIds`，`ticksLeft = Math.round(maxReturnSec * 60)`。回程每 tick 朝玩家当前位置重算速度，圆心距玩家不超过 `catchRadius` 或 `ticksLeft` 用完时移除。它不会因为出界被移除。
+
+**Boss 冲锋与换位**：
+- `aim` 开始时就写好 `dirX / dirY` 和 `dashSpeed`，并放一条 `telegraph`；`dash` 开始的 tick 移除它。Boss 死亡，或换位预警中死了一只，当 tick 移除。
+- Grok 红线的长度按真实 tick 算：`Math.round(dashSec * 60) * dashSpeed / 60`，再按 `WALKABLE` 截断。`0.42s` 是 25 tick，所以是 `250px`，比 Spec 的 `252` 少 2px。碰到边界停住，不沿边滑动。
+- 换位速度 = 两只距离 ÷ 突进 tick 数，走完正好到对方原来的位置。两只重合时速度为 0，不得产生 `NaN`。
+- `dash` 期间碰玩家按**这一 tick 走过的线段**判定，不能只看终点：换位一 tick 可能走 60px，只看终点会穿过玩家。
+- Boss 不会被挤动；两只双子之间也互不推开。
+- 双子的 `bossIndex` 按实际落地先后，首发时间 `2.2s / 4.4s` 按它分配。换位期间 `shotCooldownTicks` 停住，`swapCooldownTicks` 照减。
 
 **玩家受伤取哪一次**：同一 tick 多个来源伤害相同时，取来源实体编号最小的，保证结果确定。击退方向和 `player_hit` 都以这一次为准；只有它是弹丸时，那颗弹丸才移除，其余弹丸继续飞。
 
@@ -152,17 +191,18 @@ game/
 | --- | --- | --- |
 | v1 | 2026-12-27 | 首次冻结 |
 | v1.1 | 2026-12-27 | 新增 `StatLineView` 与必填字段 `CardView.statLines`；开波重置补上回到场地中心与朝向；写明弹丸寿命、同伤害时取哪一次；第 7 节的规则由 Spec 定稿 |
+| v1.2 | 2026-12-27 | 完整 5 波。新增必填字段：`EnemyState.bossIndex`、`WaveRuntime.clearReason`、`RunStats.killedBy`、`HudView.bosses[].index / name`、`UpgradeView.options[].valueText`、`ResultView.killedBy / clearReason`；新增类型 `WaveClearReason`。写明回旋鱼折返、Boss 冲锋判定、吸豆后的去向、射线结算时机。没有新增事件，没有改名或删除 |
 | v1.1 补充 | 2026-12-27 | 只加说明，类型不变：掉落的 `radius` 恒为 0，不能用来决定画多大；`secondsPlayed` 向下取整 |
 
-v1.1 各方要补的：引擎和假引擎在每张商店卡上给出 `statLines`，UI 显示它；美术、音效不受影响。
+v1.2 各方要补的：假引擎已补齐。引擎里的 `bossIndex`、`clearReason`、`killedBy` 目前是占位的 0 或 `null`，由玩法程序换成真实值，`src/app/realEngine.test.ts` 会在第 2 波、第 5 波录入内容表后自动检查。UI 显示新字段；美术用 `bossIndex` 区分配色；音效不受影响。
 
-已接受的取舍：`getState()` 用活引用换性能，只靠类型约束只读；不提供直接设置状态的入口，边界用例用自定义 `GameContent` 或引擎内部测试工具构造；`levelUpEnabled` 在完整版后再议。
+已接受的取舍：`getState()` 用活引用换性能，只靠类型约束只读；不提供直接设置状态的入口，边界用例用自定义 `GameContent` 或引擎内部测试工具构造。
 
 ## 7. 已由 Spec 定稿的规则
 
 v1 时的 6 条临时口径已由主策写进 [Spec](../superpowers/specs/2026-12-26-mvp-tech-design.md)，一律以 Spec 为准，本节只作索引。目前没有待定的规则。
 
-| # | 问题 | Spec 位置 | 对应字段或章节 | 灰盒是否用到 |
+| # | 问题 | Spec 位置 | 对应字段或章节 | 灰盒是否用到（完整版全部用到） |
 | --- | --- | --- | --- | --- |
 | 1 | 水炮和炮台的弹丸能飞多远 | 5.2 弹丸飞行距离 | `maxTravel`：水炮 `420`，炮台弹 `320` | 水炮用到；炮台只录数据 |
 | 2 | 杂兵掉落枚数 | 5.5 敌人细则 | `goldPieces: 1`；经验豆固定 1 枚，不设字段 | 是 |

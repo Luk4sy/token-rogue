@@ -335,20 +335,25 @@ export interface PlayerState extends BodyState {
   dashDirY: number;
   dashCooldownTicks: number;
 }
+/** aim = 站住瞄准（Grok 红线、双子换位预警）；dash = 冲锋或换位突进；rest 只有 Grok 用 */
 export type EnemyAction = "move" | "aim" | "dash" | "rest";
 export interface EnemyState extends BodyState {
   enemyId: EnemyId;
   hp: number;
   maxHp: number;
+  /** 同一场 Boss 里第几只实际出场，从 0 开始；双子靠它区分配色和血条，杂兵恒为 0 */
+  bossIndex: number;
   action: EnemyAction;
+  /** 当前动作还剩几 tick；没有时限的 move（杂兵、双子）为 0 */
   actionTicks: number;
+  /** 距下次开火的 tick，不开火的敌人为 0；双子换位期间停住不减 */
   shotCooldownTicks: number;
-  /** 冲锋方向，aim 时已锁定；其他动作为 0 */
+  /** 冲锋方向，aim 时已锁定，dash 时沿用；其他动作为 0 */
   dirX: number;
   dirY: number;
-  /** 冲锋速度 px/s，非冲锋时为 0；双子换位按距离算出 */
+  /** 冲锋速度 px/s，aim 时已确定，dash 时沿用，其他动作为 0；双子换位按距离算出 */
   dashSpeed: number;
-  /** 距下次换位的 tick，仅双子使用，其他为 0 */
+  /** 距下次换位预警的 tick，两只同步；只在两只都在场时减少，换位期间照减。仅双子使用，其他为 0 */
   swapCooldownTicks: number;
 }
 export type ProjectileKind = "whale" | "boomerang" | "turret_shot" | "enemy_orb" | "enemy_star";
@@ -361,6 +366,7 @@ export interface ProjectileState extends BodyState {
   crit: boolean;
   tier: Tier | null;
   sourceWeapon: WeaponId | null;
+  /** 还能飞几 tick；回旋大肥鱼为当前航段的剩余，折返时重设 */
   ticksLeft: number;
   /** null = 不限 */
   hitsLeft: number | null;
@@ -373,6 +379,7 @@ export interface TurretState extends BodyState {
   tier: Tier;
   ticksLeft: number;
   cooldownTicks: number;
+  /** 炮口朝向，单位向量；没开过火时为 (1, 0) */
   aimX: number;
   aimY: number;
 }
@@ -390,7 +397,11 @@ export interface SpawnMarkerState {
   ticksLeft: number;
   ticksTotal: number;
 }
-/** 冲锋预警。线段和宽度就是真实会扫过的区域。 */
+/**
+ * 冲锋预警。线段是圆心走过的路，宽为身体直径，两端是半圆，合起来就是真实会扫过的区域。
+ * grok_dash 起点是 Grok，已按 WALKABLE 截断；gemini_swap 两端是两只双子的位置，整次换位只有一条，
+ * ownerId 是 bossIndex 为 0 的那只。
+ */
 export interface TelegraphState {
   id: EntityId;
   ownerId: EntityId;
@@ -403,6 +414,7 @@ export interface TelegraphState {
   ticksLeft: number;
   ticksTotal: number;
 }
+export type WaveClearReason = "timeout" | "bosses_dead";
 export interface WaveRuntime {
   wave: number;
   ticksLeft: number;
@@ -410,6 +422,8 @@ export interface WaveRuntime {
   nextSpawnTicks: number;
   bossesExpected: number;
   bossesSpawned: number;
+  /** 本波怎么过的；进入 wave_sweep 时写入，开新波时清为 null */
+  clearReason: WaveClearReason | null;
   sweepTicksLeft: number;
 }
 export type ShopCardState =
@@ -434,6 +448,8 @@ export interface RunStats {
   damageByWeapon: Record<WeaponId, number>;
   damageTaken: number;
   dashCount: number;
+  /** 打出致命一击的敌人，死于弹丸时是发射者；只在 gameover 时非空 */
+  killedBy: EnemyId | null;
 }
 export interface RngState {
   spawn: number;
@@ -479,7 +495,7 @@ export type GameEvent =
   | { type: "run_started"; runId: number }
   | { type: "phase_changed"; from: GamePhase; to: GamePhase }
   | { type: "wave_started"; wave: number }
-  | { type: "wave_cleared"; wave: number; reason: "timeout" | "bosses_dead" }
+  | { type: "wave_cleared"; wave: number; reason: WaveClearReason }
   | { type: "spawn_warned"; markerId: EntityId; enemyId: EnemyId; x: number; y: number }
   | { type: "spawn_relocated"; markerId: EntityId; x: number; y: number }
   | { type: "enemy_spawned"; id: EntityId; enemyId: EnemyId; x: number; y: number }
@@ -536,7 +552,15 @@ export interface HudView {
   secondsLeft: number;
   /** 0 = 可用，1 = 刚用完 */
   dashCooldownRatio: number;
-  bosses: readonly { id: EntityId; enemyId: BossId; hp: number; maxHp: number }[];
+  /** 存活的 Boss，按 bossIndex 升序；index 就是 bossIndex，和画面上的配色对应 */
+  bosses: readonly {
+    id: EntityId;
+    enemyId: BossId;
+    index: number;
+    name: string;
+    hp: number;
+    maxHp: number;
+  }[];
 }
 export interface StatsView {
   maxHp: number;
@@ -602,6 +626,8 @@ export interface UpgradeView {
     stat: UpgradeDef["stat"];
     tier: UpgradeTier;
     value: number;
+    /** 可直接显示的加成文字，如 "+15%"、"+30" */
+    valueText: string;
   }[];
 }
 export interface ResultView {
@@ -614,6 +640,10 @@ export interface ResultView {
   level: number;
   dashCount: number;
   topWeapon: { weaponId: WeaponId; name: string; damage: number } | null;
+  /** 仅 gameover 非空：被谁击倒 */
+  killedBy: { enemyId: EnemyId; name: string } | null;
+  /** 仅 victory 非空：双子全灭，还是撑满时间 */
+  clearReason: WaveClearReason | null;
 }
 export interface UiSnapshot {
   runId: number;
