@@ -193,7 +193,10 @@ test("17 暂停、失败、通关重开，战斗、吸豆和商店拒绝重开",
   denied(game, start, "wrong_phase");
   ok(game, { type: "pause" });
   restart(game, gameContent);
-  for (let i = 0; i < 1500; i++) game.step(idle);
+  // 固定绕圈走位，避免把进入吸豆阶段的前提绑在原地挂机能否存活上。
+  for (let i = 0; i < 1500; i++) {
+    game.step({ ...idle, moveX: Math.sin(i / 36), moveY: Math.cos(i / 36) });
+  }
   expect(game.getState().phase).toBe("wave_sweep");
   denied(game, start, "wrong_phase");
   const c = structuredClone(gameContent);
