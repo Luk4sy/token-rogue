@@ -1,7 +1,7 @@
 import { type FC, useEffect, useRef, useState } from "react";
-import type { GameUiProps } from "../contract/types";
+import type { GamePhase, GameUiProps } from "../contract/types";
 import { BattleHud, type WaveBannerInfo } from "./BattleHud";
-import { LevelUpScreen } from "./LevelUpScreen";
+import { LevelUpScreen, UPGRADE_INPUT_GUARD_MS } from "./LevelUpScreen";
 import { PauseModal } from "./PauseModal";
 import { ResultScreen } from "./ResultScreen";
 import { ShopScreen } from "./ShopScreen";
@@ -15,6 +15,21 @@ const GAMEOVER_HOLD_MS = 600;
 export const GameUi: FC<GameUiProps> = ({ snapshot, settings, actions }) => {
   const { phase, runId } = snapshot;
   const wave = snapshot.hud.wave;
+
+  // 从升级或波末吸豆切入商店时同步开启短暂防误触保护，避免最后一次升级双击穿透买卡
+  const prevPhaseRef = useRef<GamePhase | null>(null);
+  const shopEntryGuardUntilRef = useRef<number>(0);
+  if (prevPhaseRef.current !== phase) {
+    if (
+      phase === "shop" &&
+      (prevPhaseRef.current === "levelup" || prevPhaseRef.current === "wave_sweep")
+    ) {
+      shopEntryGuardUntilRef.current = Date.now() + UPGRADE_INPUT_GUARD_MS;
+    } else if (phase !== "shop") {
+      shopEntryGuardUntilRef.current = 0;
+    }
+    prevPhaseRef.current = phase;
+  }
 
   // 每波开波横幅：按 (runId, wave) 去重，暂停恢复不重复，重开或进下一波再次出现，停 1.5s
   const lastBannerKeyRef = useRef<string | null>(null);
@@ -110,6 +125,7 @@ export const GameUi: FC<GameUiProps> = ({ snapshot, settings, actions }) => {
           slots={snapshot.slots}
           shop={snapshot.shop}
           actions={actions}
+          entryGuardUntil={shopEntryGuardUntilRef.current}
         />
       )}
 
