@@ -32,7 +32,7 @@ game/
 | `app` | 全部 | — |
 | `sim` | `contract` `data` `engine` | React、Pixi、DOM |
 
-`engine`、`data`、`sim` 内禁止 `Math.random`、`Date`、`performance`、`requestAnimationFrame`、`setTimeout`、`setInterval`、`crypto`、`globalThis`、`window`、`document`。
+`engine`、`data`、`sim` 内禁止 `Math.random`（`Math` 只能写成 `Math.方法名`，不得另存、解构或用变量取方法）、`Date`、`performance`、`requestAnimationFrame`、`setTimeout`、`setInterval`、`crypto`、`globalThis`、`window`、`document`。
 
 - 测试文件 `*.test.ts(x)` 与被测代码放在一起，不受上表的导入限制（引擎测试需要导入 `data`），但禁用 API 照样适用。
 - 固定导出名：`src/engine/index.ts` 导出 `createEngine: CreateEngine`；`src/data/index.ts` 导出 `gameContent: GameContent`；`src/render/index.ts` 导出 `createRenderer: CreateRenderer`；`src/audio/index.ts` 导出 `createSoundPlayer: CreateSoundPlayer`；`src/ui/index.ts` 导出 React 组件 `GameUi`，属性为 `GameUiProps`。`app` 与 `sim` 只从这些入口导入。
@@ -152,6 +152,7 @@ game/
 | --- | --- | --- |
 | v1 | 2026-12-27 | 首次冻结 |
 | v1.1 | 2026-12-27 | 新增 `StatLineView` 与必填字段 `CardView.statLines`；开波重置补上回到场地中心与朝向；写明弹丸寿命、同伤害时取哪一次；第 7 节的规则由 Spec 定稿 |
+| v1.1 补充 | 2026-12-27 | 只加说明，类型不变：掉落的 `radius` 恒为 0，不能用来决定画多大；`secondsPlayed` 向下取整 |
 
 v1.1 各方要补的：引擎和假引擎在每张商店卡上给出 `statLines`，UI 显示它；美术、音效不受影响。
 

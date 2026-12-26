@@ -376,6 +376,7 @@ export interface TurretState extends BodyState {
   aimX: number;
   aimY: number;
 }
+/** 掉落按圆心判定，radius 恒为 0；画多大由 render 自定，不要用 radius */
 export interface PickupState extends BodyState {
   kind: "xp" | "gold";
   value: number;
@@ -606,6 +607,7 @@ export interface UpgradeView {
 export interface ResultView {
   outcome: "victory" | "gameover";
   waveReached: number;
+  /** 战斗秒数，向下取整 */
   secondsPlayed: number;
   kills: number;
   goldCollected: number;
