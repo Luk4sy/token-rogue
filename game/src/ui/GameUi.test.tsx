@@ -452,8 +452,145 @@ describe("商店展示、statLines 顺序与操作拒判", () => {
     expect(cue).toHaveBeenNthCalledWith(cuesAfterLeave + 2, "denied");
   });
 
-  test("点选两槽手动合并被引擎拒绝时发一次 denied", () => {
+  test("点选两槽手动合并被引擎拒绝时发一次 denied，提示区分于一键合并且取消选择后清除", () => {
     const { actions, dispatch, cue } = makeActions(() => ({ ok: false, reason: "not_mergeable" }));
+    render(
+      <GameUi
+        snapshot={makeSnapshot({
+          phase: "shop",
+          slots: makeSlots(),
+          shop: {
+            cards: makeShopCards(),
+            rerollPrice: 8,
+            rerollBlock: null,
+            canMergeAll: false,
+            isFinalShop: true,
+          },
+        })}
+        settings={defaultSettings}
+        actions={actions}
+      />,
+    );
+
+    fireEvent.click(screen.getByTestId("shop-slot-0"));
+    expect(cue).toHaveBeenCalledWith("click");
+
+    fireEvent.click(screen.getByTestId("shop-slot-4"));
+    expect(dispatch).toHaveBeenCalledWith({ type: "merge_weapons", slotA: 0, slotB: 4 });
+    expect(cue).toHaveBeenLastCalledWith("denied");
+    expect(screen.getByRole("status").textContent).toBe("这两把武器不能合并");
+
+    // 再点槽 1 取消选中后，错误提示应清除
+    fireEvent.click(screen.getByTestId("shop-slot-0"));
+    expect(screen.getByRole("status").textContent).toBe("");
+
+    // 一键合并不可用仍保留「无可合并武器」
+    fireEvent.click(screen.getByTestId("shop-merge-all"));
+    expect(screen.getByRole("status").textContent).toBe("无可合并武器");
+  });
+
+  test("三把相同武器时，选中槽 3 再点槽 2 合并按钮应合并槽 3 与槽 2", () => {
+    const { actions, dispatch } = makeActions();
+    const tripleSlots: (SlotView | null)[] = [
+      {
+        slot: 0,
+        weaponId: "whale_gun",
+        name: "小鲸鱼水炮",
+        icon: "🐋",
+        tier: 1,
+        sellPrice: 14,
+        sellBlock: null,
+        mergeWith: [1, 2],
+      },
+      {
+        slot: 1,
+        weaponId: "whale_gun",
+        name: "小鲸鱼水炮",
+        icon: "🐋",
+        tier: 1,
+        sellPrice: 14,
+        sellBlock: null,
+        mergeWith: [0, 2],
+      },
+      {
+        slot: 2,
+        weaponId: "whale_gun",
+        name: "小鲸鱼水炮",
+        icon: "🐋",
+        tier: 1,
+        sellPrice: 14,
+        sellBlock: null,
+        mergeWith: [0, 1],
+      },
+      null,
+      null,
+      null,
+    ];
+
+    render(
+      <GameUi
+        snapshot={makeSnapshot({
+          phase: "shop",
+          slots: tripleSlots,
+          shop: {
+            cards: makeShopCards(),
+            rerollPrice: 8,
+            rerollBlock: null,
+            canMergeAll: true,
+            isFinalShop: true,
+          },
+        })}
+        settings={defaultSettings}
+        actions={actions}
+      />,
+    );
+
+    // 选中槽 3（索引 2）
+    fireEvent.click(screen.getByTestId("shop-slot-select-2"));
+    expect(screen.getByTestId("shop-slot-select-2").getAttribute("aria-pressed")).toBe("true");
+    // 槽 3 自身隐藏快捷合并，槽 2 显示「点此合并→槽 2」且其合并按钮复用当前选中槽 3
+    expect(screen.queryByTestId("shop-slot-merge-2")).toBeNull();
+    expect(screen.getByTestId("shop-slot-1").textContent).toContain("点此合并→槽 2");
+
+    fireEvent.click(screen.getByTestId("shop-slot-merge-1"));
+    expect(dispatch).toHaveBeenCalledTimes(1);
+    expect(dispatch).toHaveBeenCalledWith({ type: "merge_weapons", slotA: 2, slotB: 1 });
+  });
+
+  test("暂停时 HUD 置为 inert，焦点自动落在继续按钮且 Tab 限定在弹层内", () => {
+    const { actions } = makeActions();
+    render(
+      <GameUi
+        snapshot={makeSnapshot({ phase: "paused" })}
+        settings={defaultSettings}
+        actions={actions}
+      />,
+    );
+
+    const hudRoot = screen.getByTestId("hud-root");
+    expect(hudRoot.hasAttribute("inert")).toBe(true);
+    expect(screen.getByTestId("hud-follow").getAttribute("tabindex")).toBe("-1");
+    expect(screen.getByTestId("hud-mute").getAttribute("tabindex")).toBe("-1");
+    expect(screen.getByTestId("hud-pause").getAttribute("tabindex")).toBe("-1");
+
+    const resumeBtn = screen.getByTestId("pause-resume");
+    const muteBtn = screen.getByTestId("pause-mute");
+    const pauseRoot = screen.getByTestId("pause-root");
+
+    // 打开暂停后焦点自动落在继续按钮
+    expect(document.activeElement).toBe(resumeBtn);
+
+    // Shift+Tab 从首按钮循环到末按钮
+    fireEvent.keyDown(pauseRoot, { key: "Tab", shiftKey: true });
+    expect(document.activeElement).toBe(muteBtn);
+
+    // Tab 从末按钮循环回首按钮
+    fireEvent.keyDown(pauseRoot, { key: "Tab" });
+    expect(document.activeElement).toBe(resumeBtn);
+  });
+
+  test("武器槽支持键盘 Enter / Space 选中合并以及 Escape 取消选中", () => {
+    const { actions, dispatch, cue } = makeActions();
     render(
       <GameUi
         snapshot={makeSnapshot({
@@ -472,12 +609,46 @@ describe("商店展示、statLines 顺序与操作拒判", () => {
       />,
     );
 
-    fireEvent.click(screen.getByTestId("shop-slot-0"));
-    expect(cue).toHaveBeenCalledWith("click");
+    const slot0Btn = screen.getByTestId("shop-slot-select-0");
+    const slot1Btn = screen.getByTestId("shop-slot-select-1");
+    expect(slot0Btn.tagName).toBe("BUTTON");
+    expect(slot1Btn.tagName).toBe("BUTTON");
+    expect(slot0Btn.getAttribute("aria-pressed")).toBe("false");
 
-    fireEvent.click(screen.getByTestId("shop-slot-4"));
-    expect(dispatch).toHaveBeenCalledWith({ type: "merge_weapons", slotA: 0, slotB: 4 });
-    expect(cue).toHaveBeenLastCalledWith("denied");
-    expect(screen.getByRole("status").textContent).toBe("无可合并武器");
+    // Enter 选中槽 0，Escape 取消选中
+    fireEvent.keyDown(slot0Btn, { key: "Enter" });
+    expect(slot0Btn.getAttribute("aria-pressed")).toBe("true");
+    expect(cue).toHaveBeenLastCalledWith("click");
+
+    fireEvent.keyDown(slot0Btn, { key: "Escape" });
+    expect(slot0Btn.getAttribute("aria-pressed")).toBe("false");
+    expect(dispatch).not.toHaveBeenCalled();
+
+    // Space 选中槽 0，再 Enter 槽 1 完成合并
+    fireEvent.keyDown(slot0Btn, { key: " " });
+    expect(slot0Btn.getAttribute("aria-pressed")).toBe("true");
+
+    fireEvent.keyDown(slot1Btn, { key: "Enter" });
+    expect(dispatch).toHaveBeenCalledTimes(1);
+    expect(dispatch).toHaveBeenCalledWith({ type: "merge_weapons", slotA: 0, slotB: 1 });
+    expect(slot0Btn.getAttribute("aria-pressed")).toBe("false");
+  });
+
+  test("HUD 纯信息面板不接收鼠标，操作按钮容器仍保留可点击按钮", () => {
+    const { actions } = makeActions();
+    render(
+      <GameUi
+        snapshot={makeSnapshot({ phase: "playing" })}
+        settings={defaultSettings}
+        actions={actions}
+      />,
+    );
+
+    for (const id of ["hud-vitals", "hud-wave-panel", "hud-dash"]) {
+      expect(screen.getByTestId(id).classList.contains("ui-hud-panel")).toBe(true);
+    }
+    const actionsBox = screen.getByTestId("hud-actions");
+    expect(actionsBox.classList.contains("ui-hud-panel")).toBe(false);
+    expect(within(actionsBox).getAllByRole("button")).toHaveLength(3);
   });
 });
