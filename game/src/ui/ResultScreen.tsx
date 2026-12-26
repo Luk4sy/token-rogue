@@ -9,9 +9,17 @@ interface ResultScreenProps {
 
 export const ResultScreen: FC<ResultScreenProps> = ({ result, actions }) => {
   const restartRef = useRef<HTMLButtonElement>(null);
+  // 记录结算页挂载后新按下的 Enter / Space：此前一直按住的键必须松开再重新按下才算确认重开
+  const freshKeyDownRef = useRef<Set<string>>(new Set());
+  const ignoreNextClickRef = useRef(false);
 
   useEffect(() => {
     restartRef.current?.focus();
+    const clearKeys = () => {
+      freshKeyDownRef.current.clear();
+    };
+    window.addEventListener("blur", clearKeys);
+    return () => window.removeEventListener("blur", clearKeys);
   }, []);
 
   const isVictory = result.outcome === "victory";
@@ -27,6 +35,10 @@ export const ResultScreen: FC<ResultScreenProps> = ({ result, actions }) => {
       : `止步第 ${result.waveReached} 波`;
 
   const onRestart = () => {
+    if (ignoreNextClickRef.current) {
+      ignoreNextClickRef.current = false;
+      return;
+    }
     actions.cue("click");
     actions.startRun();
   };
@@ -35,11 +47,44 @@ export const ResultScreen: FC<ResultScreenProps> = ({ result, actions }) => {
     if (e.key === "Tab") {
       e.preventDefault();
       restartRef.current?.focus();
+      return;
+    }
+    if (e.key === "Enter" || e.key === " ") {
+      if (e.repeat) {
+        e.preventDefault();
+        e.stopPropagation();
+        return;
+      }
+      freshKeyDownRef.current.add(e.key);
+    }
+  };
+
+  const onKeyUp = (e: KeyboardEvent<HTMLDivElement>) => {
+    if (e.key === " ") {
+      if (!freshKeyDownRef.current.has(" ")) {
+        e.preventDefault();
+        e.stopPropagation();
+        ignoreNextClickRef.current = true;
+        queueMicrotask(() => {
+          ignoreNextClickRef.current = false;
+        });
+        return;
+      }
+      freshKeyDownRef.current.delete(" ");
+      return;
+    }
+    if (e.key === "Enter") {
+      freshKeyDownRef.current.delete("Enter");
     }
   };
 
   return (
-    <div className="ui-overlay ui-result-overlay" data-testid="result-root" onKeyDown={onKeyDown}>
+    <div
+      className="ui-overlay ui-result-overlay"
+      data-testid="result-root"
+      onKeyDown={onKeyDown}
+      onKeyUp={onKeyUp}
+    >
       <div
         className={`ui-modal ui-result-card ${isVictory ? "is-victory" : "is-gameover"}`}
         role="dialog"

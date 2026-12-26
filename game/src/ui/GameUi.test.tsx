@@ -12,6 +12,9 @@ import type {
   UpgradeView,
 } from "../contract/types";
 import { GameUi } from "./index";
+import { UPGRADE_INPUT_GUARD_MS } from "./LevelUpScreen";
+import { gameContent } from "../data";
+import { createEngine } from "../engine";
 
 afterEach(() => {
   cleanup();
@@ -441,6 +444,7 @@ describe("GameUi 各阶段、HUD、Boss 血条与每波横幅", () => {
 
 describe("升级三选一", () => {
   test("三个按钮分别发出 choose_upgrade 0/1/2，连选 3 次且成功不额外发 click，支持键盘焦点循环", () => {
+    vi.useFakeTimers();
     const { actions, dispatch, cue } = makeActions();
     const { rerender } = render(
       <GameUi
@@ -460,7 +464,7 @@ describe("升级三选一", () => {
     expect(screen.getByTestId("levelup-option-1").textContent).toContain("+15%");
     expect(screen.getByTestId("levelup-option-2").textContent).toContain("+66");
 
-    // 键盘焦点自动落在选项 0，ArrowRight / Tab 限定在 3 个选项间循环
+    // 键盘焦点自动落在选项 0，ArrowRight / Tab 限定在 3 个选项间循环（保护期内也可切换焦点）
     const opt0 = screen.getByTestId("levelup-option-0");
     const opt1 = screen.getByTestId("levelup-option-1");
     const opt2 = screen.getByTestId("levelup-option-2");
@@ -473,7 +477,8 @@ describe("升级三选一", () => {
     fireEvent.keyDown(screen.getByTestId("levelup-root"), { key: "Tab" });
     expect(document.activeElement).toBe(opt0);
 
-    // 剩余 3 次时连选 0、1、2
+    // 保护期结束后，剩余 3 次逐次连选 0、1、2
+    vi.advanceTimersByTime(UPGRADE_INPUT_GUARD_MS);
     fireEvent.click(opt0);
     expect(dispatch).toHaveBeenNthCalledWith(1, { type: "choose_upgrade", index: 0 });
     expect(cue).not.toHaveBeenCalled();
@@ -486,6 +491,7 @@ describe("升级三选一", () => {
       />,
     );
     expect(screen.getByTestId("levelup-remaining").textContent).toContain("2");
+    vi.advanceTimersByTime(UPGRADE_INPUT_GUARD_MS);
     fireEvent.click(screen.getByTestId("levelup-option-1"));
     expect(dispatch).toHaveBeenNthCalledWith(2, { type: "choose_upgrade", index: 1 });
 
@@ -497,12 +503,148 @@ describe("升级三选一", () => {
       />,
     );
     expect(screen.getByTestId("levelup-remaining").textContent).toContain("1");
+    vi.advanceTimersByTime(UPGRADE_INPUT_GUARD_MS);
     fireEvent.click(screen.getByTestId("levelup-option-2"));
     expect(dispatch).toHaveBeenNthCalledWith(3, { type: "choose_upgrade", index: 2 });
     expect(cue).not.toHaveBeenCalled();
   });
 
+  test("升级双击防连点、长按重复键不生效，以及最后一次升级切到商店时的输入保护", () => {
+    vi.useFakeTimers();
+    const { actions, dispatch, cue } = makeActions();
+    const { rerender } = render(
+      <GameUi
+        snapshot={makeSnapshot({ phase: "levelup", upgrade: makeUpgrade(2) })}
+        settings={defaultSettings}
+        actions={actions}
+      />,
+    );
+
+    const opt0 = screen.getByTestId("levelup-option-0");
+    // 刚出现时在保护窗内点击不生效
+    fireEvent.click(opt0);
+    expect(dispatch).not.toHaveBeenCalled();
+
+    // 保护窗结束后双击：只触发一次 choose_upgrade
+    vi.advanceTimersByTime(UPGRADE_INPUT_GUARD_MS);
+    fireEvent.click(opt0);
+    rerender(
+      <GameUi
+        snapshot={makeSnapshot({ phase: "levelup", upgrade: makeUpgrade(1) })}
+        settings={defaultSettings}
+        actions={actions}
+      />,
+    );
+    // 120ms 后的双击第二下落在第二批选项的保护窗内，被吸收
+    vi.advanceTimersByTime(120);
+    fireEvent.click(screen.getByTestId("levelup-option-0"));
+    expect(dispatch).toHaveBeenCalledTimes(1);
+
+    // 保护期满后，按住回车（repeat: true）仍被拦住，不能连选
+    vi.advanceTimersByTime(UPGRADE_INPUT_GUARD_MS);
+    const repeatEnter = new KeyboardEvent("keydown", { key: "Enter", repeat: true, bubbles: true, cancelable: true });
+    screen.getByTestId("levelup-option-0").dispatchEvent(repeatEnter);
+    expect(repeatEnter.defaultPrevented).toBe(true);
+
+    // 正常选完最后一次升级切入商店
+    fireEvent.click(screen.getByTestId("levelup-option-0"));
+    expect(dispatch).toHaveBeenCalledTimes(2);
+
+    rerender(
+      <GameUi
+        snapshot={makeSnapshot({
+          phase: "shop",
+          slots: makeSlots(),
+          shop: {
+            cards: makeShopCards(),
+            rerollPrice: 8,
+            rerollBlock: null,
+            canMergeAll: true,
+            isFinalShop: false,
+          },
+        })}
+        settings={defaultSettings}
+        actions={actions}
+      />,
+    );
+
+    // 刚切入商店 100ms 内的误点（模拟最后一次升级双击第二下）不会买卡
+    vi.advanceTimersByTime(100);
+    fireEvent.click(screen.getByTestId("shop-buy-0"));
+    expect(dispatch).toHaveBeenCalledTimes(2);
+    expect(cue).not.toHaveBeenCalled();
+
+    // 切入保护窗结束后，正常购买生效
+    vi.advanceTimersByTime(UPGRADE_INPUT_GUARD_MS);
+    fireEvent.click(screen.getByTestId("shop-buy-0"));
+    expect(dispatch).toHaveBeenCalledTimes(3);
+    expect(dispatch).toHaveBeenLastCalledWith({ type: "buy_card", index: 0 });
+  });
+
+  test("真引擎 seed=0 第 1 波不动：先选第一项，再双击最后一次升级第一项，切入商店后金币与武器不变", () => {
+    vi.useFakeTimers();
+    const engine = createEngine(gameContent);
+    engine.dispatch({
+      type: "start_run",
+      config: { seed: 0, lastWave: 5, shopAfterLastWave: false, levelUpEnabled: true },
+    });
+    const idle = { moveX: 0, moveY: 0, pointer: null, dash: false };
+    while (engine.getState().phase === "playing" || engine.getState().phase === "wave_sweep") {
+      engine.step(idle);
+    }
+    expect(engine.getState().phase).toBe("levelup");
+    const totalUpgrades = engine.getUiSnapshot().upgrade!.remaining;
+    expect(totalUpgrades).toBeGreaterThanOrEqual(2);
+
+    const actions: UiActions = {
+      startRun: vi.fn(),
+      dispatch: (cmd) => {
+        const res = engine.dispatch(cmd);
+        rerender(
+          <GameUi
+            snapshot={engine.getUiSnapshot()}
+            settings={defaultSettings}
+            actions={actions}
+          />,
+        );
+        return res;
+      },
+      setMuted: vi.fn(),
+      setFollowPointer: vi.fn(),
+      cue: vi.fn(),
+    };
+
+    const { rerender } = render(
+      <GameUi snapshot={engine.getUiSnapshot()} settings={defaultSettings} actions={actions} />,
+    );
+
+    // 逐次选到最后一次升级
+    for (let left = totalUpgrades; left > 1; left--) {
+      vi.advanceTimersByTime(UPGRADE_INPUT_GUARD_MS);
+      fireEvent.click(screen.getByTestId("levelup-option-0"));
+    }
+    expect(engine.getState().phase).toBe("levelup");
+    expect(engine.getUiSnapshot().upgrade!.remaining).toBe(1);
+
+    // 最后一次升级：选第一项进入商店，紧接着 80ms 后模拟双击第二下落在商店首卡购买按钮
+    vi.advanceTimersByTime(UPGRADE_INPUT_GUARD_MS);
+    fireEvent.click(screen.getByTestId("levelup-option-0"));
+    expect(engine.getState().phase).toBe("shop");
+
+    const goldBefore = engine.getState().gold;
+    const weaponsBefore = engine.getState().weapons.map((w) => (w ? `${w.weaponId}:${w.tier}` : null));
+
+    vi.advanceTimersByTime(80);
+    fireEvent.click(screen.getByTestId("shop-buy-0"));
+
+    expect(engine.getState().gold).toBe(goldBefore);
+    expect(engine.getState().weapons.map((w) => (w ? `${w.weaponId}:${w.tier}` : null))).toEqual(
+      weaponsBefore,
+    );
+  });
+
   test("升级选择被引擎拒绝时发一次 denied", () => {
+    vi.useFakeTimers();
     const { actions, cue } = makeActions(() => ({ ok: false, reason: "invalid_target" }));
     render(
       <GameUi
@@ -512,6 +654,7 @@ describe("升级三选一", () => {
       />,
     );
 
+    vi.advanceTimersByTime(UPGRADE_INPUT_GUARD_MS);
     fireEvent.click(screen.getByTestId("levelup-option-0"));
     expect(cue).toHaveBeenCalledTimes(1);
     expect(cue).toHaveBeenCalledWith("denied");
@@ -660,6 +803,85 @@ describe("通关与阵亡结算", () => {
         vi.advanceTimersByTime(1000);
       });
     }).not.toThrow();
+  });
+
+  test("阵亡后一直按住回车或空格跨过 0.6 秒不会自动重开，松开再重新按下才算", () => {
+    vi.useFakeTimers();
+    const { actions, startRun } = makeActions();
+    render(
+      <GameUi
+        snapshot={makeSnapshot({
+          runId: 6,
+          phase: "gameover",
+          result: {
+            outcome: "gameover",
+            waveReached: 3,
+            secondsPlayed: 70,
+            kills: 50,
+            goldCollected: 200,
+            level: 4,
+            dashCount: 5,
+            topWeapon: null,
+            killedBy: { enemyId: "popup_bug", name: "弹窗虫" },
+            clearReason: null,
+          },
+        })}
+        settings={defaultSettings}
+        actions={actions}
+      />,
+    );
+
+    // 0.6 秒期间一直按住 Enter 和 Space
+    fireEvent.keyDown(window, { key: "Enter" });
+    fireEvent.keyDown(window, { key: " " });
+    act(() => {
+      vi.advanceTimersByTime(600);
+    });
+
+    const restartBtn = screen.getByTestId("result-restart");
+    expect(document.activeElement).toBe(restartBtn);
+
+    // 跨过 0.6 秒后按住 Enter 的自动重复事件必须被拦住
+    const repeatEnter = new KeyboardEvent("keydown", {
+      key: "Enter",
+      repeat: true,
+      bubbles: true,
+      cancelable: true,
+    });
+    restartBtn.dispatchEvent(repeatEnter);
+    expect(repeatEnter.defaultPrevented).toBe(true);
+    expect(startRun).not.toHaveBeenCalled();
+
+    // 跨过 0.6 秒后松开此前一直按住的 Space（无挂载后新的 keydown）不能触发重开
+    const heldSpaceUp = new KeyboardEvent("keyup", {
+      key: " ",
+      bubbles: true,
+      cancelable: true,
+    });
+    restartBtn.dispatchEvent(heldSpaceUp);
+    expect(heldSpaceUp.defaultPrevented).toBe(true);
+    // 即使浏览器同步派发了合成 click，也会被忽略
+    fireEvent.click(restartBtn);
+    expect(startRun).not.toHaveBeenCalled();
+
+    // 松开后在结算页上重新按下 Space 并松开 -> 正常触发重开
+    const freshSpaceDown = new KeyboardEvent("keydown", {
+      key: " ",
+      repeat: false,
+      bubbles: true,
+      cancelable: true,
+    });
+    restartBtn.dispatchEvent(freshSpaceDown);
+    expect(freshSpaceDown.defaultPrevented).toBe(false);
+    const freshSpaceUp = new KeyboardEvent("keyup", {
+      key: " ",
+      bubbles: true,
+      cancelable: true,
+    });
+    restartBtn.dispatchEvent(freshSpaceUp);
+    expect(freshSpaceUp.defaultPrevented).toBe(false);
+    fireEvent.click(restartBtn);
+    expect(startRun).toHaveBeenCalledTimes(1);
   });
 });
 
@@ -965,5 +1187,38 @@ describe("商店展示、statLines 顺序、操作拒判与键盘合并", () => 
     expect(dispatch).toHaveBeenCalledTimes(1);
     expect(dispatch).toHaveBeenCalledWith({ type: "merge_weapons", slotA: 0, slotB: 1 });
     expect(slot0Btn.getAttribute("aria-pressed")).toBe("false");
+  });
+
+  test("鼠标点选武器槽后焦点留在 document.body（WebKit 行为）时，按 Esc 仍能取消选中", () => {
+    const { actions, cue } = makeActions();
+    render(
+      <GameUi
+        snapshot={makeSnapshot({
+          phase: "shop",
+          slots: makeSlots(),
+          shop: {
+            cards: makeShopCards(),
+            rerollPrice: 8,
+            rerollBlock: null,
+            canMergeAll: true,
+            isFinalShop: false,
+          },
+        })}
+        settings={defaultSettings}
+        actions={actions}
+      />,
+    );
+
+    const slot0Btn = screen.getByTestId("shop-slot-select-0");
+    fireEvent.click(slot0Btn);
+    expect(slot0Btn.getAttribute("aria-pressed")).toBe("true");
+
+    // 模拟 WebKit 鼠标点按钮不获焦：activeElement 保持在 document.body
+    slot0Btn.blur();
+    expect(document.activeElement).toBe(document.body);
+
+    fireEvent.keyDown(window, { key: "Escape" });
+    expect(slot0Btn.getAttribute("aria-pressed")).toBe("false");
+    expect(cue).toHaveBeenLastCalledWith("click");
   });
 });

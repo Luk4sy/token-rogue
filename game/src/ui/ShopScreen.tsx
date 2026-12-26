@@ -1,4 +1,4 @@
-import { type FC, type KeyboardEvent, type MouseEvent, useEffect, useState } from "react";
+import { type FC, type KeyboardEvent, type MouseEvent, useEffect, useRef, useState } from "react";
 import type {
   CardView,
   DeepReadonly,
@@ -20,22 +20,59 @@ interface ShopScreenProps {
   slots: DeepReadonly<readonly (SlotView | null)[]>;
   shop: DeepReadonly<ShopView>;
   actions: UiActions;
+  /** 从升级或波末切入商店时的输入保护截止时间戳（Date.now()） */
+  entryGuardUntil?: number;
 }
 
 type ShopActionCommand = Exclude<GameCommand, { type: "start_run" }>;
 
-export const ShopScreen: FC<ShopScreenProps> = ({ runId, hud, stats, slots, shop, actions }) => {
+export const ShopScreen: FC<ShopScreenProps> = ({
+  runId,
+  hud,
+  stats,
+  slots,
+  shop,
+  actions,
+  entryGuardUntil = 0,
+}) => {
   const [selectedSlot, setSelectedSlot] = useState<SlotIndex | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
+  const allowedSpaceDownRef = useRef(false);
+  const ignoreNextSpaceClickRef = useRef(false);
 
   useEffect(() => {
     setSelectedSlot(null);
     setNotice(null);
+    allowedSpaceDownRef.current = false;
   }, [runId]);
 
   const activeSelected =
     selectedSlot !== null && slots[selectedSlot] != null ? selectedSlot : null;
   const selectedView = activeSelected !== null ? slots[activeSelected] ?? null : null;
+
+  // 在 window 上监听 Escape 取消选中：WebKit/Safari 鼠标点击 <button> 不会转移焦点，
+  // 焦点留在 document.body 时容器级 onKeyDown 收不到按键，window 监听可跨引擎稳定生效。
+  useEffect(() => {
+    if (activeSelected === null) return;
+    const onWindowKeyDown = (e: globalThis.KeyboardEvent) => {
+      if (e.key === "Escape" && !e.repeat) {
+        e.preventDefault();
+        setSelectedSlot(null);
+        setNotice(null);
+        actions.cue("click");
+      }
+    };
+    window.addEventListener("keydown", onWindowKeyDown);
+    return () => window.removeEventListener("keydown", onWindowKeyDown);
+  }, [activeSelected, actions]);
+
+  const isEntryGuarded = () => {
+    if (ignoreNextSpaceClickRef.current) {
+      ignoreNextSpaceClickRef.current = false;
+      return true;
+    }
+    return Date.now() < entryGuardUntil;
+  };
 
   const deny = (reason: RejectReason, customMessage?: string) => {
     actions.cue("denied");
@@ -58,6 +95,7 @@ export const ShopScreen: FC<ShopScreenProps> = ({ runId, hud, stats, slots, shop
   };
 
   const onBuyCard = (card: DeepReadonly<CardView>) => {
+    if (isEntryGuarded()) return;
     if (card.buyBlock !== null) {
       deny(card.buyBlock);
       return;
@@ -66,6 +104,7 @@ export const ShopScreen: FC<ShopScreenProps> = ({ runId, hud, stats, slots, shop
   };
 
   const onReroll = () => {
+    if (isEntryGuarded()) return;
     if (shop.rerollBlock !== null) {
       deny(shop.rerollBlock);
       return;
@@ -74,6 +113,7 @@ export const ShopScreen: FC<ShopScreenProps> = ({ runId, hud, stats, slots, shop
   };
 
   const onMergeAll = () => {
+    if (isEntryGuarded()) return;
     if (!shop.canMergeAll) {
       deny("not_mergeable");
       return;
@@ -82,6 +122,7 @@ export const ShopScreen: FC<ShopScreenProps> = ({ runId, hud, stats, slots, shop
   };
 
   const onLeave = () => {
+    if (isEntryGuarded()) return;
     const res = actions.dispatch({ type: "leave_shop" });
     if (res.ok) {
       actions.cue("click");
@@ -97,6 +138,7 @@ export const ShopScreen: FC<ShopScreenProps> = ({ runId, hud, stats, slots, shop
   };
 
   const onSlotActivate = (slot: DeepReadonly<SlotView>) => {
+    if (isEntryGuarded()) return;
     if (activeSelected === null) {
       setSelectedSlot(slot.slot);
       setNotice(null);
@@ -110,25 +152,36 @@ export const ShopScreen: FC<ShopScreenProps> = ({ runId, hud, stats, slots, shop
     runEconomyCommand({ type: "merge_weapons", slotA: activeSelected, slotB: slot.slot });
   };
 
-  // 原生 <button> 统一处理鼠标点击、Enter 与 Space，避免 Firefox 下 keydown(Space)+keyup 合成点击二次触发；
-  // 此处仅额外响应 Escape 取消选中。
-  const onSlotKeyDown = (e: KeyboardEvent<HTMLButtonElement>) => {
-    if (e.key === "Escape" && activeSelected !== null) {
-      e.preventDefault();
-      e.stopPropagation();
-      cancelSelection();
+  const onShopKeyDown = (e: KeyboardEvent<HTMLDivElement>) => {
+    if (e.key === "Enter" || e.key === " ") {
+      if (e.repeat || Date.now() < entryGuardUntil) {
+        e.preventDefault();
+        e.stopPropagation();
+        return;
+      }
+      if (e.key === " ") {
+        allowedSpaceDownRef.current = true;
+      }
     }
   };
 
-  const onShopKeyDown = (e: KeyboardEvent<HTMLDivElement>) => {
-    if (e.key === "Escape" && activeSelected !== null) {
+  const onShopKeyUp = (e: KeyboardEvent<HTMLDivElement>) => {
+    if (e.key !== " ") return;
+    if (!allowedSpaceDownRef.current) {
       e.preventDefault();
-      cancelSelection();
+      e.stopPropagation();
+      ignoreNextSpaceClickRef.current = true;
+      queueMicrotask(() => {
+        ignoreNextSpaceClickRef.current = false;
+      });
+      return;
     }
+    allowedSpaceDownRef.current = false;
   };
 
   const onQuickMerge = (e: MouseEvent, slot: DeepReadonly<SlotView>) => {
     e.stopPropagation();
+    if (isEntryGuarded()) return;
     if (activeSelected !== null && activeSelected !== slot.slot) {
       runEconomyCommand({ type: "merge_weapons", slotA: activeSelected, slotB: slot.slot });
       return;
@@ -143,6 +196,7 @@ export const ShopScreen: FC<ShopScreenProps> = ({ runId, hud, stats, slots, shop
 
   const onSell = (e: MouseEvent, slot: DeepReadonly<SlotView>) => {
     e.stopPropagation();
+    if (isEntryGuarded()) return;
     if (slot.sellBlock !== null) {
       deny(slot.sellBlock);
       return;
@@ -154,8 +208,14 @@ export const ShopScreen: FC<ShopScreenProps> = ({ runId, hud, stats, slots, shop
   const equippedCount = slots.filter(Boolean).length;
 
   return (
-    <div className="ui-shop" data-testid="shop-root" onKeyDown={onShopKeyDown}>
-      <header className="ui-shop-header">
+    <div
+      className="ui-shop"
+      data-testid="shop-root"
+      onKeyDown={onShopKeyDown}
+      onKeyUp={onShopKeyUp}
+    >
+      <div className="ui-shop-inner">
+        <header className="ui-shop-header">
         <div className="ui-shop-title-group">
           <h2 className="ui-shop-title">波间商店</h2>
           <span className="ui-pill">
@@ -340,7 +400,6 @@ export const ShopScreen: FC<ShopScreenProps> = ({ runId, hud, stats, slots, shop
                     e.stopPropagation();
                     onSlotActivate(slot);
                   }}
-                  onKeyDown={onSlotKeyDown}
                 >
                   <div className="ui-slot-head">
                     <span className="ui-slot-idx">槽 {slot.slot + 1}</span>
@@ -399,6 +458,7 @@ export const ShopScreen: FC<ShopScreenProps> = ({ runId, hud, stats, slots, shop
           })}
         </div>
       </section>
+      </div>
     </div>
   );
 };
