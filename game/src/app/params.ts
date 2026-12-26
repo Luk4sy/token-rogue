@@ -11,7 +11,7 @@ export interface AppParams {
   scene: Scene | null;
   /** 固定种子；null = 每局随机 */
   seed: number | null;
-  /** 真引擎按完整版规则打到第几波；null = 正式入口的默认配置 */
+  /** 真引擎打到第几波就结束；null = 打完全部波次 */
   waves: number | null;
   /** 真引擎只打某一波，开局给六把武器，用来直接看 Boss；null = 不用 */
   only: number | null;

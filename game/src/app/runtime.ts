@@ -28,13 +28,10 @@ export function singleWaveContent(content: GameContent, wave: number): GameConte
     },
   };
 }
-/** 正式入口暂时仍是灰盒配置：引擎的 5 波全部合入后，由主程在总装时改成完整版 */
+/** 正式入口打满内容表里的全部波次；waves 只用来提前结束，only 的内容表本来就只有一波 */
 export function runRules(params: AppParams, waveCount: number): Omit<RunConfig, "seed"> {
-  if (params.fakeEngine) return { lastWave: 5, shopAfterLastWave: false, levelUpEnabled: true };
-  if (params.waves === null && params.only === null) {
-    return { lastWave: 1, shopAfterLastWave: true, levelUpEnabled: false };
-  }
-  return { lastWave: Math.min(params.waves ?? 1, waveCount), shopAfterLastWave: false, levelUpEnabled: true };
+  const lastWave = params.fakeEngine ? 5 : Math.min(params.waves ?? waveCount, waveCount);
+  return { lastWave, shopAfterLastWave: false, levelUpEnabled: true };
 }
 
 interface RuntimeCallbacks {

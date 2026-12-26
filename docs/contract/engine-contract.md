@@ -194,7 +194,7 @@ game/
 | v1.2 | 2026-12-27 | 完整 5 波。新增必填字段：`EnemyState.bossIndex`、`WaveRuntime.clearReason`、`RunStats.killedBy`、`HudView.bosses[].index / name`、`UpgradeView.options[].valueText`、`ResultView.killedBy / clearReason`；新增类型 `WaveClearReason`。写明回旋鱼折返、Boss 冲锋判定、吸豆后的去向、射线结算时机。没有新增事件，没有改名或删除 |
 | v1.1 补充 | 2026-12-27 | 只加说明，类型不变：掉落的 `radius` 恒为 0，不能用来决定画多大；`secondsPlayed` 向下取整 |
 
-v1.2 各方要补的：假引擎已补齐。引擎里的 `bossIndex`、`clearReason`、`killedBy` 目前是占位的 0 或 `null`，由玩法程序换成真实值，`src/app/realEngine.test.ts` 会在第 2 波、第 5 波录入内容表后自动检查。UI 显示新字段；美术用 `bossIndex` 区分配色；音效不受影响。
+v1.2 各方要补的：假引擎、引擎和 UI 已补齐，`src/app/realEngine.test.ts` 检查引擎给出的真实值；美术用 `bossIndex` 区分双子配色。
 
 已接受的取舍：`getState()` 用活引用换性能，只靠类型约束只读；不提供直接设置状态的入口，边界用例用自定义 `GameContent` 或引擎内部测试工具构造。
 

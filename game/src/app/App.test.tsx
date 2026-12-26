@@ -60,7 +60,7 @@ test("默认入口是真引擎：从标题开始，点开始后按 Spec 的数�
   expect(status()).toContain("title");
   fireEvent.click(screen.getByRole("button", { name: "开始 / 重开" }));
   expect(engine.getState().config).toEqual(
-    { seed: 1, lastWave: 1, shopAfterLastWave: true, levelUpEnabled: false },
+    { seed: 1, lastWave: 5, shopAfterLastWave: false, levelUpEnabled: true },
   );
   for (let i = 0; i < 90; i++) nextFrame();
   // 界面显示的确实是这个引擎在推进

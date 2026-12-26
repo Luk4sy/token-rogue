@@ -1,5 +1,6 @@
 import { expect, test } from "vitest";
 import { parseParams } from "./params";
+import { runRules } from "./runtime";
 
 test("解析场景、种子与预览参数，无效值忽略", () => {
   expect(parseParams("?engine=fake&scene=shop-full&seed=42&view=debug&panel=1")).toEqual(
@@ -13,4 +14,12 @@ test("解析场景、种子与预览参数，无效值忽略", () => {
   expect(parseParams("?engine=fake").fakeEngine).toBe(true);
   expect(parseParams("?scene=shop").fakeEngine).toBe(true);
   expect(parseParams("?seed=0").seed).toBe(0);
+});
+
+test("正式入口打完全部 5 波，waves 只能提前结束，only 只打一波", () => {
+  const rules = (search: string, waveCount = 5) => runRules(parseParams(search), waveCount);
+  expect(rules("")).toEqual({ lastWave: 5, shopAfterLastWave: false, levelUpEnabled: true });
+  expect(rules("?waves=2").lastWave).toBe(2);
+  expect(rules("?only=4", 1).lastWave).toBe(1);
+  expect(rules("?engine=fake").lastWave).toBe(5);
 });
