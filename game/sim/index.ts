@@ -18,8 +18,14 @@ if (
 )
   throw Error("用法：npm run sim -- --seeds 正整数");
 
+const strategies = ["只躲避", "躲避兼吃豆", "站着不动"] as const;
+type Strategy = (typeof strategies)[number];
+
 // 每 6 帧决策一次。只看当前场上实体，不预读随机流。
-function decide(s: DeepReadonly<GameState>, loot: boolean): InputFrame {
+function decide(s: DeepReadonly<GameState>, strategy: Strategy): InputFrame {
+  if (strategy === "站着不动") {
+    return { moveX: 0, moveY: 0, dash: false, pointer: null };
+  }
   const p = s.player;
   let moveX = 0,
     moveY = 0,
@@ -40,7 +46,7 @@ function decide(s: DeepReadonly<GameState>, loot: boolean): InputFrame {
     moveY +=
       Math.max(0, WALKABLE.minY + 90 - p.y) -
       Math.max(0, p.y - WALKABLE.maxY + 90);
-  } else if (loot) {
+  } else if (strategy === "躲避兼吃豆") {
     let best = Infinity;
     for (const q of s.pickups) {
       const d = Math.hypot(q.x - p.x, q.y - p.y);
@@ -53,7 +59,7 @@ function decide(s: DeepReadonly<GameState>, loot: boolean): InputFrame {
   }
   return { moveX, moveY, dash: danger < 55, pointer: null };
 }
-function run(seed: number, loot: boolean) {
+function run(seed: number, strategy: Strategy) {
   const engine = createEngine(gameContent);
   engine.dispatch({
     type: "start_run",
@@ -65,7 +71,7 @@ function run(seed: number, loot: boolean) {
     },
   });
   let xp = 0,
-    input = decide(engine.getState(), loot);
+    input = decide(engine.getState(), strategy);
   while (true) {
     const s = engine.getState();
     if (s.phase === "shop" || s.phase === "gameover") {
@@ -81,16 +87,16 @@ function run(seed: number, loot: boolean) {
         总秒: s.tick / TICKS_PER_SECOND,
       };
     }
-    if (s.tick % 6 === 0) input = decide(s, loot);
+    if (s.tick % 6 === 0) input = decide(s, strategy);
     for (const e of engine.step(input))
       if (e.type === "pickup_collected" && e.kind === "xp") xp += e.value;
     input.dash = false;
   }
 }
-for (const loot of [false, true]) {
-  const rows = Array.from({ length: seeds }, (_, seed) => run(seed, loot));
+for (const strategy of strategies) {
+  const rows = Array.from({ length: seeds }, (_, seed) => run(seed, strategy));
   console.log(
-    loot ? "躲避兼吃豆" : "只躲避",
+    strategy,
     seeds,
     "局，存活率",
     (100 * rows.filter((r) => r.survived).length) / seeds,

@@ -359,7 +359,7 @@ export const gameContent: GameContent = {
       mobHpMul: 1,
       mobGoldMul: 1,
       firstSpawnSec: 0.5,
-      spawnIntervalSec: 1.15,
+      spawnIntervalSec: 1.0,
       spawnCountMin: 1,
       spawnCountMax: 2,
       mobWeights: { popup_bug: 100, ad_turret: 0, fat_slime: 0 },
