@@ -236,7 +236,10 @@ function drop({ s, c }: Frame, e: EnemyState) {
     });
   }
   add("xp", def.xp);
-  const mul = c.waves[s.wave.wave - 1]!.mobGoldMul;
+  const mul =
+    e.enemyId === "grok_elite" || e.enemyId === "gemini_twin"
+      ? 1
+      : c.waves[s.wave.wave - 1]!.mobGoldMul;
   s.goldCarry +=
     def.gold * Math.round(mul * 100) * (100 + s.player.stats.goldDropPct);
   const total = Math.floor(s.goldCarry / 10000);
@@ -284,6 +287,7 @@ export function shoot(f: Frame) {
   const { s, c } = f;
   s.projectiles = s.projectiles.filter((b) => {
     if (!advance(f, b)) return false;
+    if (b.faction === "enemy") return true;
     const prev = { x: b.prevX, y: b.prevY };
     const targets = s.enemies.filter(
       (e) =>
@@ -353,4 +357,44 @@ export function collect({ s, c, events }: Frame) {
     }
     return false;
   });
+}
+
+// 出场 tick 保留完整的首发倒计时，之后按 1/60 秒推进。
+export function enemyFire({ s, c, events }: Frame, firstNewId: number) {
+  for (const e of s.enemies) {
+    if (
+      e.enemyId !== "ad_turret" ||
+      e.id >= firstNewId ||
+      --e.shotCooldownTicks > 0
+    )
+      continue;
+    const shot = c.enemies.ad_turret.shot,
+      dir = direction(e, s.player);
+    e.shotCooldownTicks = ticks(shot.intervalSec);
+    const { x, y, id, enemyId } = e;
+    s.projectiles.push({
+      id: s.nextEntityId++,
+      x,
+      y,
+      prevX: x,
+      prevY: y,
+      radius: shot.radius,
+      kind: "enemy_orb",
+      faction: "enemy",
+      vx: dir.x * shot.speed,
+      vy: dir.y * shot.speed,
+      damage: shot.damage,
+      crit: false,
+      tier: null,
+      sourceWeapon: null,
+      ticksLeft:
+        shot.maxTravel === null
+          ? Number.MAX_SAFE_INTEGER
+          : ticks(shot.maxTravel / shot.speed),
+      hitsLeft: 1,
+      hitIds: [],
+      returning: false,
+    });
+    events.push({ type: "enemy_fired", id, enemyId, x, y });
+  }
 }

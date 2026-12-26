@@ -2,6 +2,7 @@ import {
   WALKABLE as bounds,
   TICKS_PER_SECOND as Hz,
   type EnemyState,
+  type ProjectileState,
   type InputFrame,
   type MobId,
 } from "../contract/types";
@@ -105,7 +106,11 @@ export function spawn({ s, c, events }: Frame) {
     const { enemyId, x, y } = m,
       id = s.nextEntityId++,
       enemy = c.enemies[enemyId],
-      hp = enemy.hp * def.mobHpMul;
+      hp =
+        enemy.hp *
+        (enemyId === "grok_elite" || enemyId === "gemini_twin"
+          ? 1
+          : def.mobHpMul);
     s.enemies.push({
       id,
       x,
@@ -119,7 +124,8 @@ export function spawn({ s, c, events }: Frame) {
       bossIndex: 0,
       action: "move",
       actionTicks: 0,
-      shotCooldownTicks: 0,
+      shotCooldownTicks:
+        enemy.id === "ad_turret" ? ticks(enemy.shot.intervalSec / 2) : 0,
       dirX: 0,
       dirY: 0,
       dashSpeed: 0,
@@ -193,16 +199,32 @@ export function chase({ s, c }: Frame) {
 export function hurt({ s, c, events }: Frame) {
   const p = s.player;
   if (p.dashTicks || p.invulnTicks) return;
-  let source: EnemyState | undefined,
+  let source: EnemyState | ProjectileState | undefined,
     damage = 0;
-  for (const e of s.enemies) {
-    const value = c.enemies[e.enemyId].contactDamage;
-    if (value > damage && dist(e, p) <= e.radius + p.radius) {
-      source = e;
+  function consider(body: EnemyState | ProjectileState, value: number) {
+    if (
+      value <= 0 ||
+      value < damage ||
+      (value === damage && source && body.id >= source.id)
+    )
+      return;
+    if (dist(body, p) <= body.radius + p.radius) {
+      source = body;
       damage = value;
     }
   }
+  for (const e of s.enemies) consider(e, c.enemies[e.enemyId].contactDamage);
+  for (const b of s.projectiles)
+    if (b.faction === "enemy") consider(b, b.damage);
   if (!source) return;
+  // 现有弹种与发射者种类一一对应，即使发射者已撤出也可回溯死因。
+  const killer =
+    "enemyId" in source
+      ? source.enemyId
+      : source.kind === "enemy_orb"
+        ? "ad_turret"
+        : "gemini_twin";
+  if ("kind" in source) s.projectiles.splice(s.projectiles.indexOf(source), 1);
   const d = dist(p, source);
   p.knockbackDirX = d ? (p.x - source.x) / d : 1;
   p.knockbackDirY = d ? (p.y - source.y) / d : 0;
@@ -210,6 +232,7 @@ export function hurt({ s, c, events }: Frame) {
   p.invulnTicks = ticks(c.rules.hitInvulnSec);
   p.hp = Math.max(0, p.hp - damage);
   s.stats.damageTaken += damage;
+  if (!p.hp && s.wave.ticksLeft > 0) s.stats.killedBy = killer;
   events.push({
     type: "player_hit",
     damage,

@@ -185,8 +185,10 @@ export function snapshot(f: Frame): UiSnapshot {
             goldCollected: r.goldCollected,
             level: s.level,
             dashCount: r.dashCount,
-            killedBy: null,
-            clearReason: null,
+            killedBy: r.killedBy
+              ? { enemyId: r.killedBy, name: c.enemies[r.killedBy].name }
+              : null,
+            clearReason: s.phase === "victory" ? s.wave.clearReason : null,
             topWeapon: damage[best]
               ? {
                   weaponId: best,

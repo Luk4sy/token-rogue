@@ -1,7 +1,7 @@
 import type { CreateEngine, GameEvent, UiSnapshot } from "../contract/types";
 import { change, fresh, ticks, type Frame } from "./state";
 import { chase, hurt, move, spawn } from "./movement";
-import { fire, shoot, collect } from "./combat";
+import { enemyFire, fire, shoot, collect } from "./combat";
 import { advanceRewards, reject, transact } from "./shop";
 import { snapshot } from "./snapshot";
 
@@ -15,6 +15,7 @@ function finishTick(f: Frame) {
     s.turrets = [];
     s.telegraphs = [];
     for (const q of s.pickups) q.attracted = true;
+    s.wave.clearReason = "timeout";
     s.wave.sweepTicksLeft = ticks(c.rules.sweepSec);
     events.push({ type: "wave_cleared", wave: s.wave.wave, reason: "timeout" });
     change(f, "wave_sweep");
@@ -83,6 +84,7 @@ export const createEngine: CreateEngine = (c) => {
         move(f, input);
         spawn(f);
         chase(f);
+        enemyFire(f, firstNewId);
         fire(f);
         shoot(f);
         hurt(f);
