@@ -57,15 +57,13 @@ function forbidden(node) {
     if ((ts.isPropertyAssignment(parent) || ts.isPropertySignature(parent)) && parent.name === node) return;
     return node.text;
   }
-  if ((ts.isPropertyAccessExpression(node) || ts.isElementAccessExpression(node)) &&
-      ts.isIdentifier(node.expression) && node.expression.text === "Math") {
-    const key = ts.isPropertyAccessExpression(node) ? node.name : node.argumentExpression;
-    if (key.text === "random") return "Math.random";
-  }
-  if (ts.isVariableDeclaration(node) && node.initializer && ts.isIdentifier(node.initializer) &&
-      node.initializer.text === "Math" && ts.isObjectBindingPattern(node.name) &&
-      node.name.elements.some(e => (e.propertyName ?? e.name).text === "random")) {
-    return "Math.random";
+  if (ts.isIdentifier(node) && node.text === "Math") {
+    const parent = node.parent;
+    if (ts.isPropertyAccessExpression(parent)) {
+      return parent.expression === node && parent.name.text === "random" ? "Math.random" : undefined;
+    }
+    // 另存、解构、传参、用下标取方法都能绕过检查，所以只允许 Math.方法名
+    return "Math（只能写成 Math.方法名）";
   }
 }
 
