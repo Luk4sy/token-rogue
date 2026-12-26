@@ -90,7 +90,7 @@ export function spawn({ s, c, events }: Frame) {
   s.spawnMarkers = s.spawnMarkers.filter((m) => {
     if (--m.ticksLeft > 0) return true;
     if (dist(p, m) < r.spawnMinPlayerDist) {
-      if (w.ticksLeft < warning) return false;
+      if (w.ticksLeft <= warning) return false;
       let best = safePoint();
       if (!best) return false;
       for (let i = 1; i < r.spawnRetryCandidates; i++) {
@@ -130,7 +130,7 @@ export function spawn({ s, c, events }: Frame) {
   });
   if (--w.nextSpawnTicks > 0) return;
   w.nextSpawnTicks = ticks(def.spawnIntervalSec);
-  if (w.ticksLeft < warning) return;
+  if (w.ticksLeft <= warning) return;
   const count =
     def.spawnCountMin +
     Math.floor(roll() * (1 + def.spawnCountMax - def.spawnCountMin));

@@ -164,7 +164,7 @@ export function snapshot(f: Frame): UiSnapshot {
         ? {
             outcome: s.phase,
             waveReached: s.wave.wave,
-            secondsPlayed: r.ticksPlayed / Hz,
+            secondsPlayed: Math.floor(r.ticksPlayed / Hz),
             kills: r.kills,
             goldCollected: r.goldCollected,
             level: s.level,

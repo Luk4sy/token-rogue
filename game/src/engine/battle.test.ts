@@ -3,7 +3,7 @@ import { gameContent } from "../data";
 import { createEngine } from "./index";
 import type { GameContent, GameEvent, EnemyState } from "../contract/types";
 import { collect, fire, shoot } from "./combat";
-import { hurt, move } from "./movement";
+import { hurt, move, spawn } from "./movement";
 import { fresh, xpNeed, type Frame } from "./state";
 
 const idle = { moveX: 0, moveY: 0, pointer: null, dash: false };
@@ -49,6 +49,40 @@ function bug(id: number, x = 600, y = 380): EnemyState {
     swapCooldownTicks: 0,
   };
 }
+test("结算秒数向下取整且不含吸豆时间", () => {
+  const c = safe();
+  c.waves[0]!.durationSec = 1.75;
+  const g = begin(c);
+  for (let i = 0; i < 105 + 54; i++) g.step(idle);
+  expect(g.dispatch({ type: "leave_shop" }).ok).toBe(true);
+  expect(g.getUiSnapshot().result?.secondsPlayed).toBe(1);
+});
+
+test.each([48, 49])("波末剩余 %i tick 时检查新预警截止时间", (left) => {
+  const f = frame();
+  f.s.wave.ticksLeft = left;
+  f.s.wave.nextSpawnTicks = 1;
+  spawn(f);
+  expect(f.events.some((e) => e.type === "spawn_warned")).toBe(left > 48);
+  expect(f.s.spawnMarkers.length > 0).toBe(left > 48);
+});
+
+test.each([48, 49])("波末剩余 %i tick 时检查改点预警截止时间", (left) => {
+  const f = frame();
+  f.s.wave.ticksLeft = left;
+  f.s.spawnMarkers.push({
+    id: f.s.nextEntityId++,
+    enemyId: "popup_bug",
+    x: f.s.player.x,
+    y: f.s.player.y,
+    ticksLeft: 1,
+    ticksTotal: 48,
+  });
+  spawn(f);
+  expect(f.events.some((e) => e.type === "spawn_relocated")).toBe(left > 48);
+  expect(f.s.spawnMarkers.map((m) => m.ticksLeft)).toEqual(left > 48 ? [48] : []);
+});
+
 test("01 同种子同输入两次完整灰盒逐字段一致", () => {
   const a = begin(),
     b = begin();
