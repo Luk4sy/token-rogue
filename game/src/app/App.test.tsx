@@ -2,7 +2,14 @@
 import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { App } from "./App";
+import { gameContent } from "../data";
+import { createEngine } from "../engine";
+import { createFakeEngine } from "./fake/FakeEngine";
 import { parseParams } from "./params";
+
+// 保留真实实现，只记录被谁调用
+vi.mock("../engine", { spy: true });
+vi.mock("./fake/FakeEngine", { spy: true });
 
 let frames: FrameRequestCallback[] = [];
 let now = 0;
@@ -14,6 +21,7 @@ const nextFrame = () => act(() => {
 });
 
 beforeEach(() => {
+  vi.clearAllMocks();
   frames = [];
   now = 0;
   vi.stubGlobal("requestAnimationFrame", (callback: FrameRequestCallback) => frames.push(callback));
@@ -41,10 +49,26 @@ test("默认入口是真引擎：从标题开始，点开始后按 Spec 的数�
     render(<App params={parseParams("?panel=1&seed=1")} />);
   });
   nextFrame();
+  expect(createFakeEngine).not.toHaveBeenCalled();
+  expect(vi.mocked(createEngine).mock.calls).toEqual([[gameContent]]);
+  const engine = vi.mocked(createEngine).mock.results[0]!.value as ReturnType<typeof createEngine>;
   const status = () => screen.getByTestId("dev-status").textContent;
   expect(status()).toContain("title");
   fireEvent.click(screen.getByRole("button", { name: "开始 / 重开" }));
+  expect(engine.getState().config).toEqual(
+    { seed: 1, lastWave: 1, shopAfterLastWave: true, levelUpEnabled: false },
+  );
   for (let i = 0; i < 90; i++) nextFrame();
+  // 界面显示的确实是这个引擎在推进
+  expect(engine.getState().tick).toBeGreaterThan(80);
   expect(status()).toContain("playing｜血 80/80｜金币 0｜等级 1");
   expect(screen.getByTestId("dev-events").textContent).toContain("enemy_spawned");
+});
+
+test.each(["?engine=fake", "?scene=battle"])("%s 使用假引擎", async (search) => {
+  await act(async () => {
+    render(<App params={parseParams(search)} />);
+  });
+  expect(createFakeEngine).toHaveBeenCalledTimes(1);
+  expect(createEngine).not.toHaveBeenCalled();
 });
