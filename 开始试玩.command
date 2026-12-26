@@ -25,6 +25,6 @@ npm run --silent build -- --logLevel error || fail "游戏打包失败，请把�
 
 echo
 echo "✅ 浏览器会自动打开。没有打开的话，请手动打开下面 Local 后面的地址。"
-echo "   玩完直接关掉这个窗口就行。"
+echo "   玩完直接关掉这个窗口就行；如果问要不要终止进程，选「终止」。"
 # 端口被占时 vite 会自动换下一个；exec 让关窗口的信号直接送到服务进程
 exec node_modules/.bin/vite preview --port 4173 --open
