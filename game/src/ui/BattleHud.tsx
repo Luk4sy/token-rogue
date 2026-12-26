@@ -7,11 +7,12 @@ interface BattleHudProps {
   hud: DeepReadonly<HudView>;
   settings: Readonly<AppSettings>;
   actions: UiActions;
+  inert?: boolean;
 }
 
 const clampPct = (value: number) => Math.max(0, Math.min(100, value));
 
-export const BattleHud: FC<BattleHudProps> = ({ phase, hud, settings, actions }) => {
+export const BattleHud: FC<BattleHudProps> = ({ phase, hud, settings, actions, inert = false }) => {
   const hpPct = hud.maxHp > 0 ? clampPct((hud.hp / hud.maxHp) * 100) : 0;
   const xpPct = hud.xpNeed > 0 ? clampPct((hud.xp / hud.xpNeed) * 100) : 0;
   const dashReady = hud.dashCooldownRatio <= 0;
@@ -40,7 +41,7 @@ export const BattleHud: FC<BattleHudProps> = ({ phase, hud, settings, actions })
   });
 
   return (
-    <div className="ui-hud" data-testid="hud-root">
+    <div className="ui-hud" data-testid="hud-root" inert={inert} aria-hidden={inert || undefined}>
       <div className="ui-hud-top">
         <div className="ui-hud-panel ui-hud-vitals" data-testid="hud-vitals">
           <div className="ui-meter-inline">
@@ -115,6 +116,7 @@ export const BattleHud: FC<BattleHudProps> = ({ phase, hud, settings, actions })
             className={`ui-btn ui-btn-sm ${settings.followPointer ? "ui-btn-accent" : "ui-btn-ghost"}`}
             data-testid="hud-follow"
             aria-pressed={settings.followPointer}
+            tabIndex={inert ? -1 : undefined}
             onClick={onToggleFollow}
           >
             跟鼠标：{settings.followPointer ? "开" : "关"}
@@ -124,6 +126,7 @@ export const BattleHud: FC<BattleHudProps> = ({ phase, hud, settings, actions })
             className={`ui-btn ui-btn-sm ${settings.muted ? "ui-btn-muted" : "ui-btn-ghost"}`}
             data-testid="hud-mute"
             aria-pressed={settings.muted}
+            tabIndex={inert ? -1 : undefined}
             onClick={onToggleMute}
           >
             {settings.muted ? "🔇 静音" : "🔊 声音"}
@@ -133,6 +136,7 @@ export const BattleHud: FC<BattleHudProps> = ({ phase, hud, settings, actions })
             className={`ui-btn ui-btn-sm ui-btn-ghost ${isSweep ? "is-blocked" : ""}`}
             data-testid="hud-pause"
             aria-disabled={isSweep}
+            tabIndex={inert ? -1 : undefined}
             onClick={onPause}
           >
             ⏸ 暂停

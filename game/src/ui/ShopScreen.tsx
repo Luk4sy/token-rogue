@@ -37,16 +37,20 @@ export const ShopScreen: FC<ShopScreenProps> = ({ runId, hud, stats, slots, shop
     selectedSlot !== null && slots[selectedSlot] != null ? selectedSlot : null;
   const selectedView = activeSelected !== null ? slots[activeSelected] ?? null : null;
 
-  const deny = (reason: RejectReason) => {
+  const deny = (reason: RejectReason, customMessage?: string) => {
     actions.cue("denied");
-    setNotice(REJECT_LABEL[reason]);
+    setNotice(customMessage ?? REJECT_LABEL[reason]);
   };
 
   /** 购买、刷新、合并、卖出成功的声音由引擎事件触发，UI 不再发 click；被拒时发一次 denied。 */
   const runEconomyCommand = (command: ShopActionCommand) => {
     const res = actions.dispatch(command);
     if (!res.ok) {
-      deny(res.reason);
+      const msg =
+        command.type === "merge_weapons" && res.reason === "not_mergeable"
+          ? "这两把武器不能合并"
+          : undefined;
+      deny(res.reason, msg);
       return;
     }
     setSelectedSlot(null);
@@ -86,6 +90,12 @@ export const ShopScreen: FC<ShopScreenProps> = ({ runId, hud, stats, slots, shop
     }
   };
 
+  const cancelSelection = () => {
+    setSelectedSlot(null);
+    setNotice(null);
+    actions.cue("click");
+  };
+
   const onSlotActivate = (slot: DeepReadonly<SlotView>) => {
     if (activeSelected === null) {
       setSelectedSlot(slot.slot);
@@ -94,8 +104,7 @@ export const ShopScreen: FC<ShopScreenProps> = ({ runId, hud, stats, slots, shop
       return;
     }
     if (activeSelected === slot.slot) {
-      setSelectedSlot(null);
-      actions.cue("click");
+      cancelSelection();
       return;
     }
     runEconomyCommand({ type: "merge_weapons", slotA: activeSelected, slotB: slot.slot });
@@ -109,21 +118,23 @@ export const ShopScreen: FC<ShopScreenProps> = ({ runId, hud, stats, slots, shop
     } else if (e.key === "Escape" && activeSelected !== null) {
       e.preventDefault();
       e.stopPropagation();
-      setSelectedSlot(null);
-      actions.cue("click");
+      cancelSelection();
     }
   };
 
   const onShopKeyDown = (e: KeyboardEvent<HTMLDivElement>) => {
     if (e.key === "Escape" && activeSelected !== null) {
       e.preventDefault();
-      setSelectedSlot(null);
-      actions.cue("click");
+      cancelSelection();
     }
   };
 
   const onQuickMerge = (e: MouseEvent, slot: DeepReadonly<SlotView>) => {
     e.stopPropagation();
+    if (activeSelected !== null && activeSelected !== slot.slot) {
+      runEconomyCommand({ type: "merge_weapons", slotA: activeSelected, slotB: slot.slot });
+      return;
+    }
     const target = slot.mergeWith[0];
     if (target === undefined) {
       deny("not_mergeable");
@@ -310,6 +321,7 @@ export const ShopScreen: FC<ShopScreenProps> = ({ runId, hud, stats, slots, shop
               !isSelected &&
               selectedView.mergeWith.includes(slot.slot);
             const canMerge = slot.mergeWith.length > 0;
+            const showMergeBtn = activeSelected !== null ? isTarget : canMerge;
             const sellBlocked = slot.sellBlock !== null;
 
             return (
@@ -363,7 +375,7 @@ export const ShopScreen: FC<ShopScreenProps> = ({ runId, hud, stats, slots, shop
                 </button>
 
                 <div className="ui-slot-actions">
-                  {canMerge && (
+                  {showMergeBtn && (
                     <button
                       type="button"
                       className="ui-btn ui-btn-xs ui-btn-accent"

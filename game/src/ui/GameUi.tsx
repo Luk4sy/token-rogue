@@ -15,7 +15,13 @@ export const GameUi: FC<GameUiProps> = ({ snapshot, settings, actions }) => {
       {phase === "title" && <TitleScreen settings={settings} actions={actions} />}
 
       {(phase === "playing" || phase === "wave_sweep" || phase === "paused") && (
-        <BattleHud phase={phase} hud={snapshot.hud} settings={settings} actions={actions} />
+        <BattleHud
+          phase={phase}
+          hud={snapshot.hud}
+          settings={settings}
+          actions={actions}
+          inert={phase === "paused"}
+        />
       )}
 
       {phase === "paused" && (
