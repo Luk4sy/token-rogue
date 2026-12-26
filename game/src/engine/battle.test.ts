@@ -40,6 +40,7 @@ function bug(id: number, x = 600, y = 380): EnemyState {
     hp: 24,
     maxHp: 24,
     enemyId: "popup_bug",
+    bossIndex: 0,
     action: "move",
     actionTicks: 0,
     shotCooldownTicks: 0,

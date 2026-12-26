@@ -169,6 +169,8 @@ export function snapshot(f: Frame): UiSnapshot {
             goldCollected: r.goldCollected,
             level: s.level,
             dashCount: r.dashCount,
+            killedBy: null,
+            clearReason: null,
             topWeapon: damage[best]
               ? {
                   weaponId: best,

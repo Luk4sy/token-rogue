@@ -116,6 +116,7 @@ export function spawn({ s, c, events }: Frame) {
       hp,
       maxHp: hp,
       radius: enemy.radius,
+      bossIndex: 0,
       action: "move",
       actionTicks: 0,
       shotCooldownTicks: 0,

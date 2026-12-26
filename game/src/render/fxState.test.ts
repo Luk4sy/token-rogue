@@ -69,6 +69,7 @@ function makeState(overrides: Partial<GameState> = {}): GameState {
       nextSpawnTicks: 60,
       bossesExpected: 0,
       bossesSpawned: 0,
+      clearReason: null,
       sweepTicksLeft: 0,
     },
     enemies: [],
@@ -89,6 +90,7 @@ function makeState(overrides: Partial<GameState> = {}): GameState {
       damageByWeapon: { ...zeroByWeapon },
       damageTaken: 0,
       dashCount: 1,
+      killedBy: null,
     },
     ...overrides,
   };
@@ -105,6 +107,7 @@ function makeEnemy(id: number, x: number, y: number): EnemyState {
     enemyId: "popup_bug",
     hp: 24,
     maxHp: 24,
+    bossIndex: 0,
     action: "move",
     actionTicks: 0,
     shotCooldownTicks: 0,

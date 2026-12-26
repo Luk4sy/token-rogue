@@ -123,6 +123,7 @@ export function fresh(
       nextSpawnTicks: ticks(wave?.firstSpawnSec ?? 0),
       bossesExpected: 0,
       bossesSpawned: 0,
+      clearReason: null,
       sweepTicksLeft: 0,
     },
     enemies: [],
@@ -148,6 +149,7 @@ export function fresh(
       },
       damageTaken: 0,
       dashCount: 0,
+      killedBy: null,
     },
   };
 }

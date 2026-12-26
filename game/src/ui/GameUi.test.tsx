@@ -189,7 +189,7 @@ describe("GameUi 各阶段与按钮契约", () => {
             lastWave: 5,
             secondsLeft: 12,
             dashCooldownRatio: 0.5,
-            bosses: [{ id: 9, enemyId: "grok_elite", hp: 360, maxHp: 720 }],
+            bosses: [{ id: 9, enemyId: "grok_elite", index: 0, name: "Grok 精英", hp: 360, maxHp: 720 }],
           },
         })}
         settings={defaultSettings}
@@ -267,6 +267,8 @@ describe("GameUi 各阶段与按钮契约", () => {
             level: 3,
             dashCount: 4,
             topWeapon: { weaponId: "whale_gun", name: "小鲸鱼水炮", damage: 648 },
+            killedBy: null,
+            clearReason: null,
           },
         })}
         settings={defaultSettings}
