@@ -7,6 +7,7 @@ import {
   type MobId,
 } from "../contract/types";
 import { random, speed, ticks, weighted, type Frame } from "./state";
+import { grok, isBoss, segmentDistance } from "./boss";
 type Point = { x: number; y: number };
 export const dist = (a: Point, b: Point) => Math.hypot(a.x - b.x, a.y - b.y);
 function clamp(p: Point) {
@@ -88,17 +89,21 @@ export function spawn({ s, c, events }: Frame) {
     return dist(p, corner) >= r.spawnMinPlayerDist ? corner : null;
   }
   const warning = ticks(r.spawnWarningSec);
+  function farthest() {
+    let best = safePoint();
+    if (!best) return null;
+    for (let i = 1; i < r.spawnRetryCandidates; i++) {
+      const q = safePoint();
+      if (q && dist(p, q) > dist(p, best)) best = q;
+    }
+    return best;
+  }
   s.spawnMarkers = s.spawnMarkers.filter((m) => {
     if (--m.ticksLeft > 0) return true;
     if (dist(p, m) < r.spawnMinPlayerDist) {
       if (w.ticksLeft <= warning) return false;
-      let best = safePoint();
+      const best = farthest();
       if (!best) return false;
-      for (let i = 1; i < r.spawnRetryCandidates; i++) {
-        const q = safePoint();
-        if (!q) return false;
-        if (dist(p, q) > dist(p, best)) best = q;
-      }
       Object.assign(m, best, { ticksLeft: warning });
       events.push({ type: "spawn_relocated", markerId: m.id, ...best });
       return true;
@@ -121,9 +126,9 @@ export function spawn({ s, c, events }: Frame) {
       hp,
       maxHp: hp,
       radius: enemy.radius,
-      bossIndex: 0,
+      bossIndex: isBoss(enemyId) ? w.bossesSpawned++ : 0,
       action: "move",
-      actionTicks: 0,
+      actionTicks: enemy.id === "grok_elite" ? ticks(enemy.chaseSec) : 0,
       shotCooldownTicks:
         enemy.id === "ad_turret" ? ticks(enemy.shot.intervalSec / 2) : 0,
       dirX: 0,
@@ -135,6 +140,26 @@ export function spawn({ s, c, events }: Frame) {
     events.push({ type: "enemy_spawned", id, enemyId, x, y });
     return false;
   });
+  if (
+    def.boss &&
+    w.ticksTotal - w.ticksLeft === ticks(def.boss.atSec) - warning &&
+    w.ticksLeft > warning
+  ) {
+    const { enemyId, count } = def.boss;
+    for (let i = 0; i < count; i++) {
+      const pos = farthest();
+      if (!pos) break;
+      const id = s.nextEntityId++;
+      s.spawnMarkers.push({
+        id,
+        enemyId,
+        ...pos,
+        ticksLeft: warning,
+        ticksTotal: warning,
+      });
+      events.push({ type: "spawn_warned", markerId: id, enemyId, ...pos });
+    }
+  }
   if (--w.nextSpawnTicks > 0) return;
   w.nextSpawnTicks = ticks(def.spawnIntervalSec);
   if (w.ticksLeft <= warning) return;
@@ -162,10 +187,15 @@ export function spawn({ s, c, events }: Frame) {
     events.push({ type: "spawn_warned", markerId: id, enemyId, ...pos });
   }
 }
-export function chase({ s, c }: Frame) {
+export function chase(f: Frame, firstNewId: number) {
+  const { s, c } = f;
   for (const e of s.enemies) {
     e.prevX = e.x;
     e.prevY = e.y;
+    if (e.enemyId === "grok_elite") {
+      grok(f, e, e.id >= firstNewId);
+      if (e.action !== "move") continue;
+    }
     const d = dist(e, s.player);
     if (!d) continue;
     const k = Math.min(1, c.enemies[e.enemyId].moveSpeed / Hz / d);
@@ -182,16 +212,23 @@ export function chase({ s, c }: Frame) {
         if (Math.abs(a.x - b.x) >= r || Math.abs(a.y - b.y) >= r) continue;
         const d = dist(a, b);
         if (d >= r - 1e-6) continue;
+        const fixedA = isBoss(a.enemyId),
+          fixedB = isBoss(b.enemyId);
+        if (fixedA && fixedB) continue;
         overlap = true;
         const dx = d ? (a.x - b.x) / d : 1,
           dy = d ? (a.y - b.y) / d : 0;
-        const offset = (r - d) / 2;
-        a.x += dx * offset;
-        a.y += dy * offset;
-        b.x -= dx * offset;
-        b.y -= dy * offset;
-        clamp(a);
-        clamp(b);
+        const offset = (r - d) / (fixedA || fixedB ? 1 : 2);
+        if (!fixedA) {
+          a.x += dx * offset;
+          a.y += dy * offset;
+          clamp(a);
+        }
+        if (!fixedB) {
+          b.x -= dx * offset;
+          b.y -= dy * offset;
+          clamp(b);
+        }
       }
     if (!overlap) break;
   }
@@ -208,12 +245,22 @@ export function hurt({ s, c, events }: Frame) {
       (value === damage && source && body.id >= source.id)
     )
       return;
-    if (dist(body, p) <= body.radius + p.radius) {
+    const distance =
+      "action" in body && body.action === "dash"
+        ? segmentDistance(body, p)
+        : dist(body, p);
+    if (distance <= body.radius + p.radius) {
       source = body;
       damage = value;
     }
   }
-  for (const e of s.enemies) consider(e, c.enemies[e.enemyId].contactDamage);
+  for (const e of s.enemies)
+    consider(
+      e,
+      e.enemyId === "grok_elite" && e.action === "dash"
+        ? c.enemies.grok_elite.dashDamage
+        : c.enemies[e.enemyId].contactDamage,
+    );
   for (const b of s.projectiles)
     if (b.faction === "enemy") consider(b, b.damage);
   if (!source) return;

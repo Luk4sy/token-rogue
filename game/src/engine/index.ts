@@ -83,7 +83,7 @@ export const createEngine: CreateEngine = (c) => {
         s.wave.ticksLeft--;
         move(f, input);
         spawn(f);
-        chase(f);
+        chase(f, firstNewId);
         enemyFire(f, firstNewId);
         fire(f);
         shoot(f);

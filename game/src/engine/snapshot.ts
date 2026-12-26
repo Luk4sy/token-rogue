@@ -1,3 +1,4 @@
+import { isBoss } from "./boss";
 import {
   TICKS_PER_SECOND as Hz,
   type CardIndex,
@@ -124,7 +125,22 @@ export function snapshot(f: Frame): UiSnapshot {
       secondsLeft: Math.ceil(s.wave.ticksLeft / Hz),
       dashCooldownRatio:
         p.dashCooldownTicks / Math.max(1, ticks(c.rules.dash.cooldownSec)),
-      bosses: [],
+      bosses: s.enemies
+        .flatMap((e) =>
+          isBoss(e.enemyId)
+            ? [
+                {
+                  id: e.id,
+                  enemyId: e.enemyId,
+                  index: e.bossIndex,
+                  name: c.enemies[e.enemyId].name,
+                  hp: e.hp,
+                  maxHp: e.maxHp,
+                },
+              ]
+            : [],
+        )
+        .sort((a, b) => a.index - b.index),
     },
     stats: {
       maxHp: a.maxHp,
