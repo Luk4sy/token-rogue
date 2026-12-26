@@ -538,7 +538,7 @@ export function createWebAudioSoundPlayer(): SoundPlayer {
     });
   }
 
-  function playBossKilled(enemyId: BossId) {
+  function playBossKilled(enemyId: BossId, delay = 0) {
     if (enemyId === "grok_elite") {
       // Grok 击杀：重磅崩解 + 胜利号角回响
       playTone({
@@ -547,6 +547,7 @@ export function createWebAudioSoundPlayer(): SoundPlayer {
         duration: 0.22,
         type: "sawtooth",
         volume: 0.12,
+        delay,
         priority: PRIORITY_BOSS,
       });
       playTone({
@@ -555,7 +556,7 @@ export function createWebAudioSoundPlayer(): SoundPlayer {
         duration: 0.16,
         type: "triangle",
         volume: 0.11,
-        delay: 0.08,
+        delay: delay + 0.08,
         priority: PRIORITY_BOSS,
       });
       playTone({
@@ -564,18 +565,19 @@ export function createWebAudioSoundPlayer(): SoundPlayer {
         duration: 0.24,
         type: "triangle",
         volume: 0.12,
-        delay: 0.16,
+        delay: delay + 0.16,
         priority: PRIORITY_BOSS,
       });
       return;
     }
-    // Gemini 双子击杀（每只各响一次）：高能晶碎消散和弦
+    // Gemini 双子击杀（每只各响一次，同批同时死亡时错开起音）：高能晶碎消散和弦
     playTone({
       freqStart: 440,
       freqEnd: 140,
       duration: 0.2,
       type: "triangle",
       volume: 0.11,
+      delay,
       priority: PRIORITY_BOSS,
     });
     playTone({
@@ -584,7 +586,7 @@ export function createWebAudioSoundPlayer(): SoundPlayer {
       duration: 0.16,
       type: "sine",
       volume: 0.11,
-      delay: 0.07,
+      delay: delay + 0.07,
       priority: PRIORITY_BOSS,
     });
     playTone({
@@ -593,7 +595,7 @@ export function createWebAudioSoundPlayer(): SoundPlayer {
       duration: 0.24,
       type: "sine",
       volume: 0.12,
-      delay: 0.14,
+      delay: delay + 0.14,
       priority: PRIORITY_BOSS,
     });
   }
@@ -868,8 +870,19 @@ export function createWebAudioSoundPlayer(): SoundPlayer {
 
       // 切波（离开商店进下一波）或波末结束时清掉上一波残留声部，避免警报/商店尾音串波
       const hasWaveStarted = activeEvents.some((e) => e.type === "wave_started");
-      const hasWaveCleared = activeEvents.some((e) => e.type === "wave_cleared");
-      const hasVictory = activeEvents.some((e) => e.type === "phase_changed" && e.to === "victory");
+      let lastWaveClearedIndex = -1;
+      let hasWaveCleared = false;
+      let hasVictory = false;
+      for (let i = 0; i < activeEvents.length; i++) {
+        const e = activeEvents[i]!;
+        if (e.type === "wave_cleared") {
+          hasWaveCleared = true;
+          lastWaveClearedIndex = i;
+        } else if (e.type === "phase_changed" && e.to === "victory") {
+          hasVictory = true;
+          lastWaveClearedIndex = i;
+        }
+      }
 
       if (hasWaveStarted && lastRunStartIndex === -1) {
         stopRunVoices();
@@ -890,7 +903,8 @@ export function createWebAudioSoundPlayer(): SoundPlayer {
       const bossSpawns = new Set<BossId>();
       const dashWarns = new Set<BossId>();
       const bossDashes = new Set<BossId>();
-      const bossKills = new Set<BossId>();
+      const bossKills: BossId[] = [];
+      const seenBossKillIds = new Set<number>();
       const critHits: Extract<GameEvent, { type: "enemy_hit" }>[] = [];
       const normalHits: Extract<GameEvent, { type: "enemy_hit" }>[] = [];
       const pickups: Extract<GameEvent, { type: "pickup_collected" }>[] = [];
@@ -904,7 +918,9 @@ export function createWebAudioSoundPlayer(): SoundPlayer {
       let hasPlayerDied = false;
       let hasPlayerDashed = false;
 
-      for (const event of activeEvents) {
+      for (let i = 0; i < activeEvents.length; i++) {
+        const event = activeEvents[i]!;
+        const beforeWaveClear = lastWaveClearedIndex !== -1 && i < lastWaveClearedIndex;
         switch (event.type) {
           case "weapon_fired":
             fires.push(event);
@@ -919,16 +935,19 @@ export function createWebAudioSoundPlayer(): SoundPlayer {
             enemyFires.add(event.enemyId);
             break;
           case "spawn_warned":
-            if (isBossId(event.enemyId)) bossSpawns.add(event.enemyId);
+            if (!beforeWaveClear && isBossId(event.enemyId)) bossSpawns.add(event.enemyId);
             break;
           case "dash_warned":
-            dashWarns.add(event.enemyId);
+            if (!beforeWaveClear) dashWarns.add(event.enemyId);
             break;
           case "boss_dashed":
-            bossDashes.add(event.enemyId);
+            if (!beforeWaveClear) bossDashes.add(event.enemyId);
             break;
           case "enemy_killed":
-            if (isBossId(event.enemyId)) bossKills.add(event.enemyId);
+            if (isBossId(event.enemyId) && !seenBossKillIds.has(event.id)) {
+              seenBossKillIds.add(event.id);
+              bossKills.push(event.enemyId);
+            }
             break;
           case "enemy_hit":
             if (event.crit) critHits.push(event);
@@ -987,7 +1006,7 @@ export function createWebAudioSoundPlayer(): SoundPlayer {
           playBossSpawn(bossId);
         }
       }
-      for (const bossId of bossKills) playBossKilled(bossId);
+      bossKills.forEach((bossId, i) => playBossKilled(bossId, i * 0.09));
 
       // 4. 常规反馈（通关、过波、冲刺、升级、商店）
       if (hasVictory) {
