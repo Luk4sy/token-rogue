@@ -74,6 +74,7 @@ export function createRuntime(params: AppParams, host: HTMLElement, onError: (me
   return {
     driver,
     startRun,
+    setMuted: (muted: boolean) => sound.setMuted(muted),
     applySettings(settings: AppSettings) {
       sound.setMuted(settings.muted);
       input.setFollowPointer(settings.followPointer);

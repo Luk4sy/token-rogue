@@ -35,7 +35,11 @@ function Interface({ runtime, showPanel }: { runtime: Runtime; showPanel: boolea
   const actions = useMemo<UiActions>(() => ({
     startRun: runtime.startRun,
     dispatch: runtime.driver.dispatch,
-    setMuted: (muted) => setSettings((s) => ({ ...s, muted })),
+    setMuted: (muted) => {
+      // 立刻生效，不等 effect：界面紧接着会发点击声，静音时不该响，取消静音时该响
+      runtime.setMuted(muted);
+      setSettings((s) => ({ ...s, muted }));
+    },
     setFollowPointer: (followPointer) => setSettings((s) => ({ ...s, followPointer })),
     cue: runtime.playCue,
   }), [runtime]);

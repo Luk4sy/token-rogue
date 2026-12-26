@@ -3,12 +3,14 @@ import { act, cleanup, fireEvent, render, screen } from "@testing-library/react"
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { App } from "./App";
 import { gameContent } from "../data";
+import { createSoundPlayer } from "../audio";
 import { createEngine } from "../engine";
 import { createFakeEngine } from "./fake/FakeEngine";
 import { parseParams } from "./params";
 
 // 保留真实实现，只记录被谁调用
 vi.mock("../engine", { spy: true });
+vi.mock("../audio", { spy: true });
 vi.mock("./fake/FakeEngine", { spy: true });
 
 let frames: FrameRequestCallback[] = [];
@@ -71,4 +73,21 @@ test.each(["?engine=fake", "?scene=battle"])("%s 使用假引擎", async (search
   });
   expect(createFakeEngine).toHaveBeenCalledTimes(1);
   expect(createEngine).not.toHaveBeenCalled();
+});
+
+test("切换静音立刻生效，早于界面随后发出的点击声", async () => {
+  const calls: string[] = [];
+  vi.mocked(createSoundPlayer).mockReturnValueOnce({
+    unlock() {}, handle() {}, destroy() {},
+    setMuted: (muted) => { calls.push(`muted=${muted}`); },
+    playCue: (cue) => { calls.push(cue); },
+  });
+  await act(async () => {
+    render(<App params={parseParams("?scene=battle")} />);
+  });
+  for (const muted of [true, false]) {
+    calls.length = 0;
+    fireEvent.click(screen.getByTestId("hud-mute"));
+    expect(calls.slice(0, 2)).toEqual([`muted=${muted}`, "click"]);
+  }
 });
