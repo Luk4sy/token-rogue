@@ -271,4 +271,101 @@ describe("FxSystem 战斗特效与重开清空", () => {
     expect(latest.y).toBeGreaterThan(355);
     expect(latest.y).toBeLessThan(366);
   });
+
+  it("收到 run_started 后，射线光束、红阶爆破圈、Boss 击杀与冲锋特效全部清空", () => {
+    const fx = new FxSystem();
+    const grok: EnemyState = {
+      ...makeEnemy(50, 760, 380),
+      enemyId: "grok_elite",
+      radius: 30,
+      action: "dash",
+      dirX: -1,
+      dirY: 0,
+    };
+    const twin1: EnemyState = {
+      ...makeEnemy(51, 860, 420),
+      enemyId: "gemini_twin",
+      bossIndex: 1,
+      radius: 26,
+    };
+    const state = makeState({
+      enemies: [grok, twin1],
+      player: { ...makeState().player, dashTicks: 0, moving: false },
+    });
+
+    // 先同步一帧以记录 Boss 的 bossIndex
+    fx.update({ state, events: [], alpha: 0, deltaMs: 16 }, 600, 380, -1);
+
+    // 触发射线、红阶爆破（radius = 70）、Boss 冲锋、炮台开火、Boss 击杀
+    const combatEvents: GameEvent[] = [
+      { type: "weapon_fired", weaponId: "think_ray", tier: 4, slot: 1, x: 600, y: 380, targetX: 760, targetY: 380 },
+      { type: "explosion", x: 760, y: 380, radius: 70 },
+      { type: "boss_dashed", id: 50, enemyId: "grok_elite" },
+      { type: "turret_fired", turretId: 90, x: 580, y: 360 },
+      { type: "enemy_killed", id: 51, enemyId: "gemini_twin", x: 860, y: 420 },
+    ];
+    fx.update({ state: makeState({ enemies: [grok] }), events: combatEvents, alpha: 0, deltaMs: 16 }, 600, 380, -1);
+
+    const activeBeams = fx.beams.filter((b) => b.active);
+    const activeExplosions = fx.explosions.filter((e) => e.active);
+    expect(activeBeams).toHaveLength(1);
+    expect(activeBeams[0]!.x2).toBe(760);
+    expect(activeExplosions).toHaveLength(1);
+    expect(activeExplosions[0]!.radius).toBe(70);
+    expect(fx.bossGhosts.some((g) => g.active)).toBe(true);
+    expect(fx.shockwaves.filter((s) => s.active).length).toBeGreaterThanOrEqual(4);
+    expect(fx.particles.filter((p) => p.active).length).toBeGreaterThanOrEqual(28);
+    expect(fx.turretRecoilMs.size).toBe(1);
+    expect(fx.hasResidualEffects()).toBe(true);
+
+    // 重开：发送 run_started，全部清空零残留
+    const restarted = makeState({
+      runId: 2,
+      enemies: [],
+      player: { ...state.player, dashTicks: 0, moving: false },
+    });
+    fx.update(
+      { state: restarted, events: [{ type: "run_started", runId: 2 }], alpha: 0, deltaMs: 16 },
+      600,
+      380,
+      -1,
+    );
+
+    expect(fx.hasResidualEffects()).toBe(false);
+    expect(fx.beams.filter((b) => b.active)).toHaveLength(0);
+    expect(fx.explosions.filter((e) => e.active)).toHaveLength(0);
+    expect(fx.bossGhosts.filter((g) => g.active)).toHaveLength(0);
+    expect(fx.shockwaves.filter((s) => s.active)).toHaveLength(0);
+    expect(fx.particles.filter((p) => p.active)).toHaveLength(0);
+    expect(fx.turretRecoilMs.size).toBe(0);
+    expect(fx.shakeMagnitude).toBe(0);
+  });
+
+  it("波末撤走淡出保留 Grok 与双子的种类与编号", () => {
+    const fx = new FxSystem();
+    const grok: EnemyState = { ...makeEnemy(60, 300, 260), enemyId: "grok_elite", radius: 30 };
+    const twin1: EnemyState = { ...makeEnemy(61, 880, 500), enemyId: "gemini_twin", bossIndex: 1, radius: 26 };
+    const s1 = makeState({
+      enemies: [grok, twin1],
+      player: { ...makeState().player, dashTicks: 0, moving: false },
+    });
+    fx.update({ state: s1, events: [], alpha: 0, deltaMs: 16 }, 600, 380, -1);
+
+    const s2 = makeState({
+      phase: "wave_sweep",
+      enemies: [],
+      player: { ...s1.player, dashTicks: 0, moving: false },
+    });
+    fx.update(
+      { state: s2, events: [{ type: "wave_cleared", wave: 5, reason: "timeout" }], alpha: 0, deltaMs: 16 },
+      600,
+      380,
+      -1,
+    );
+
+    const fades = fx.fadeGhosts.filter((f) => f.active);
+    expect(fades).toHaveLength(2);
+    expect(fades.find((f) => f.enemyId === "grok_elite")).toBeDefined();
+    expect(fades.find((f) => f.enemyId === "gemini_twin")?.bossIndex).toBe(1);
+  });
 });

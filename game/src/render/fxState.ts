@@ -1,11 +1,15 @@
-import type { EnemyId, EntityId, RenderFrame } from "../contract/types";
+import type { EnemyId, EntityId, RenderFrame, Tier } from "../contract/types";
 import { WEAPON_SLOT_COUNT } from "../contract/types";
+import { getTwinColor, isBossEnemy } from "./visualModel";
 
-export const MAX_PARTICLES = 180;
+export const MAX_PARTICLES = 220;
 export const MAX_FLOATING_TEXTS = 72;
 export const MAX_DASH_GHOSTS = 16;
+export const MAX_BOSS_GHOSTS = 24;
 export const MAX_FADE_GHOSTS = 64;
-export const MAX_SHOCKWAVES = 24;
+export const MAX_SHOCKWAVES = 32;
+export const MAX_BEAMS = 24;
+export const MAX_EXPLOSIONS = 16;
 
 export interface FxParticle {
   active: boolean;
@@ -43,12 +47,24 @@ export interface FxDashGhost {
   lifeMs: number;
 }
 
+export interface FxBossGhost {
+  active: boolean;
+  x: number;
+  y: number;
+  enemyId: "grok_elite" | "gemini_twin";
+  bossIndex: number;
+  rotation: number;
+  ageMs: number;
+  lifeMs: number;
+}
+
 export interface FxFadeGhost {
   active: boolean;
   x: number;
   y: number;
   radius: number;
   enemyId: EnemyId;
+  bossIndex: number;
   ageMs: number;
   lifeMs: number;
 }
@@ -64,11 +80,33 @@ export interface FxShockwave {
   lifeMs: number;
 }
 
+export interface FxBeam {
+  active: boolean;
+  x1: number;
+  y1: number;
+  x2: number;
+  y2: number;
+  tier: Tier;
+  ageMs: number;
+  lifeMs: number;
+}
+
+export interface FxExplosion {
+  active: boolean;
+  x: number;
+  y: number;
+  /** 严格采用事件中的 radius */
+  radius: number;
+  ageMs: number;
+  lifeMs: number;
+}
+
 interface TrackedEnemy {
   x: number;
   y: number;
   radius: number;
   enemyId: EnemyId;
+  bossIndex: number;
 }
 
 interface EnemyTextStackEntry {
@@ -81,14 +119,18 @@ const ENEMY_TEXT_STAGGER_WINDOW_MS = 320;
 const ENEMY_TEXT_STAGGER_Y_STEP = 24;
 const ENEMY_TEXT_STAGGER_X_OFFSETS = [0, 20, -20, 30, -30] as const;
 
-/** 纯表现特效状态（粒子、飘字、闪白、残影、清场淡出、震屏），与 Pixi 解耦便于单测 */
+/** 纯表现特效状态（粒子、飘字、闪白、光束、爆破圈、Boss 击杀与冲锋残影、波末撤走淡出、震屏），与 Pixi 解耦便于单测 */
 export class FxSystem {
   readonly particles: FxParticle[] = [];
   readonly floatingTexts: FxFloatingText[] = [];
   readonly dashGhosts: FxDashGhost[] = [];
+  readonly bossGhosts: FxBossGhost[] = [];
   readonly fadeGhosts: FxFadeGhost[] = [];
   readonly shockwaves: FxShockwave[] = [];
+  readonly beams: FxBeam[] = [];
+  readonly explosions: FxExplosion[] = [];
   readonly enemyFlashMs = new Map<EntityId, number>();
+  readonly turretRecoilMs = new Map<EntityId, number>();
   readonly weaponRecoilMs: number[] = Array.from({ length: WEAPON_SLOT_COUNT }, () => 0);
 
   shakeMagnitude = 0;
@@ -98,12 +140,16 @@ export class FxSystem {
 
   private lastRunId: number | null = null;
   private dashGhostTimerMs = 0;
+  private bossGhostTimerMs = 0;
   private footstepTimerMs = 0;
   private particleCursor = 0;
   private textCursor = 0;
   private dashCursor = 0;
+  private bossGhostCursor = 0;
   private fadeCursor = 0;
   private shockwaveCursor = 0;
+  private beamCursor = 0;
+  private explosionCursor = 0;
   private readonly prevEnemies = new Map<EntityId, TrackedEnemy>();
   private readonly enemyTextStack = new Map<EntityId, EnemyTextStackEntry>();
 
@@ -121,14 +167,29 @@ export class FxSystem {
     for (let i = 0; i < MAX_DASH_GHOSTS; i++) {
       this.dashGhosts.push({ active: false, x: 0, y: 0, flipX: 1, ageMs: 0, lifeMs: 1 });
     }
+    for (let i = 0; i < MAX_BOSS_GHOSTS; i++) {
+      this.bossGhosts.push({
+        active: false, x: 0, y: 0, enemyId: "grok_elite", bossIndex: 0, rotation: 0, ageMs: 0, lifeMs: 1,
+      });
+    }
     for (let i = 0; i < MAX_FADE_GHOSTS; i++) {
       this.fadeGhosts.push({
-        active: false, x: 0, y: 0, radius: 15, enemyId: "popup_bug", ageMs: 0, lifeMs: 1,
+        active: false, x: 0, y: 0, radius: 15, enemyId: "popup_bug", bossIndex: 0, ageMs: 0, lifeMs: 1,
       });
     }
     for (let i = 0; i < MAX_SHOCKWAVES; i++) {
       this.shockwaves.push({
         active: false, x: 0, y: 0, startRadius: 8, endRadius: 36, color: 0xffffff, ageMs: 0, lifeMs: 1,
+      });
+    }
+    for (let i = 0; i < MAX_BEAMS; i++) {
+      this.beams.push({
+        active: false, x1: 0, y1: 0, x2: 0, y2: 0, tier: 1, ageMs: 0, lifeMs: 1,
+      });
+    }
+    for (let i = 0; i < MAX_EXPLOSIONS; i++) {
+      this.explosions.push({
+        active: false, x: 0, y: 0, radius: 70, ageMs: 0, lifeMs: 1,
       });
     }
   }
@@ -138,9 +199,13 @@ export class FxSystem {
     for (const p of this.particles) p.active = false;
     for (const t of this.floatingTexts) t.active = false;
     for (const g of this.dashGhosts) g.active = false;
+    for (const b of this.bossGhosts) b.active = false;
     for (const f of this.fadeGhosts) f.active = false;
     for (const s of this.shockwaves) s.active = false;
+    for (const beam of this.beams) beam.active = false;
+    for (const ex of this.explosions) ex.active = false;
     this.enemyFlashMs.clear();
+    this.turretRecoilMs.clear();
     this.prevEnemies.clear();
     this.enemyTextStack.clear();
     for (let i = 0; i < this.weaponRecoilMs.length; i++) this.weaponRecoilMs[i] = 0;
@@ -148,6 +213,7 @@ export class FxSystem {
     this.shakeX = 0;
     this.shakeY = 0;
     this.dashGhostTimerMs = 0;
+    this.bossGhostTimerMs = 0;
     this.footstepTimerMs = 0;
   }
 
@@ -176,6 +242,51 @@ export class FxSystem {
           break;
         case "weapon_fired": {
           this.weaponRecoilMs[ev.slot] = 110;
+          if (ev.weaponId === "think_ray") {
+            this.spawnBeam(ev.x, ev.y, ev.targetX, ev.targetY, ev.tier);
+            // 射线落点小闪光粒子
+            for (let i = 0; i < 4; i++) {
+              const angle = Math.random() * Math.PI * 2;
+              const speed = 60 + Math.random() * 80;
+              this.spawnParticle(
+                ev.targetX,
+                ev.targetY,
+                Math.cos(angle) * speed,
+                Math.sin(angle) * speed,
+                160 + Math.random() * 80,
+                4,
+                ev.tier === 4 ? 0xfb5660 : ev.tier === 3 ? 0xa78bfa : 0x67e8f9,
+                "diamond",
+              );
+            }
+          } else if (ev.weaponId === "mini_turret") {
+            // 炮台放置时的展开青色光圈
+            this.spawnShockwave(ev.x, ev.y, 8, 30, 0x38bdf8, 220);
+          }
+          break;
+        }
+        case "turret_fired": {
+          this.turretRecoilMs.set(ev.turretId, 95);
+          break;
+        }
+        case "explosion": {
+          this.spawnExplosion(ev.x, ev.y, ev.radius);
+          this.spawnShockwave(ev.x, ev.y, Math.max(12, ev.radius * 0.25), ev.radius, 0xfb5660, 250);
+          for (let i = 0; i < 12; i++) {
+            const angle = (Math.PI * 2 * i) / 12 + (Math.random() - 0.5) * 0.25;
+            const speed = 110 + Math.random() * 140;
+            this.spawnParticle(
+              ev.x,
+              ev.y,
+              Math.cos(angle) * speed,
+              Math.sin(angle) * speed,
+              220 + Math.random() * 120,
+              4.5,
+              i % 2 === 0 ? 0xfb5660 : 0xfde047,
+              "diamond",
+            );
+          }
+          this.bumpShake(3.2);
           break;
         }
         case "enemy_hit": {
@@ -207,22 +318,72 @@ export class FxSystem {
         }
         case "enemy_killed": {
           killedIds.add(ev.id);
-          this.spawnShockwave(ev.x, ev.y, 10, 42, 0xfb7185, 240);
-          for (let i = 0; i < 9; i++) {
-            const angle = (Math.PI * 2 * i) / 9 + (Math.random() - 0.5) * 0.4;
-            const speed = 90 + Math.random() * 140;
-            this.spawnParticle(
-              ev.x,
-              ev.y,
-              Math.cos(angle) * speed,
-              Math.sin(angle) * speed,
-              260 + Math.random() * 160,
-              4.5 + Math.random() * 3,
-              i % 3 === 0 ? 0xfde047 : i % 3 === 1 ? 0xfb7185 : 0x38bdf8,
-              "diamond",
+          const tracked = this.prevEnemies.get(ev.id);
+          if (isBossEnemy(ev.enemyId)) {
+            // Boss 击杀：明显比杂兵隆重的多层冲击波与金彩碎片，但画在敌弹下层不挡弹幕
+            const primary =
+              ev.enemyId === "gemini_twin"
+                ? getTwinColor(tracked?.bossIndex ?? 0)
+                : 0xf43f5e;
+            this.spawnShockwave(ev.x, ev.y, 16, 130, primary, 480);
+            this.spawnShockwave(ev.x, ev.y, 10, 92, 0xfde047, 360);
+            this.spawnShockwave(ev.x, ev.y, 8, 58, 0xffffff, 240);
+            for (let i = 0; i < 28; i++) {
+              const angle = (Math.PI * 2 * i) / 28 + (Math.random() - 0.5) * 0.2;
+              const speed = 110 + Math.random() * 210;
+              this.spawnParticle(
+                ev.x,
+                ev.y,
+                Math.cos(angle) * speed,
+                Math.sin(angle) * speed,
+                380 + Math.random() * 260,
+                5.5 + Math.random() * 3.5,
+                i % 3 === 0 ? 0xfde047 : i % 3 === 1 ? primary : 0xffffff,
+                "diamond",
+              );
+            }
+            this.bumpShake(7.5);
+          } else {
+            const killColor =
+              ev.enemyId === "fat_slime"
+                ? 0x84cc16
+                : ev.enemyId === "ad_turret"
+                  ? 0xfb923c
+                  : 0xfb7185;
+            const ringEnd = ev.enemyId === "fat_slime" ? 54 : 42;
+            this.spawnShockwave(ev.x, ev.y, 10, ringEnd, killColor, 240);
+            for (let i = 0; i < 9; i++) {
+              const angle = (Math.PI * 2 * i) / 9 + (Math.random() - 0.5) * 0.4;
+              const speed = 90 + Math.random() * 140;
+              this.spawnParticle(
+                ev.x,
+                ev.y,
+                Math.cos(angle) * speed,
+                Math.sin(angle) * speed,
+                260 + Math.random() * 160,
+                4.5 + Math.random() * 3,
+                i % 3 === 0 ? 0xfde047 : i % 3 === 1 ? killColor : 0x38bdf8,
+                "diamond",
+              );
+            }
+            this.bumpShake(2.2);
+          }
+          break;
+        }
+        case "boss_dashed": {
+          const boss = state.enemies.find((e) => e.id === ev.id);
+          if (boss) {
+            const color = ev.enemyId === "gemini_twin" ? getTwinColor(boss.bossIndex) : 0xef4444;
+            this.spawnShockwave(boss.x, boss.y, 18, 66, color, 260);
+            this.spawnBossGhost(
+              boss.x,
+              boss.y,
+              ev.enemyId,
+              boss.bossIndex,
+              Math.atan2(boss.dirY, boss.dirX),
             );
           }
-          this.bumpShake(2.2);
+          this.bumpShake(3.0);
           break;
         }
         case "player_dashed": {
@@ -312,19 +473,25 @@ export class FxSystem {
       }
     }
 
-    // 敌人从状态里消失且无 enemy_killed → 波末清场淡出
+    // 敌人从状态里消失且无 enemy_killed → 波末撤走淡出（保留自身轮廓与双子编号）
     if (!restarted && this.prevEnemies.size > 0) {
       const aliveIds = new Set<EntityId>();
       for (const e of state.enemies) aliveIds.add(e.id);
       for (const [id, prev] of this.prevEnemies) {
         if (!aliveIds.has(id) && !killedIds.has(id)) {
-          this.spawnFadeGhost(prev.x, prev.y, prev.radius, prev.enemyId);
+          this.spawnFadeGhost(prev.x, prev.y, prev.radius, prev.enemyId, prev.bossIndex);
         }
       }
     }
     this.prevEnemies.clear();
     for (const e of state.enemies) {
-      this.prevEnemies.set(e.id, { x: e.x, y: e.y, radius: e.radius, enemyId: e.enemyId });
+      this.prevEnemies.set(e.id, {
+        x: e.x,
+        y: e.y,
+        radius: e.radius,
+        enemyId: e.enemyId,
+        bossIndex: e.bossIndex,
+      });
     }
 
     if (state.phase === "paused") {
@@ -333,7 +500,7 @@ export class FxSystem {
 
     this.elapsedMs += dtMs;
 
-    // 持续态特效：冲刺残影 & 奔跑脚底水花
+    // 持续态特效：主角冲刺残影、奔跑脚底水花、Boss 冲锋残影
     const isActivePhase = state.phase === "playing" || state.phase === "wave_sweep";
     if (isActivePhase) {
       if (state.player.dashTicks > 0) {
@@ -371,13 +538,31 @@ export class FxSystem {
           }
         }
       }
+
+      // Boss 冲锋/换位突进残影
+      this.bossGhostTimerMs -= dtMs;
+      if (this.bossGhostTimerMs <= 0) {
+        let spawnedAny = false;
+        for (const e of state.enemies) {
+          if (e.action === "dash" && (e.enemyId === "grok_elite" || e.enemyId === "gemini_twin")) {
+            this.spawnBossGhost(e.x, e.y, e.enemyId, e.bossIndex, Math.atan2(e.dirY, e.dirX));
+            spawnedAny = true;
+          }
+        }
+        if (spawnedAny) this.bossGhostTimerMs = 34;
+      }
     }
 
-    // 衰减受击闪白、武器后坐力并清理过期飘字堆叠计数
+    // 衰减受击闪白、炮台与武器后坐力，清理过期飘字堆叠计数
     for (const [id, remaining] of this.enemyFlashMs) {
       const next = remaining - dtMs;
       if (next <= 0) this.enemyFlashMs.delete(id);
       else this.enemyFlashMs.set(id, next);
+    }
+    for (const [id, remaining] of this.turretRecoilMs) {
+      const next = remaining - dtMs;
+      if (next <= 0) this.turretRecoilMs.delete(id);
+      else this.turretRecoilMs.set(id, next);
     }
     for (const [id, entry] of this.enemyTextStack) {
       if (this.elapsedMs - entry.lastMs > ENEMY_TEXT_STAGGER_WINDOW_MS) {
@@ -422,6 +607,12 @@ export class FxSystem {
       if (g.ageMs >= g.lifeMs) g.active = false;
     }
 
+    for (const b of this.bossGhosts) {
+      if (!b.active) continue;
+      b.ageMs += dtMs;
+      if (b.ageMs >= b.lifeMs) b.active = false;
+    }
+
     for (const f of this.fadeGhosts) {
       if (!f.active) continue;
       f.ageMs += dtMs;
@@ -432,6 +623,18 @@ export class FxSystem {
       if (!s.active) continue;
       s.ageMs += dtMs;
       if (s.ageMs >= s.lifeMs) s.active = false;
+    }
+
+    for (const beam of this.beams) {
+      if (!beam.active) continue;
+      beam.ageMs += dtMs;
+      if (beam.ageMs >= beam.lifeMs) beam.active = false;
+    }
+
+    for (const ex of this.explosions) {
+      if (!ex.active) continue;
+      ex.ageMs += dtMs;
+      if (ex.ageMs >= ex.lifeMs) ex.active = false;
     }
 
     // 衰减震屏
@@ -451,12 +654,15 @@ export class FxSystem {
 
   hasResidualEffects(): boolean {
     if (this.shakeMagnitude > 0 || this.shakeX !== 0 || this.shakeY !== 0) return true;
-    if (this.enemyFlashMs.size > 0) return true;
+    if (this.enemyFlashMs.size > 0 || this.turretRecoilMs.size > 0) return true;
     if (this.particles.some((p) => p.active)) return true;
     if (this.floatingTexts.some((t) => t.active)) return true;
     if (this.dashGhosts.some((g) => g.active)) return true;
+    if (this.bossGhosts.some((b) => b.active)) return true;
     if (this.fadeGhosts.some((f) => f.active)) return true;
     if (this.shockwaves.some((s) => s.active)) return true;
+    if (this.beams.some((b) => b.active)) return true;
+    if (this.explosions.some((ex) => ex.active)) return true;
     return false;
   }
 
@@ -540,7 +746,32 @@ export class FxSystem {
     slot.lifeMs = 210;
   }
 
-  private spawnFadeGhost(x: number, y: number, radius: number, enemyId: EnemyId): void {
+  private spawnBossGhost(
+    x: number,
+    y: number,
+    enemyId: "grok_elite" | "gemini_twin",
+    bossIndex: number,
+    rotation: number,
+  ): void {
+    const slot = this.bossGhosts[this.bossGhostCursor]!;
+    this.bossGhostCursor = (this.bossGhostCursor + 1) % MAX_BOSS_GHOSTS;
+    slot.active = true;
+    slot.x = x;
+    slot.y = y;
+    slot.enemyId = enemyId;
+    slot.bossIndex = bossIndex;
+    slot.rotation = rotation;
+    slot.ageMs = 0;
+    slot.lifeMs = 210;
+  }
+
+  private spawnFadeGhost(
+    x: number,
+    y: number,
+    radius: number,
+    enemyId: EnemyId,
+    bossIndex: number,
+  ): void {
     const slot = this.fadeGhosts[this.fadeCursor]!;
     this.fadeCursor = (this.fadeCursor + 1) % MAX_FADE_GHOSTS;
     slot.active = true;
@@ -548,8 +779,9 @@ export class FxSystem {
     slot.y = y;
     slot.radius = radius;
     slot.enemyId = enemyId;
+    slot.bossIndex = bossIndex;
     slot.ageMs = 0;
-    slot.lifeMs = 360;
+    slot.lifeMs = 440;
   }
 
   private spawnShockwave(
@@ -570,5 +802,29 @@ export class FxSystem {
     slot.color = color;
     slot.ageMs = 0;
     slot.lifeMs = lifeMs;
+  }
+
+  private spawnBeam(x1: number, y1: number, x2: number, y2: number, tier: Tier): void {
+    const slot = this.beams[this.beamCursor]!;
+    this.beamCursor = (this.beamCursor + 1) % MAX_BEAMS;
+    slot.active = true;
+    slot.x1 = x1;
+    slot.y1 = y1;
+    slot.x2 = x2;
+    slot.y2 = y2;
+    slot.tier = tier;
+    slot.ageMs = 0;
+    slot.lifeMs = 185;
+  }
+
+  private spawnExplosion(x: number, y: number, radius: number): void {
+    const slot = this.explosions[this.explosionCursor]!;
+    this.explosionCursor = (this.explosionCursor + 1) % MAX_EXPLOSIONS;
+    slot.active = true;
+    slot.x = x;
+    slot.y = y;
+    slot.radius = radius;
+    slot.ageMs = 0;
+    slot.lifeMs = 260;
   }
 }
