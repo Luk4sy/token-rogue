@@ -1,3 +1,4 @@
+import { isBoss } from "./boss";
 import type { CreateEngine, GameEvent, UiSnapshot } from "../contract/types";
 import { change, fresh, ticks, type Frame } from "./state";
 import { chase, hurt, move, spawn } from "./movement";
@@ -5,9 +6,9 @@ import { enemyFire, fire, shoot, collect } from "./combat";
 import { advanceRewards, reject, transact } from "./shop";
 import { snapshot } from "./snapshot";
 
-function finishTick(f: Frame) {
+function finishTick(f: Frame, cleared: boolean) {
   const { s, c, events } = f;
-  if (!s.wave.ticksLeft) {
+  if (cleared || !s.wave.ticksLeft) {
     s.player.hp = Math.max(1, s.player.hp);
     s.enemies = [];
     s.projectiles = [];
@@ -15,9 +16,13 @@ function finishTick(f: Frame) {
     s.turrets = [];
     s.telegraphs = [];
     for (const q of s.pickups) q.attracted = true;
-    s.wave.clearReason = "timeout";
+    s.wave.clearReason = cleared ? "bosses_dead" : "timeout";
     s.wave.sweepTicksLeft = ticks(c.rules.sweepSec);
-    events.push({ type: "wave_cleared", wave: s.wave.wave, reason: "timeout" });
+    events.push({
+      type: "wave_cleared",
+      wave: s.wave.wave,
+      reason: s.wave.clearReason,
+    });
     change(f, "wave_sweep");
   } else if (!s.player.hp) {
     events.push({ type: "player_died", x: s.player.x, y: s.player.y });
@@ -87,9 +92,14 @@ export const createEngine: CreateEngine = (c) => {
         enemyFire(f, firstNewId);
         fire(f);
         shoot(f);
-        hurt(f);
+        const cleared =
+          c.waves[s.wave.wave - 1]!.clearOnBossesDead &&
+          s.wave.bossesExpected > 0 &&
+          s.wave.bossesSpawned === s.wave.bossesExpected &&
+          !s.enemies.some((e) => isBoss(e.enemyId));
+        hurt(f, cleared || s.wave.ticksLeft === 0);
         collect(f);
-        finishTick(f);
+        finishTick(f, cleared);
       } else {
         move(f, input);
         collect(f);

@@ -174,7 +174,6 @@ test("第 2 波 62 个预警，第 3 波千种子平均 112.5 ± 1", () => {
     expect(warningCount(second, i)).toBe(62);
     total += warningCount(third, i);
   }
-  console.log("第 3 波预警均值", total / 1000);
   expect(Math.abs(total / 1000 - 112.5)).toBeLessThanOrEqual(1);
 }, 30000);
 test.each([

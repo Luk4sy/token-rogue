@@ -1,3 +1,4 @@
+import { twinDown } from "./boss";
 import {
   ARENA_WIDTH,
   ARENA_HEIGHT,
@@ -59,6 +60,7 @@ function hit(
   events.push({ type: "enemy_hit", ...info, damage, crit, weaponId });
   if (e.hp === 0) {
     events.push({ type: "enemy_killed", ...info });
+    if (e.enemyId === "gemini_twin") twinDown(f);
     if (e.enemyId === "grok_elite")
       s.telegraphs = s.telegraphs.filter((t) => t.ownerId !== e.id);
     s.stats.kills++;
@@ -294,6 +296,8 @@ export function shoot(f: Frame) {
     const targets = s.enemies.filter(
       (e) =>
         e.hp > 0 &&
+        Math.abs(b.x - e.x) <= b.radius + e.radius &&
+        Math.abs(b.y - e.y) <= b.radius + e.radius &&
         !b.hitIds.includes(e.id) &&
         dist(b, e) <= b.radius + e.radius,
     );
@@ -365,38 +369,45 @@ export function collect({ s, c, events }: Frame) {
 export function enemyFire({ s, c, events }: Frame, firstNewId: number) {
   for (const e of s.enemies) {
     if (
-      e.enemyId !== "ad_turret" ||
+      (e.enemyId !== "ad_turret" && e.enemyId !== "gemini_twin") ||
+      e.action !== "move" ||
       e.id >= firstNewId ||
       --e.shotCooldownTicks > 0
     )
       continue;
-    const shot = c.enemies.ad_turret.shot,
+    const shot = c.enemies[e.enemyId].shot,
       dir = direction(e, s.player);
     e.shotCooldownTicks = ticks(shot.intervalSec);
     const { x, y, id, enemyId } = e;
-    s.projectiles.push({
-      id: s.nextEntityId++,
-      x,
-      y,
-      prevX: x,
-      prevY: y,
-      radius: shot.radius,
-      kind: "enemy_orb",
-      faction: "enemy",
-      vx: dir.x * shot.speed,
-      vy: dir.y * shot.speed,
-      damage: shot.damage,
-      crit: false,
-      tier: null,
-      sourceWeapon: null,
-      ticksLeft:
-        shot.maxTravel === null
-          ? Number.MAX_SAFE_INTEGER
-          : ticks(shot.maxTravel / shot.speed),
-      hitsLeft: 1,
-      hitIds: [],
-      returning: false,
-    });
+    for (let i = 0; i < shot.count; i++) {
+      const angle =
+        ((i - (shot.count - 1) / 2) * shot.spreadDeg * Math.PI) / 180;
+      const cos = Math.cos(angle),
+        sin = Math.sin(angle);
+      s.projectiles.push({
+        id: s.nextEntityId++,
+        x,
+        y,
+        prevX: x,
+        prevY: y,
+        radius: shot.radius,
+        kind: enemyId === "ad_turret" ? "enemy_orb" : "enemy_star",
+        faction: "enemy",
+        vx: (dir.x * cos - dir.y * sin) * shot.speed,
+        vy: (dir.x * sin + dir.y * cos) * shot.speed,
+        damage: shot.damage,
+        crit: false,
+        tier: null,
+        sourceWeapon: null,
+        ticksLeft:
+          shot.maxTravel === null
+            ? Number.MAX_SAFE_INTEGER
+            : ticks(shot.maxTravel / shot.speed),
+        hitsLeft: 1,
+        hitIds: [],
+        returning: false,
+      });
+    }
     events.push({ type: "enemy_fired", id, enemyId, x, y });
   }
 }
