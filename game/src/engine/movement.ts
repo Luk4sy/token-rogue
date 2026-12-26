@@ -7,7 +7,7 @@ import {
   type MobId,
 } from "../contract/types";
 import { random, speed, ticks, weighted, type Frame } from "./state";
-import { grok, isBoss, segmentDistance } from "./boss";
+import { twins, grok, isBoss, segmentDistance } from "./boss";
 type Point = { x: number; y: number };
 export const dist = (a: Point, b: Point) => Math.hypot(a.x - b.x, a.y - b.y);
 function clamp(p: Point) {
@@ -89,12 +89,14 @@ export function spawn({ s, c, events }: Frame) {
     return dist(p, corner) >= r.spawnMinPlayerDist ? corner : null;
   }
   const warning = ticks(r.spawnWarningSec);
-  function farthest() {
+  function farthest(other?: Point) {
+    const score = (q: Point) =>
+      other ? Math.min(dist(p, q), dist(other, q)) : dist(p, q);
     let best = safePoint();
     if (!best) return null;
     for (let i = 1; i < r.spawnRetryCandidates; i++) {
       const q = safePoint();
-      if (q && dist(p, q) > dist(p, best)) best = q;
+      if (q && score(q) > score(best)) best = q;
     }
     return best;
   }
@@ -102,7 +104,12 @@ export function spawn({ s, c, events }: Frame) {
     if (--m.ticksLeft > 0) return true;
     if (dist(p, m) < r.spawnMinPlayerDist) {
       if (w.ticksLeft <= warning) return false;
-      const best = farthest();
+      const other =
+        m.enemyId === "gemini_twin"
+          ? (s.enemies.find((e) => e.enemyId === m.enemyId) ??
+            s.spawnMarkers.find((q) => q !== m && q.enemyId === m.enemyId))
+          : undefined;
+      const best = farthest(other);
       if (!best) return false;
       Object.assign(m, best, { ticksLeft: warning });
       events.push({ type: "spawn_relocated", markerId: m.id, ...best });
@@ -116,6 +123,7 @@ export function spawn({ s, c, events }: Frame) {
         (enemyId === "grok_elite" || enemyId === "gemini_twin"
           ? 1
           : def.mobHpMul);
+    const bossIndex = isBoss(enemyId) ? w.bossesSpawned++ : 0;
     s.enemies.push({
       id,
       x,
@@ -126,11 +134,15 @@ export function spawn({ s, c, events }: Frame) {
       hp,
       maxHp: hp,
       radius: enemy.radius,
-      bossIndex: isBoss(enemyId) ? w.bossesSpawned++ : 0,
+      bossIndex,
       action: "move",
       actionTicks: enemy.id === "grok_elite" ? ticks(enemy.chaseSec) : 0,
       shotCooldownTicks:
-        enemy.id === "ad_turret" ? ticks(enemy.shot.intervalSec / 2) : 0,
+        enemy.id === "ad_turret"
+          ? ticks(enemy.shot.intervalSec / 2)
+          : enemy.id === "gemini_twin"
+            ? ticks((enemy.shot.intervalSec * (bossIndex + 1)) / 2)
+            : 0,
       dirX: 0,
       dirY: 0,
       dashSpeed: 0,
@@ -147,7 +159,7 @@ export function spawn({ s, c, events }: Frame) {
   ) {
     const { enemyId, count } = def.boss;
     for (let i = 0; i < count; i++) {
-      const pos = farthest();
+      const pos = farthest(i ? s.spawnMarkers.at(-1) : undefined);
       if (!pos) break;
       const id = s.nextEntityId++;
       s.spawnMarkers.push({
@@ -192,6 +204,7 @@ export function chase(f: Frame, firstNewId: number) {
   for (const e of s.enemies) {
     e.prevX = e.x;
     e.prevY = e.y;
+    if (e.enemyId === "gemini_twin") continue;
     if (e.enemyId === "grok_elite") {
       grok(f, e, e.id >= firstNewId);
       if (e.action !== "move") continue;
@@ -201,6 +214,13 @@ export function chase(f: Frame, firstNewId: number) {
     const k = Math.min(1, c.enemies[e.enemyId].moveSpeed / Hz / d);
     e.x += (s.player.x - e.x) * k;
     e.y += (s.player.y - e.y) * k;
+  }
+  if (
+    s.wave.bossesSpawned &&
+    c.waves[s.wave.wave - 1]?.boss?.enemyId === "gemini_twin"
+  ) {
+    twins(f, firstNewId);
+    for (const e of s.enemies) if (e.enemyId === "gemini_twin") clamp(e);
   }
   // 实体按编号追加，移除时保序。挤开一对可能影响相邻对，迭代消除残余重叠。
   for (let pass = 0; pass < 16; pass++) {
@@ -233,7 +253,7 @@ export function chase(f: Frame, firstNewId: number) {
     if (!overlap) break;
   }
 }
-export function hurt({ s, c, events }: Frame) {
+export function hurt({ s, c, events }: Frame, clearing = false) {
   const p = s.player;
   if (p.dashTicks || p.invulnTicks) return;
   let source: EnemyState | ProjectileState | undefined,
@@ -279,11 +299,11 @@ export function hurt({ s, c, events }: Frame) {
   p.invulnTicks = ticks(c.rules.hitInvulnSec);
   p.hp = Math.max(0, p.hp - damage);
   s.stats.damageTaken += damage;
-  if (!p.hp && s.wave.ticksLeft > 0) s.stats.killedBy = killer;
+  if (!p.hp && !clearing) s.stats.killedBy = killer;
   events.push({
     type: "player_hit",
     damage,
-    hp: s.wave.ticksLeft ? p.hp : Math.max(1, p.hp),
+    hp: clearing ? Math.max(1, p.hp) : p.hp,
     x: p.x,
     y: p.y,
   });
