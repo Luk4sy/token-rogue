@@ -3,7 +3,8 @@ body { overflow: hidden; background: #050a14; color: #e2e8f0; font-family: syste
 .stage { position: fixed; inset: 0; touch-action: none; user-select: none; }
 /* 界面层本身不接收鼠标，否则会挡住画布的跟随；控件和弹窗自己设 pointer-events: auto */
 .ui-layer { position: fixed; inset: 0; pointer-events: none; }
-.app-error { position: fixed; inset: auto 0 0; padding: 12px; background: #7f1d1d; text-align: center; }
+.app-error { position: fixed; inset: 0; display: grid; place-content: center; justify-items: center; font-size: 18px; }
+.app-error button { padding: 10px 24px; font: inherit; cursor: pointer; }
 .dev-panel {
   position: fixed; right: 8px; bottom: 8px; width: 330px; padding: 8px; pointer-events: auto;
   background: #0f172af0; border: 1px solid #334155; font-size: 12px; line-height: 1.6;

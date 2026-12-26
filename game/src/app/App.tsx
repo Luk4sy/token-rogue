@@ -12,16 +12,27 @@ export function App({ params }: { params: AppParams }) {
 
   // 运行时随 effect 创建和销毁：改 render/ 或 audio/ 触发热更新时会整套重建
   useEffect(() => {
-    const created = createRuntime(params, host.current!, setError);
-    setRuntime(created);
-    return () => created.destroy();
+    const created = createRuntime(params, host.current!, {
+      onReady: () => setRuntime(created),
+      onError: setError,
+    });
+    return () => {
+      created.destroy();
+      setRuntime(null);
+      setError(null);
+    };
   }, [params]);
 
   return (
     <>
       <div ref={host} className="stage" data-testid="stage" />
       <div className="ui-layer">{runtime && <Interface runtime={runtime} showPanel={params.panel} />}</div>
-      {error && <div className="app-error" role="alert">{error}</div>}
+      {error && (
+        <div className="app-error" role="alert">
+          <p>{error}</p>
+          <button type="button" onClick={() => location.reload()}>刷新页面</button>
+        </div>
+      )}
     </>
   );
 }

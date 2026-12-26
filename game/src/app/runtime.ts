@@ -12,8 +12,15 @@ import type { AppParams } from "./params";
 
 export type Runtime = ReturnType<typeof createRuntime>;
 
+interface RuntimeCallbacks {
+  /** 画面挂载成功；在此之前不要开放界面，否则能开局却没有循环在推进 */
+  onReady(): void;
+  /** 画面挂载失败；调用时资源已开始释放，运行时不可再用 */
+  onError(message: string): void;
+}
+
 /** 把引擎、画面、声音、输入接在一起并开始循环；destroy 之后不可再用 */
-export function createRuntime(params: AppParams, host: HTMLElement, onError: (message: string) => void) {
+export function createRuntime(params: AppParams, host: HTMLElement, { onReady, onError }: RuntimeCallbacks) {
   const renderer = params.debugView ? createDebugRenderer() : createRenderer();
   const sound = createSoundPlayer();
   const engine = params.fakeEngine ? createFakeEngine(params.scene) : createEngine(gameContent);
@@ -61,14 +68,26 @@ export function createRuntime(params: AppParams, host: HTMLElement, onError: (me
     raf = requestAnimationFrame(loop);
     driver.frame(now);
   };
+  const destroy = () => {
+    if (signal.aborted) return;
+    listeners.abort();
+    cancelAnimationFrame(raf);
+    input.destroy();
+    sound.destroy();
+    // 契约没有规定挂载中途能否销毁，等它挂完（或失败）再销毁
+    void mounted.then(() => renderer.destroy());
+  };
   const mounted = renderer.mount(host).then(() => {
     if (signal.aborted) return;
     if (params.scene) startRun();
     syncHidden();
     raf = requestAnimationFrame(loop);
+    onReady();
   }, (error: unknown) => {
     console.error("画面初始化失败", error);
-    if (!signal.aborted) onError("画面初始化失败，请刷新页面或换用新版浏览器。");
+    if (signal.aborted) return;
+    destroy();
+    onError("画面初始化失败，请刷新页面；仍不行就换用新版浏览器。");
   });
 
   return {
@@ -81,13 +100,6 @@ export function createRuntime(params: AppParams, host: HTMLElement, onError: (me
     },
     playCue: sound.playCue.bind(sound),
     eventLog,
-    destroy() {
-      listeners.abort();
-      cancelAnimationFrame(raf);
-      input.destroy();
-      sound.destroy();
-      // 契约没有规定挂载中途能否销毁，等它挂完再销毁
-      void mounted.then(() => renderer.destroy());
-    },
+    destroy,
   };
 }

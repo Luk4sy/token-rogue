@@ -5,12 +5,14 @@ import { App } from "./App";
 import { gameContent } from "../data";
 import { createSoundPlayer } from "../audio";
 import { createEngine } from "../engine";
+import { createRenderer } from "../render";
 import { createFakeEngine } from "./fake/FakeEngine";
 import { parseParams } from "./params";
 
 // 保留真实实现，只记录被谁调用
 vi.mock("../engine", { spy: true });
 vi.mock("../audio", { spy: true });
+vi.mock("../render", { spy: true });
 vi.mock("./fake/FakeEngine", { spy: true });
 
 let frames: FrameRequestCallback[] = [];
@@ -90,4 +92,37 @@ test("切换静音立刻生效，早于界面随后发出的点击声", async ()
     fireEvent.click(screen.getByTestId("hud-mute"));
     expect(calls.slice(0, 2)).toEqual([`muted=${muted}`, "click"]);
   }
+});
+
+/** 由测试决定何时挂载成功或失败的画面 */
+function stubRenderer() {
+  let settle!: { resolve(): void; reject(error: Error): void };
+  const renderer = {
+    mount: () => new Promise<void>((resolve, reject) => { settle = { resolve, reject }; }),
+    render: vi.fn(), toArena: () => null, destroy: vi.fn(),
+  };
+  vi.mocked(createRenderer).mockReturnValueOnce(renderer);
+  return { renderer, resolve: () => settle.resolve(), reject: () => settle.reject(new Error("无画布")) };
+}
+
+test("画面挂载完成前不开放界面，完成后才能开始", async () => {
+  const stage = stubRenderer();
+  await act(async () => { render(<App params={parseParams("")} />); });
+  expect(screen.queryByTestId("title-start")).toBeNull();
+  await act(async () => stage.resolve());
+  expect(screen.getByTestId("title-start")).toBeTruthy();
+});
+
+test("画面初始化失败时只留错误和刷新按钮，不能开局，并释放资源", async () => {
+  const log = vi.spyOn(console, "error").mockImplementation(() => {});
+  const stage = stubRenderer();
+  const view = render(<App params={parseParams("?scene=battle")} />);
+  await act(async () => stage.reject());
+  log.mockRestore();
+  expect(screen.getByRole("alert").textContent).toContain("画面初始化失败");
+  expect(screen.getAllByRole("button").map((b) => b.textContent)).toEqual(["刷新页面"]);
+  expect(frames).toHaveLength(0);
+  expect(stage.renderer.render).not.toHaveBeenCalled();
+  await act(async () => view.unmount());
+  expect(stage.renderer.destroy).toHaveBeenCalledTimes(1);
 });
