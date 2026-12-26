@@ -1,0 +1,199 @@
+import { describe, expect, it } from "vitest";
+import type { EnemyState, GameEvent, GameState, RenderFrame } from "../contract/types";
+import { FxSystem } from "./fxState";
+
+function makeState(overrides: Partial<GameState> = {}): GameState {
+  const zeroByWeapon = { whale_gun: 0, think_ray: 0, boom_whale: 0, mini_turret: 0 };
+  const zeroByEnemy = {
+    popup_bug: 0,
+    ad_turret: 0,
+    fat_slime: 0,
+    grok_elite: 0,
+    gemini_twin: 0,
+  };
+  return {
+    runId: 1,
+    config: { seed: 1, lastWave: 1, shopAfterLastWave: true, levelUpEnabled: false },
+    tick: 10,
+    phase: "playing",
+    rng: { spawn: 1, combat: 2, levelup: 3, shop: 4 },
+    nextEntityId: 100,
+    player: {
+      id: 1,
+      x: 600,
+      y: 380,
+      prevX: 598,
+      prevY: 380,
+      radius: 12,
+      hp: 80,
+      stats: {
+        maxHp: 80,
+        damagePct: 0,
+        attackSpeedPct: 0,
+        critChance: 10,
+        moveSpeedPct: 0,
+        pickupRadius: 100,
+        goldDropPct: 0,
+      },
+      facingX: 1,
+      facingY: 0,
+      moving: true,
+      invulnTicks: 0,
+      knockbackTicks: 0,
+      knockbackDirX: 0,
+      knockbackDirY: 0,
+      dashTicks: 5,
+      dashDirX: 1,
+      dashDirY: 0,
+      dashCooldownTicks: 100,
+    },
+    weapons: [null, null, null, null, null, null],
+    items: {
+      token_hp: 0,
+      compute_dmg: 0,
+      infer_spd: 0,
+      crit_hit: 0,
+      light_shoes: 0,
+      big_magnet: 0,
+    },
+    gold: 0,
+    goldCarry: 0,
+    level: 1,
+    xp: 0,
+    xpNeed: 14,
+    pendingLevelUps: 0,
+    wave: {
+      wave: 1,
+      ticksLeft: 1200,
+      ticksTotal: 1500,
+      nextSpawnTicks: 60,
+      bossesExpected: 0,
+      bossesSpawned: 0,
+      sweepTicksLeft: 0,
+    },
+    enemies: [],
+    projectiles: [],
+    turrets: [],
+    pickups: [],
+    spawnMarkers: [],
+    telegraphs: [],
+    upgradeOptions: null,
+    shop: null,
+    stats: {
+      ticksPlayed: 10,
+      kills: 0,
+      killsByEnemy: { ...zeroByEnemy },
+      spawnedByEnemy: { ...zeroByEnemy },
+      goldCollected: 0,
+      goldSpent: 0,
+      damageByWeapon: { ...zeroByWeapon },
+      damageTaken: 0,
+      dashCount: 1,
+    },
+    ...overrides,
+  };
+}
+
+function makeEnemy(id: number, x: number, y: number): EnemyState {
+  return {
+    id,
+    x,
+    y,
+    prevX: x,
+    prevY: y,
+    radius: 15,
+    enemyId: "popup_bug",
+    hp: 24,
+    maxHp: 24,
+    action: "move",
+    actionTicks: 0,
+    shotCooldownTicks: 0,
+    dirX: 0,
+    dirY: 0,
+    dashSpeed: 0,
+    swapCooldownTicks: 0,
+  };
+}
+
+describe("FxSystem 战斗特效与重开清空", () => {
+  it("收到 run_started 后清空所有粒子、飘字、残影、闪白与震屏残留", () => {
+    const fx = new FxSystem();
+    const state = makeState({ enemies: [makeEnemy(20, 660, 380)] });
+    const events: GameEvent[] = [
+      { type: "enemy_hit", id: 20, enemyId: "popup_bug", x: 660, y: 380, damage: 31, crit: true, weaponId: "whale_gun" },
+      { type: "player_dashed", x: 600, y: 380, dirX: 1, dirY: 0 },
+      { type: "player_hit", damage: 8, hp: 72, x: 600, y: 380 },
+      { type: "pickup_collected", kind: "gold", value: 3, x: 610, y: 380 },
+    ];
+
+    const frame1: RenderFrame = { state, events, alpha: 0.5, deltaMs: 16 };
+    fx.update(frame1, 600, 380, -1);
+
+    expect(fx.hasResidualEffects()).toBe(true);
+    expect(fx.particles.some((p) => p.active)).toBe(true);
+    expect(fx.floatingTexts.some((t) => t.active)).toBe(true);
+    expect(fx.dashGhosts.some((g) => g.active)).toBe(true);
+    expect(fx.enemyFlashMs.size).toBeGreaterThan(0);
+    expect(fx.shakeMagnitude).toBeGreaterThan(0);
+
+    // 重开：发送 run_started，新的 runId，且处于非冲刺空闲态
+    const restartedState = makeState({
+      runId: 2,
+      enemies: [],
+      player: { ...state.player, dashTicks: 0, moving: false },
+    });
+    const frame2: RenderFrame = {
+      state: restartedState,
+      events: [{ type: "run_started", runId: 2 }],
+      alpha: 0,
+      deltaMs: 16,
+    };
+    fx.update(frame2, 600, 380, -1);
+
+    expect(fx.hasResidualEffects()).toBe(false);
+    expect(fx.particles.filter((p) => p.active)).toHaveLength(0);
+    expect(fx.floatingTexts.filter((t) => t.active)).toHaveLength(0);
+    expect(fx.dashGhosts.filter((g) => g.active)).toHaveLength(0);
+    expect(fx.fadeGhosts.filter((f) => f.active)).toHaveLength(0);
+    expect(fx.shockwaves.filter((s) => s.active)).toHaveLength(0);
+    expect(fx.enemyFlashMs.size).toBe(0);
+    expect(fx.shakeMagnitude).toBe(0);
+    expect(fx.shakeX).toBe(0);
+    expect(fx.shakeY).toBe(0);
+  });
+
+  it("波末清场敌人消失且无 enemy_killed 时触发淡出残影，正常击杀不触发淡出", () => {
+    const fx = new FxSystem();
+    const s1 = makeState({
+      enemies: [makeEnemy(30, 500, 300), makeEnemy(31, 700, 420)],
+      player: { ...makeState().player, dashTicks: 0, moving: false },
+    });
+    fx.update({ state: s1, events: [], alpha: 0, deltaMs: 16 }, 600, 380, -1);
+
+    // 30 被击杀，31 在波末清场中直接消失
+    const s2 = makeState({
+      phase: "wave_sweep",
+      enemies: [],
+      player: { ...makeState().player, dashTicks: 0, moving: false },
+    });
+    fx.update(
+      {
+        state: s2,
+        events: [
+          { type: "enemy_killed", id: 30, enemyId: "popup_bug", x: 500, y: 300 },
+          { type: "wave_cleared", wave: 1, reason: "timeout" },
+        ],
+        alpha: 0,
+        deltaMs: 16,
+      },
+      600,
+      380,
+      -1,
+    );
+
+    const activeFades = fx.fadeGhosts.filter((f) => f.active);
+    expect(activeFades).toHaveLength(1);
+    expect(activeFades[0]!.x).toBe(700);
+    expect(activeFades[0]!.y).toBe(420);
+  });
+});
