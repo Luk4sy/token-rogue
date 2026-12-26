@@ -8,7 +8,7 @@
     "typecheck": "tsc --noEmit",
     "test": "vitest run",
     "check:boundaries": "node scripts/check-boundaries.mjs",
-    "sim": "node -e \"console.log('未实现')\" --"
+    "sim": "tsx sim/index.ts"
   },
   "dependencies": {
     "pixi.js": "^8.0.0",
@@ -22,6 +22,7 @@
     "@types/react-dom": "^19.0.0",
     "@vitejs/plugin-react": "^6.0.0",
     "jsdom": "^29.0.0",
+    "tsx": "^4.23.16",
     "typescript": "^6.0.0",
     "vite": "^8.0.0",
     "vitest": "^4.0.0"

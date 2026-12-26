@@ -1,0 +1,153 @@
+import {
+  ARENA_WIDTH,
+  ARENA_HEIGHT,
+  TICKS_PER_SECOND as Hz,
+  type GameContent,
+  type GameEvent,
+  type GameState,
+  type RngState,
+  type RunConfig,
+  type GamePhase,
+  type StatBlock,
+  type WeaponSlots,
+} from "../contract/types";
+export interface Frame {
+  s: GameState;
+  c: GameContent;
+  events: GameEvent[];
+}
+export const ticks = (sec: number) => Math.round(sec * Hz);
+export const speed = (c: GameContent, stats: StatBlock) =>
+  c.hero.baseMoveSpeed * (1 + stats.moveSpeedPct / 100);
+export function xpNeed(c: GameContent, lv: number) {
+  const { base, linear, power, powerMul } = c.rules.xpCurve;
+  return Math.round(base + (lv - 1) * linear + (lv - 1) ** power * powerMul);
+}
+export function change({ s, events }: Frame, to: GamePhase) {
+  events.push({ type: "phase_changed", from: s.phase, to });
+  s.phase = to;
+}
+function derive(seed: number, name: string) {
+  let h = seed ^ 2166136261;
+  for (const ch of name) h = Math.imul(h ^ ch.charCodeAt(0), 16777619);
+  return h >>> 0;
+}
+// mulberry32 的唯一可变状态在快照内，四条流互不推进。
+export function random(rng: RngState, key: keyof RngState) {
+  let t = (rng[key] = (rng[key] + 0x6d2b79f5) >>> 0);
+  t = Math.imul(t ^ (t >>> 15), t | 1);
+  t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
+  return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+}
+export function weighted(weights: readonly number[], unit: number) {
+  let v = unit * weights.reduce((a, b) => a + b, 0);
+  return weights.findIndex((w) => (v -= w) < 0);
+}
+export function fresh(
+  c: GameContent,
+  runId = 0,
+  config: RunConfig | null = null,
+): GameState {
+  const seed = config?.seed ?? 0,
+    x = ARENA_WIDTH / 2,
+    y = ARENA_HEIGHT / 2;
+  const counts = {
+    popup_bug: 0,
+    ad_turret: 0,
+    fat_slime: 0,
+    grok_elite: 0,
+    gemini_twin: 0,
+  };
+  const weapons: WeaponSlots = [null, null, null, null, null, null];
+  c.hero.startingWeapons.forEach(
+    (w, i) =>
+      (weapons[i] = {
+        ...w,
+        cooldownTicks: ticks(c.rules.slotFireStaggerSec * i),
+      }),
+  );
+  const wave = config ? c.waves[0] : undefined;
+  const duration = ticks(wave?.durationSec ?? 0);
+  return {
+    runId,
+    config: config && { ...config },
+    tick: 0,
+    phase: "title",
+    rng: {
+      spawn: derive(seed, "spawn"),
+      combat: derive(seed, "combat"),
+      shop: derive(seed, "shop"),
+      levelup: derive(seed, "levelup"),
+    },
+    nextEntityId: 2,
+    player: {
+      id: 1,
+      x,
+      y,
+      prevX: x,
+      prevY: y,
+      radius: c.hero.hitRadius,
+      hp: c.hero.baseStats.maxHp,
+      stats: { ...c.hero.baseStats },
+      facingX: 1,
+      facingY: 0,
+      moving: false,
+      invulnTicks: 0,
+      knockbackTicks: 0,
+      knockbackDirX: 0,
+      knockbackDirY: 0,
+      dashTicks: 0,
+      dashDirX: 0,
+      dashDirY: 0,
+      dashCooldownTicks: 0,
+    },
+    weapons,
+    items: {
+      token_hp: 0,
+      compute_dmg: 0,
+      infer_spd: 0,
+      crit_hit: 0,
+      light_shoes: 0,
+      big_magnet: 0,
+    },
+    gold: 0,
+    goldCarry: 0,
+    level: 1,
+    xp: 0,
+    xpNeed: xpNeed(c, 1),
+    pendingLevelUps: 0,
+    wave: {
+      wave: wave?.wave ?? 0,
+      ticksLeft: duration,
+      ticksTotal: duration,
+      nextSpawnTicks: ticks(wave?.firstSpawnSec ?? 0),
+      bossesExpected: 0,
+      bossesSpawned: 0,
+      sweepTicksLeft: 0,
+    },
+    enemies: [],
+    projectiles: [],
+    turrets: [],
+    pickups: [],
+    spawnMarkers: [],
+    telegraphs: [],
+    upgradeOptions: null,
+    shop: null,
+    stats: {
+      ticksPlayed: 0,
+      kills: 0,
+      killsByEnemy: { ...counts },
+      spawnedByEnemy: { ...counts },
+      goldCollected: 0,
+      goldSpent: 0,
+      damageByWeapon: {
+        whale_gun: 0,
+        think_ray: 0,
+        boom_whale: 0,
+        mini_turret: 0,
+      },
+      damageTaken: 0,
+      dashCount: 0,
+    },
+  };
+}

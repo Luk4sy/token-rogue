@@ -1,0 +1,113 @@
+import type { CreateEngine, GameEvent, UiSnapshot } from "../contract/types";
+import { change, fresh, ticks, type Frame } from "./state";
+import { chase, hurt, move, spawn } from "./movement";
+import { fire, shoot, collect } from "./combat";
+import { deal, reject, transact } from "./shop";
+import { snapshot } from "./snapshot";
+
+function finishTick(f: Frame) {
+  const { s, c, events } = f;
+  if (!s.wave.ticksLeft) {
+    s.player.hp = Math.max(1, s.player.hp);
+    s.enemies = [];
+    s.projectiles = [];
+    s.spawnMarkers = [];
+    s.turrets = [];
+    s.telegraphs = [];
+    for (const q of s.pickups) q.attracted = true;
+    s.wave.sweepTicksLeft = ticks(c.rules.sweepSec);
+    events.push({ type: "wave_cleared", wave: s.wave.wave, reason: "timeout" });
+    change(f, "wave_sweep");
+  } else if (!s.player.hp) {
+    events.push({ type: "player_died", x: s.player.x, y: s.player.y });
+    change(f, "gameover");
+  }
+}
+
+export const createEngine: CreateEngine = (c) => {
+  let s = fresh(c);
+  let cache: UiSnapshot | undefined,
+    key = "",
+    dirty = true;
+  return {
+    getState: () => s,
+    getUiSnapshot() {
+      if (!cache || dirty) {
+        const next = snapshot({ s, c, events: [] });
+        const serialized = JSON.stringify(next);
+        if (!cache || key !== serialized) {
+          cache = next;
+          key = serialized;
+        }
+        dirty = false;
+      }
+      return cache;
+    },
+    dispatch(a) {
+      const events: GameEvent[] = [];
+      const f = { s, c, events };
+      const reason = reject(f, a);
+      if (reason) return { ok: false, reason };
+      dirty = true;
+      switch (a.type) {
+        case "start_run": {
+          const from = s.phase;
+          s = fresh(c, s.runId + 1, a.config);
+          s.phase = from;
+          events.push({ type: "run_started", runId: s.runId });
+          change({ s, c, events }, "playing");
+          events.push({ type: "wave_started", wave: s.wave.wave });
+          break;
+        }
+        case "pause":
+          change(f, "paused");
+          break;
+        case "resume":
+          change(f, "playing");
+          break;
+        default:
+          transact(f, a);
+      }
+      return { ok: true, events };
+    },
+    step(input) {
+      if (s.phase !== "playing" && s.phase !== "wave_sweep") return [];
+      dirty = true;
+      const events: GameEvent[] = [];
+      const f = { s, c, events };
+      s.tick++;
+      const firstNewId = s.nextEntityId;
+      if (s.phase === "playing") {
+        s.stats.ticksPlayed++;
+        s.wave.ticksLeft--;
+        move(f, input);
+        spawn(f);
+        chase(f);
+        fire(f);
+        shoot(f);
+        hurt(f);
+        collect(f);
+        finishTick(f);
+      } else {
+        move(f, input);
+        collect(f);
+        if (--s.wave.sweepTicksLeft === 0) {
+          if (s.config!.shopAfterLastWave) {
+            deal(f);
+            change(f, "shop");
+          } else change(f, "victory");
+        }
+      }
+      // 新实体在出生帧不做插值。
+      for (const group of [s.enemies, s.projectiles, s.pickups]) {
+        for (let i = group.length - 1; i >= 0; i--) {
+          const body = group[i]!;
+          if (body.id < firstNewId) break;
+          body.prevX = body.x;
+          body.prevY = body.y;
+        }
+      }
+      return events;
+    },
+  };
+};
