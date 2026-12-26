@@ -684,6 +684,78 @@ describe("SoundPlayer（完整 5 波合成音效）", () => {
     player.destroy();
   });
 
+  test("双子同批同时死亡时每只各响一次击杀声且错开起音不叠成一声", () => {
+    const mock = installFakeAudioContext();
+    const player = createSoundPlayer();
+    player.unlock();
+    const ctx = mock.latest();
+
+    ctx.currentTime = 1.0;
+    const beforeSingle = ctx.oscillators.length;
+    player.handle([{ type: "enemy_killed", id: 51, enemyId: "gemini_twin", x: 300, y: 300 }]);
+    const singleOscs = ctx.oscillators.slice(beforeSingle);
+    expect(singleOscs.length).toBeGreaterThan(0);
+
+    ctx.currentTime = 3.0;
+    const beforeDouble = ctx.oscillators.length;
+    player.handle([
+      { type: "enemy_killed", id: 61, enemyId: "gemini_twin", x: 300, y: 300 },
+      { type: "enemy_killed", id: 62, enemyId: "gemini_twin", x: 700, y: 400 },
+    ]);
+    const doubleOscs = ctx.oscillators.slice(beforeDouble);
+    expect(doubleOscs.length).toBe(singleOscs.length * 2);
+
+    const firstStart = doubleOscs[0]!.startedAt!;
+    const secondStart = doubleOscs[singleOscs.length]!.startedAt!;
+    expect(secondStart).toBeGreaterThan(firstStart);
+
+    player.destroy();
+  });
+
+  test("同批事件预警在前、清波在后时不再响预警声，且保留同批击杀 Boss 触发过波的击杀声", () => {
+    const mock = installFakeAudioContext();
+    const player = createSoundPlayer();
+    player.unlock();
+    const ctx = mock.latest();
+
+    // 仅 wave_cleared 作为基线
+    ctx.currentTime = 1.0;
+    const beforeBaseline = ctx.oscillators.length;
+    player.handle([{ type: "wave_cleared", wave: 4, reason: "timeout" }]);
+    const baselineOscs = ctx.oscillators.slice(beforeBaseline);
+    const baselineSig = baselineOscs.map((o) => `${o.type}:${Math.round(o.initialFrequency())}`);
+
+    // 同批预警在前、清波在后：Grok 红线预警/出场预警/冲锋都不应再响
+    ctx.currentTime = 3.0;
+    const beforeMixed = ctx.oscillators.length;
+    player.handle([
+      { type: "spawn_warned", markerId: 1, enemyId: "grok_elite", x: 300, y: 300 },
+      { type: "dash_warned", telegraphId: 2, ownerId: 10, enemyId: "grok_elite" },
+      { type: "boss_dashed", id: 10, enemyId: "grok_elite" },
+      { type: "wave_cleared", wave: 4, reason: "timeout" },
+      { type: "phase_changed", from: "playing", to: "wave_sweep" },
+    ]);
+    const mixedOscs = ctx.oscillators.slice(beforeMixed);
+    expect(mixedOscs.map((o) => `${o.type}:${Math.round(o.initialFrequency())}`)).toEqual(baselineSig);
+
+    // 同批预警 + 击杀双子触发 bosses_dead 清波：忽略预警，但保留双子击杀声
+    ctx.currentTime = 5.0;
+    const beforeBossClear = ctx.oscillators.length;
+    player.handle([
+      { type: "dash_warned", telegraphId: 3, ownerId: 20, enemyId: "gemini_twin" },
+      { type: "enemy_killed", id: 20, enemyId: "gemini_twin", x: 400, y: 300 },
+      { type: "wave_cleared", wave: 5, reason: "bosses_dead" },
+      { type: "phase_changed", from: "playing", to: "wave_sweep" },
+    ]);
+    const bossClearOscs = ctx.oscillators.slice(beforeBossClear);
+    const bossClearSigs = bossClearOscs.map((o) => `${o.type}:${Math.round(o.initialFrequency())}`);
+    // 不含双子换位预警首音 square:880，但含双子击杀首音 triangle:440
+    expect(bossClearSigs).not.toContain("square:880");
+    expect(bossClearSigs).toContain("triangle:440");
+
+    player.destroy();
+  });
+
   test("先塞满普通声音与高额声部，再来 dash_warned 时最高优先级警报仍会响", () => {
     const mock = installFakeAudioContext();
     const player = createSoundPlayer();
