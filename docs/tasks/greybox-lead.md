@@ -2,13 +2,13 @@
 
 **先读**：[AGENTS.md](../../AGENTS.md) → [Spec](../superpowers/specs/2026-12-26-mvp-tech-design.md) 第 2、4、6 节 → [引擎接口契约](../contract/engine-contract.md)。
 
-**开工条件**：Codex 的脚手架（任务 A）已提交，且主人通知开工。总顺序见 [Codex 任务单](greybox-codex.md#总顺序)。只改 `game/src/app/`。
+**开工条件**：Codex 的脚手架（任务 A）已提交，且主人通知开工（主人已批准）。总顺序见 [Codex 任务单](greybox-codex.md#总顺序)。只改 `game/src/app/`。
 
 ## 阶段 1：外壳与假引擎
 
 美术、UI、音效在等这一步，先交能跑的最小版。此阶段不得导入 `engine` 和 `data`，不带参数时也用假引擎。
 
-1. `fake/FakeEngine.ts`：实现契约的 `GameEngine`，按脚本产生假数据。它只服务画面，不必遵守全部规则，但要能展示：移动与冲刺、弹窗虫和红叉预警、水炮弹丸、命中与暴击、受伤、掉落吸附、波末吸豆、商店各种状态、胜利与阵亡。`battle` 场景里放一颗敌方弹丸供检查层级。事件要和状态一起产生，音效才有东西可响。
+1. `fake/FakeEngine.ts`：实现契约的 `GameEngine`，按脚本产生假数据。它只服务画面，不必遵守全部规则，但要能展示：移动与冲刺、弹窗虫和红叉预警、水炮弹丸、命中与暴击、受伤、掉落吸附、波末吸豆、商店各种状态、胜利与阵亡。`battle` 场景里放一颗敌方弹丸供检查层级。事件要和状态一起产生，音效才有东西可响。商店卡要带契约 v1.1 的 `statLines`，文字按 Spec 5.4 手写；三种商店场景合起来要出现全部 4 种武器和至少 2 种道具，其中 `shop-full` 必须有数值行最多的卡（红阶射线、分身炮台，各 4 行）和两行的磁铁，供 UI 检查一屏放得下。
 2. 网址参数：`?engine=fake` 用假引擎；再加 `&scene=battle|stress|sweep|shop|shop-full|shop-poor|victory|gameover` 直达对应画面。`stress` 为 60 只怪、150 颗弹丸、100 个掉落。
 3. `driver.ts`：固定步长驱动、补步上限、插值、15Hz 界面节流、隐藏时暂停、分发事件。
 4. `input.ts`：键盘、鼠标、冲刺边沿信号与屏蔽，`Esc` / `P` 暂停，战斗中拦截 `Space` 的按钮触发和页面滚动。

@@ -8,7 +8,7 @@
 | --- | --- | --- |
 | [玩法规则与数值 Spec](docs/superpowers/specs/2026-12-26-mvp-tech-design.md) | 规则和数值的**唯一基准** | 主策 |
 | [策划案](大肥鱼战斗爽-策划案.md) | 一页看懂范围与方向；与 Spec 冲突时以 Spec 为准 | 主策 |
-| [引擎接口契约](docs/contract/engine-contract.md) | 模块边界、`types.ts`、步长、随机数、事件。**v1 已冻结**，变更办法见其第 6 节 | 主程 |
+| [引擎接口契约](docs/contract/engine-contract.md) | 模块边界、`types.ts`、步长、随机数、事件。**v1.1 已冻结**，变更办法见其第 6 节 | 主程 |
 | 灰盒任务单：[Codex](docs/tasks/greybox-codex.md) / [主程](docs/tasks/greybox-lead.md) / [美术](docs/tasks/greybox-art.md) / [UI](docs/tasks/greybox-ui.md) / [音效](docs/tasks/greybox-audio.md) | 当前阶段要做的事 | 主程 |
 
 只供参考、不得当作基准：两份 `大肥鱼战斗爽-*.html`（手感原型与蓝图快照）。`archive/` 是停用的旧方案，不要取用其中内容。

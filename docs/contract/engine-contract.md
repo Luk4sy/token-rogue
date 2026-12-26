@@ -1,6 +1,6 @@
 # 引擎接口契约
 
-> **状态：v1 已冻结（2026-12-27，主程独立审查后）。** 变更办法见第 6 节；何时开工由主人决定。  
+> **状态：v1.1 已冻结（2026-12-27）。** 变更办法见第 6 节；何时开工由主人决定。  
 > **负责人**：主程。改动必须由主程提交。  
 > **规则与数值**：见 [Spec](../superpowers/specs/2026-12-26-mvp-tech-design.md)。本文不定义玩法；两边冲突时退回主策裁定。  
 > **类型的唯一来源**：第 5 节代码块。脚手架会把它原样提取为 `game/src/contract/types.ts`，此后以该文件为准，主程同时把第 5 节换成指向它的链接。
@@ -62,7 +62,7 @@ game/
 
 **`wave_sweep` 期间**只做玩家移动（含冲刺）、掉落飞行和拾取。全部掉落视为已吸住，每 tick 飞行距离取 `max(pickupFlySpeed / 60, 剩余距离 / sweepTicksLeft)`，这样再远也能按时飞到；最后一个 tick 把剩余掉落全部入账，再切换阶段。弧线由渲染层加偏移表现。
 
-**开波重置**（`start_run` 与进入下一波的 `leave_shop`）：血量回满；第 `n` 槽冷却设为 `slotFireStaggerSec × n`；无敌、击退、冲刺及其冷却清零。`start_run` 时玩家位于场地中心，面朝 `(1, 0)`。
+**开波重置**（`start_run` 与进入下一波的 `leave_shop`）：血量回满；第 `n` 槽冷却设为 `slotFireStaggerSec × n`；无敌、击退、冲刺及其冷却清零。玩家回到场地中心 `(600, 380)`，`prev` 等于当前位置，`moving` 为 `false`。朝向：`start_run` 设为 `(1, 0)`，`leave_shop` 保留上一波最后的朝向。最后一波之后的 `leave_shop` 进入 `victory`，不做开波重置。
 
 双子全灭的条件是 `bossesSpawned === bossesExpected && 存活 Boss === 0`，且 `bossesExpected > 0`。
 
@@ -109,6 +109,7 @@ game/
 - `getState()` 返回只读的活引用，每 tick 原地更新，供渲染直接读，不得跨 tick 保存；`start_run` 会换成新对象，所以每帧都要重新调用。它必须是纯 JSON 数据（无类实例、`Map`、`Set`、函数、`undefined`、`NaN`、`Infinity`），便于测试比较。允许出现 `-0`，比较时视同 `0`。引擎运行所需的一切都在其中，不得另藏影响结果的私有状态。`title` 阶段返回主角初始值、`wave.wave = 0`。
 - `getUiSnapshot()` 返回不可变快照；界面可见内容没变时返回**同一引用**，引擎不做节流：由 `app/driver.ts` 缓存一份，最高 15Hz 更新，阶段变化和 `dispatch` 之后立即更新。`useSyncExternalStore` 读的是 driver 的缓存，不直接读引擎。
 - 价格、能否购买、为何不能买、卖价、可合并对象全部由快照给出，**UI 不自己算规则**。
+- 商店卡的数值行由引擎写进 `CardView.statLines`，内容、标签和先后顺序照 [Spec 5.4](../superpowers/specs/2026-12-26-mvp-tech-design.md) 的表，UI 按数组顺序原样显示。数值取自注入的 `GameContent`，不得写死，也不计入玩家当前加成。`value` 是带单位的成品文字：数字直接转字符串，不补零（`1.00` 秒写 `1s`，`0.80` 秒写 `0.8s`）；比例换算成百分数后取整；加成带 `+` 号。标签与固定文字（如 `×2（去回）`、`不限`）写在引擎里。
 - `buyBlock`、`sellBlock`、`rerollBlock` 恒等于此刻发对应操作会得到的拒绝原因，`null` 表示会成功。
 
 **输入**：
@@ -130,6 +131,10 @@ game/
 **掉落**：场上掉落超过 200 枚时，新掉落的数值并入最近的同类掉落，不丢弃。金币加成的小数部分记在 `goldCarry`，单位是万分之一金币的**整数**（`gold × round(系数 × 100) × (100 + goldDropPct)`），避免浮点累加丢掉 1 枚。`系数` 对杂兵取 `mobGoldMul`，对 Boss 取 1。本次发出的整数金币平均分到 `goldPieces` 枚，余数从第一枚起各加 1，值为 0 的不生成。
 
 **判定细则**：索敌距离按圆心算；命中按两圆半径之和算。一颗弹丸同一 tick 碰到多个敌人时，按离弹丸上一位置的距离、再按实体编号依次结算。杂兵血量乘系数后不取整。敌人互相挤开按实体编号顺序做确定性分离，不用随机数。冲锋预警在冲锋开始的 tick 移除。
+
+**弹丸寿命**：`maxTravel` 非空时，发射时设 `ticksLeft = Math.round(maxTravel / projectileSpeed * 60)`，所以实际距离与 `maxTravel` 最多差半个 tick 的路程。所有弹丸整个圆离开 `ARENA_WIDTH × ARENA_HEIGHT` 后移除，不是离开 `WALKABLE` 就移除。
+
+**玩家受伤取哪一次**：同一 tick 多个来源伤害相同时，取来源实体编号最小的，保证结果确定。击退方向和 `player_hit` 都以这一次为准；只有它是弹丸时，那颗弹丸才移除，其余弹丸继续飞。
 
 ## 5. `types.ts`
 
@@ -696,6 +701,11 @@ export interface SlotView {
   /** 可与之合并的其他槽 */
   mergeWith: readonly SlotIndex[];
 }
+/** 商店卡上的一行数值，两项都是可直接显示的文字，如 { label: "冷却", value: "0.78s" } */
+export interface StatLineView {
+  label: string;
+  value: string;
+}
 export interface CardView {
   index: CardIndex;
   kind: "weapon" | "item";
@@ -705,6 +715,8 @@ export interface CardView {
   description: string;
   /** 道具为 null */
   tier: Tier | null;
+  /** 该品阶的原始数值，不计玩家加成；至少一行，按显示顺序排列 */
+  statLines: readonly StatLineView[];
   /** 已打折的实付价 */
   price: number;
   sold: boolean;
@@ -844,18 +856,21 @@ export interface GameUiProps {
 | 版本 | 日期 | 内容 |
 | --- | --- | --- |
 | v1 | 2026-12-27 | 首次冻结 |
+| v1.1 | 2026-12-27 | 新增 `StatLineView` 与必填字段 `CardView.statLines`；开波重置补上回到场地中心与朝向；写明弹丸寿命、同伤害时取哪一次；第 7 节的规则由 Spec 定稿 |
+
+v1.1 各方要补的：引擎和假引擎在每张商店卡上给出 `statLines`，UI 显示它；美术、音效不受影响。
 
 已接受的取舍：`getState()` 用活引用换性能，只靠类型约束只读；不提供直接设置状态的入口，边界用例用自定义 `GameContent` 或引擎内部测试工具构造；`levelUpEnabled` 在完整版后再议。
 
-## 7. 等主策确认的临时口径
+## 7. 已由 Spec 定稿的规则
 
-Spec 没写清，下面按最接近 Spec 的理解先做。主策另有决定时只改数据表或引擎，不改类型。实现者在交接里标出用到了哪几条。
+v1 时的 6 条临时口径已由主策写进 [Spec](../superpowers/specs/2026-12-26-mvp-tech-design.md)，一律以 Spec 为准，本节只作索引。目前没有待定的规则。
 
-| # | 问题 | 临时口径 | 灰盒是否用到 |
-| --- | --- | --- | --- |
-| 1 | 水炮和炮台的弹丸能飞多远 | `maxTravel` 等于该武器射程 | 是 |
-| 2 | 杂兵金币掉成几枚 | 1 枚（`goldPieces: 1`） | 是 |
-| 3 | 第 2 波起玩家的起始位置 | 回到场地中心 | 否 |
-| 4 | 玩家无敌时碰到敌方弹丸 | 弹丸穿过，不消失；造成伤害的那颗消失 | 否 |
-| 5 | 敌方弹丸能飞多远 | 飞出场地才消失（`maxTravel: null`） | 否 |
-| 6 | 红色射线爆破的 `50%` 出现小数 | `Math.round` | 否 |
+| # | 问题 | Spec 位置 | 对应字段或章节 | 灰盒是否用到 |
+| --- | --- | --- | --- | --- |
+| 1 | 水炮和炮台的弹丸能飞多远 | 5.2 弹丸飞行距离 | `maxTravel`：水炮 `420`，炮台弹 `320` | 水炮用到；炮台只录数据 |
+| 2 | 杂兵掉落枚数 | 5.5 敌人细则 | `goldPieces: 1`；经验豆固定 1 枚，不设字段 | 是 |
+| 3 | 每波起始位置与朝向 | 4.2 每波起始位置 | 第 2 节「开波重置」 | 只用到开局 |
+| 4 | 玩家无敌时碰到敌方弹丸 | 4.3 | 第 4 节「玩家受伤取哪一次」 | 否 |
+| 5 | 敌方弹丸能飞多远 | 5.5 敌人细则 | `maxTravel: null` | 否 |
+| 6 | 红色射线爆破的小数 | 5.2 | `explosion.damageRatio` | 否 |
