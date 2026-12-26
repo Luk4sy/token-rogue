@@ -7,6 +7,8 @@ const PICKUP_PENTATONIC_HZ = [
 ] as const;
 
 const MASTER_VOLUME = 0.85;
+const RUN_FADE_OUT_SEC = 0.015;
+const OLD_BUS_DISCONNECT_DELAY_MS = 40;
 const PICKUP_CHAIN_WINDOW_SEC = 0.2;
 const PICKUP_MIN_GAP_SEC = 0.035;
 const FIRE_MIN_GAP_SEC = 0.045;
@@ -20,6 +22,16 @@ const MAX_PICKUPS_PER_BATCH = 4;
 const MAX_FIRES_PER_BATCH = 2;
 const MAX_HITS_PER_BATCH = 2;
 
+type VoiceChannel = "run" | "ui";
+
+interface ActiveVoice {
+  osc: OscillatorNode;
+  gain: GainNode;
+  channel: VoiceChannel;
+  startTime: number;
+  stopTime: number;
+}
+
 interface ToneSpec {
   freqStart: number;
   freqEnd?: number;
@@ -29,6 +41,7 @@ interface ToneSpec {
   delay?: number;
   attack?: number;
   priority?: "normal" | "high";
+  channel?: VoiceChannel;
 }
 
 type AudioContextCtor = new () => AudioContext;
@@ -44,13 +57,17 @@ function resolveAudioContextCtor(): AudioContextCtor | null {
 export function createWebAudioSoundPlayer(): SoundPlayer {
   let ctx: AudioContext | null = null;
   let sfxBus: GainNode | null = null;
+  let runBus: GainNode | null = null;
+  let uiBus: GainNode | null = null;
   let masterGain: GainNode | null = null;
   let unlocked = false;
   let muted = false;
   let destroyed = false;
 
-  /** 记录尚未结束的振荡器停止时间，用于限制同时发声数 */
-  let activeVoiceEnds: number[] = [];
+  /** 追踪活跃振荡器，用于并发上限控制与重开清场 */
+  let activeVoices: ActiveVoice[] = [];
+  const fadingRunBuses = new Set<GainNode>();
+  const pendingCleanups = new Set<ReturnType<typeof setTimeout>>();
 
   let pickupStep = 0;
   let lastPickupTime = -Infinity;
@@ -76,6 +93,14 @@ export function createWebAudioSoundPlayer(): SoundPlayer {
       const bus = created.createGain();
       bus.gain.setValueAtTime(1, created.currentTime);
 
+      const nextRunBus = created.createGain();
+      nextRunBus.gain.setValueAtTime(1, created.currentTime);
+      nextRunBus.connect(bus);
+
+      const nextUiBus = created.createGain();
+      nextUiBus.gain.setValueAtTime(1, created.currentTime);
+      nextUiBus.connect(bus);
+
       const master = created.createGain();
       master.gain.setValueAtTime(muted ? 0 : MASTER_VOLUME, created.currentTime);
 
@@ -95,6 +120,8 @@ export function createWebAudioSoundPlayer(): SoundPlayer {
 
       ctx = created;
       sfxBus = bus;
+      runBus = nextRunBus;
+      uiBus = nextUiBus;
       masterGain = master;
       return true;
     } catch {
@@ -103,24 +130,26 @@ export function createWebAudioSoundPlayer(): SoundPlayer {
   }
 
   function pruneVoices(now: number) {
-    if (activeVoiceEnds.length === 0) return;
-    activeVoiceEnds = activeVoiceEnds.filter((end) => end > now);
+    if (activeVoices.length === 0) return;
+    activeVoices = activeVoices.filter((voice) => voice.stopTime > now);
   }
 
   function canEmitVoice(now: number, priority: "normal" | "high"): boolean {
     pruneVoices(now);
     const limit = priority === "high" ? MAX_TOTAL_VOICES : MAX_NORMAL_VOICES;
-    return activeVoiceEnds.length < limit;
+    return activeVoices.length < limit;
   }
 
   function playTone(spec: ToneSpec) {
     if (destroyed || !unlocked || muted) return;
-    if (!ctx || !sfxBus) return;
+    if (!ctx || !runBus || !uiBus) return;
 
     const now = ctx.currentTime;
     const priority = spec.priority ?? "normal";
     if (!canEmitVoice(now, priority)) return;
 
+    const channel = spec.channel ?? "run";
+    const targetBus = channel === "ui" ? uiBus : runBus;
     const start = now + Math.max(0, spec.delay ?? 0);
     const dur = Math.max(0.02, spec.duration);
     const attack = Math.min(spec.attack ?? 0.006, dur * 0.4);
@@ -142,15 +171,72 @@ export function createWebAudioSoundPlayer(): SoundPlayer {
     gain.gain.exponentialRampToValueAtTime(0.0001, start + dur);
 
     osc.connect(gain);
-    gain.connect(sfxBus);
+    gain.connect(targetBus);
+
+    const voice: ActiveVoice = { osc, gain, channel, startTime: start, stopTime };
     osc.onended = () => {
       osc.disconnect();
       gain.disconnect();
+      const idx = activeVoices.indexOf(voice);
+      if (idx !== -1) activeVoices.splice(idx, 1);
     };
 
     osc.start(start);
     osc.stop(stopTime);
-    activeVoiceEnds.push(stopTime);
+    activeVoices.push(voice);
+  }
+
+  /** 重开时停止未开始的旧局声部并快速淡出正在播放的旧局声部，同时保留 UI 按钮声与静音设置 */
+  function stopRunVoices() {
+    if (!ctx || !sfxBus) {
+      activeVoices = activeVoices.filter((voice) => voice.channel !== "run");
+      return;
+    }
+
+    const now = ctx.currentTime;
+    const kept: ActiveVoice[] = [];
+    for (const voice of activeVoices) {
+      if (voice.channel !== "run") {
+        if (voice.stopTime > now) kept.push(voice);
+        continue;
+      }
+      if (voice.startTime > now) {
+        // 尚未开始的延迟声部直接静音并拔离音频图，绝不在新局继续起音
+        voice.gain.gain.cancelScheduledValues(now);
+        voice.gain.gain.setValueAtTime(0.0001, now);
+        voice.osc.onended = null;
+        voice.osc.disconnect();
+        voice.gain.disconnect();
+      } else if (voice.stopTime > now) {
+        // 正在播放的旧局声部 15ms 快速淡出，避免硬切爆音
+        const currentGain = Math.max(0.0001, voice.gain.gain.value);
+        voice.gain.gain.cancelScheduledValues(now);
+        voice.gain.gain.setValueAtTime(currentGain, now);
+        voice.gain.gain.linearRampToValueAtTime(0.0001, now + RUN_FADE_OUT_SEC);
+      }
+    }
+    activeVoices = kept;
+
+    // 切换全新 runBus 隔离新局，旧 runBus 15ms 淡出归零并在 40ms 后断开释放
+    if (runBus) {
+      const oldRunBus = runBus;
+      oldRunBus.gain.cancelScheduledValues(now);
+      oldRunBus.gain.setValueAtTime(oldRunBus.gain.value, now);
+      oldRunBus.gain.linearRampToValueAtTime(0, now + RUN_FADE_OUT_SEC);
+      fadingRunBuses.add(oldRunBus);
+
+      const timer = setTimeout(() => {
+        pendingCleanups.delete(timer);
+        fadingRunBuses.delete(oldRunBus);
+        oldRunBus.disconnect();
+      }, OLD_BUS_DISCONNECT_DELAY_MS);
+      pendingCleanups.add(timer);
+
+      const nextRunBus = ctx.createGain();
+      nextRunBus.gain.setValueAtTime(1, now);
+      nextRunBus.connect(sfxBus);
+      runBus = nextRunBus;
+    }
   }
 
   function playWeaponFire(weaponId: WeaponId, tier: Tier, delay = 0) {
@@ -354,12 +440,20 @@ export function createWebAudioSoundPlayer(): SoundPlayer {
     handle(events: readonly GameEvent[]) {
       if (destroyed || events.length === 0) return;
 
-      // 即使当前未解锁或静音，也要处理 run_started 清理单局吃豆连击态（但绝不改 muted）
-      for (const e of events) {
-        if (e.type === "run_started") {
-          resetRunAudioState();
+      // 找到最后一次 run_started：清旧局残留声部与计时，只消费其后的新局事件（绝不改 muted）
+      let lastRunStartIndex = -1;
+      for (let i = 0; i < events.length; i++) {
+        if (events[i]?.type === "run_started") {
+          lastRunStartIndex = i;
         }
       }
+      if (lastRunStartIndex !== -1) {
+        stopRunVoices();
+        resetRunAudioState();
+      }
+
+      const activeEvents = lastRunStartIndex === -1 ? events : events.slice(lastRunStartIndex + 1);
+      if (activeEvents.length === 0) return;
 
       if (!unlocked || muted) return;
       if (!ensureContext() || !ctx) return;
@@ -381,7 +475,7 @@ export function createWebAudioSoundPlayer(): SoundPlayer {
       let hasPlayerDashed = false;
       let hasWaveCleared = false;
 
-      for (const event of events) {
+      for (const event of activeEvents) {
         switch (event.type) {
           case "weapon_fired":
             fires.push(event);
@@ -484,9 +578,25 @@ export function createWebAudioSoundPlayer(): SoundPlayer {
       if (!ensureContext() || !ctx) return;
 
       if (cue === "click") {
-        playTone({ freqStart: 720, freqEnd: 920, duration: 0.035, type: "sine", volume: 0.08, priority: "high" });
+        playTone({
+          freqStart: 720,
+          freqEnd: 920,
+          duration: 0.035,
+          type: "sine",
+          volume: 0.08,
+          priority: "high",
+          channel: "ui",
+        });
       } else {
-        playTone({ freqStart: 210, freqEnd: 165, duration: 0.07, type: "triangle", volume: 0.1, priority: "high" });
+        playTone({
+          freqStart: 210,
+          freqEnd: 165,
+          duration: 0.07,
+          type: "triangle",
+          volume: 0.1,
+          priority: "high",
+          channel: "ui",
+        });
         playTone({
           freqStart: 170,
           freqEnd: 130,
@@ -495,6 +605,7 @@ export function createWebAudioSoundPlayer(): SoundPlayer {
           volume: 0.1,
           delay: 0.065,
           priority: "high",
+          channel: "ui",
         });
       }
     },
@@ -503,11 +614,22 @@ export function createWebAudioSoundPlayer(): SoundPlayer {
       if (destroyed) return;
       destroyed = true;
       unlocked = false;
-      activeVoiceEnds = [];
+      for (const timer of pendingCleanups) clearTimeout(timer);
+      pendingCleanups.clear();
+      for (const bus of fadingRunBuses) bus.disconnect();
+      fadingRunBuses.clear();
+      for (const voice of activeVoices) {
+        voice.osc.onended = null;
+        voice.osc.disconnect();
+        voice.gain.disconnect();
+      }
+      activeVoices = [];
       if (ctx) {
         const closing = ctx;
         ctx = null;
         sfxBus = null;
+        runBus = null;
+        uiBus = null;
         masterGain = null;
         if (closing.state !== "closed") {
           void Promise.resolve(closing.close()).catch(() => {});

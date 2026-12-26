@@ -550,6 +550,113 @@ describe("SoundPlayer（灰盒合成音效）", () => {
     player.destroy();
   });
 
+  test("阵亡后 100ms 快速重开：旧阵亡声立即断开/快速淡出，保留本次按钮声且不占新局槽位", () => {
+    const mock = installFakeAudioContext();
+    const player = createSoundPlayer();
+    player.unlock();
+    const ctx = mock.latest();
+
+    ctx.currentTime = 1.0;
+    player.handle([{ type: "player_died", x: 600, y: 380 }]);
+    expect(ctx.oscillators.length).toBe(2);
+    const [diedOsc1, diedOsc2] = ctx.oscillators;
+    expect(diedOsc1!.startedAt).toBeCloseTo(1.0);
+    expect(diedOsc2!.startedAt).toBeCloseTo(1.12);
+
+    // 100ms 后玩家点击「再来一局」：先发按钮点击声，紧接着新局 run_started
+    ctx.currentTime = 1.1;
+    player.playCue("click");
+    const clickOsc = ctx.oscillators.at(-1)!;
+    expect(ctx.hasPathToDestination(clickOsc)).toBe(true);
+
+    player.handle([
+      { type: "run_started", runId: 2 },
+      { type: "phase_changed", from: "gameover", to: "playing" },
+      { type: "wave_started", wave: 1 },
+    ]);
+
+    // 尚未开始的阵亡第二音必须立刻从音频图断开，绝不会在 120ms 后继续响
+    expect(ctx.hasPathToDestination(diedOsc2!)).toBe(false);
+
+    // 正在响的阵亡第一音必须在重开后 20ms 内快速淡出归零
+    const died1Gain = [...diedOsc1!.outputs][0] as FakeGainNode;
+    const fadeCall = died1Gain.gain.calls.find(
+      (c) => c.op === "linear" && (c.value ?? 1) <= 0.0001 && c.time >= 1.1 && c.time <= 1.12,
+    );
+    expect(fadeCall).toBeDefined();
+
+    // 本次按钮点击声必须完整保留（仍连到 destination 且未被淡出取消）
+    expect(ctx.hasPathToDestination(clickOsc)).toBe(true);
+    const clickGain = [...clickOsc.outputs][0] as FakeGainNode;
+    const clickCanceled = clickGain.gain.calls.some((c) => c.op === "cancel");
+    expect(clickCanceled).toBe(false);
+
+    // 重开后新局立刻开火能正常发声且连到新总线
+    const beforeNewFire = ctx.oscillators.length;
+    player.handle([fireEvent("whale_gun", 1)]);
+    const newFireOsc = ctx.oscillators[beforeNewFire];
+    expect(newFireOsc).toBeDefined();
+    expect(ctx.hasPathToDestination(newFireOsc!)).toBe(true);
+
+    player.destroy();
+  });
+
+  test("同批事件包含 run_started 时，只消费最后一次 run_started 之后的事件", () => {
+    const mock = installFakeAudioContext();
+    const player = createSoundPlayer();
+    player.unlock();
+    const ctx = mock.latest();
+    ctx.currentTime = 2.0;
+
+    player.handle([
+      { type: "player_hit", damage: 8, hp: 0, x: 600, y: 380 },
+      { type: "player_died", x: 600, y: 380 },
+      { type: "phase_changed", from: "playing", to: "gameover" },
+      { type: "run_started", runId: 2 },
+      { type: "phase_changed", from: "gameover", to: "playing" },
+      { type: "wave_started", wave: 1 },
+    ]);
+    expect(ctx.oscillators.length).toBe(0);
+
+    // 若 run_started 之后带有新局事件，新局事件应正常发声
+    player.handle([
+      { type: "player_died", x: 600, y: 380 },
+      { type: "run_started", runId: 3 },
+      fireEvent("whale_gun", 1),
+    ]);
+    expect(ctx.oscillators.length).toBe(1);
+    expect(ctx.oscillators[0]!.initialFrequency()).toBe(360);
+
+    player.destroy();
+  });
+
+  test("重开立即释放上一局占用的并发声部槽位，不阻塞新局首声", () => {
+    const mock = installFakeAudioContext();
+    const player = createSoundPlayer();
+    player.unlock();
+    const ctx = mock.latest();
+    ctx.currentTime = 3.0;
+
+    // 占满普通声部槽位
+    player.handle([
+      fireEvent("whale_gun", 1),
+      fireEvent("whale_gun", 1),
+      pickupEvent("xp"),
+      pickupEvent("xp"),
+      pickupEvent("xp"),
+      pickupEvent("xp"),
+      { type: "enemy_hit", id: 1, enemyId: "popup_bug", x: 10, y: 10, damage: 31, crit: true, weaponId: "whale_gun" },
+    ]);
+
+    // 立刻重开并在同一时间点发出新局开火声，不能因为旧局声部占用槽位而被吞掉
+    player.handle([{ type: "run_started", runId: 2 }]);
+    const before = ctx.oscillators.length;
+    player.handle([fireEvent("whale_gun", 1)]);
+    expect(ctx.oscillators.length).toBe(before + 1);
+
+    player.destroy();
+  });
+
   test("destroy 关闭 AudioContext 后不再发声也不报错；无 Web Audio 环境安全降级", () => {
     const mock = installFakeAudioContext();
     const player = createSoundPlayer();
