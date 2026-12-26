@@ -165,3 +165,22 @@ test("商品文字齐全，数字写法符合契约", () => {
   expect(WEAPONS.think_ray.statLines(2)[1]!.value).toBe("1s");
   expect(WEAPONS.think_ray.statLines(4).at(-1)).toEqual({ label: "爆破", value: "50%，半径 70" });
 });
+
+test("新建的敌人、弹丸、掉落在当 tick 的 prev 等于当前位置", () => {
+  const s = open("battle");
+  const seen = new Set([...s.engine.getState().enemies, ...s.engine.getState().projectiles,
+    ...s.engine.getState().pickups].map((b) => b.id));
+  const born = { enemies: 0, projectiles: 0, pickups: 0 };
+  for (let i = 0; i < 1200; i++) {
+    s.run(1);
+    for (const kind of ["enemies", "projectiles", "pickups"] as const) {
+      for (const b of s.engine.getState()[kind]) {
+        if (seen.has(b.id)) continue;
+        seen.add(b.id);
+        born[kind]++;
+        expect([b.prevX, b.prevY]).toEqual([b.x, b.y]);
+      }
+    }
+  }
+  for (const n of Object.values(born)) expect(n).toBeGreaterThan(0);
+});

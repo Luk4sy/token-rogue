@@ -37,6 +37,7 @@ export function createInput(options: InputOptions): InputController {
   let dash = false;
   let follow = false;
   let pressed = false;
+  let focused = document.hasFocus();
   let pointer: { x: number; y: number } | null = null;
 
   const overStage = (x: number, y: number) => {
@@ -51,12 +52,25 @@ export function createInput(options: InputOptions): InputController {
     pointer = null;
     pressed = false;
   };
-  const clearAll = () => {
+  const onBlur = () => {
+    focused = false;
+    // 失焦后收不到 keyup，不清空会误拦回来后的第一次 Space
+    swallowed.clear();
     clearKeys();
     clearPointer();
   };
 
   const onKeyDown = (e: KeyboardEvent) => {
+    if (e.code === "Space") {
+      // 带修饰键的 Space 同样会激活按钮，所以先拦再看修饰键。
+      // 战斗中按下、长按到了别的阶段的，也一直拦到松开为止。
+      if (isCombat(getPhase()) || (e.repeat && swallowed.has(e.code))) {
+        swallowed.add(e.code);
+        e.preventDefault();
+      } else {
+        swallowed.delete(e.code);
+      }
+    }
     // 按着 Cmd / Ctrl / Alt 时浏览器可能不再发 keyup，直接清空以免卡键
     if (e.metaKey || e.ctrlKey || e.altKey) {
       held.clear();
@@ -73,10 +87,6 @@ export function createInput(options: InputOptions): InputController {
       if (e.code.startsWith("Arrow")) e.preventDefault();
     } else if (DASH_KEYS.has(e.code)) {
       if (!e.repeat) dash = true;
-      if (e.code === "Space") {
-        swallowed.add(e.code);
-        e.preventDefault();
-      }
     }
   };
   const onKeyUp = (e: KeyboardEvent) => {
@@ -85,10 +95,15 @@ export function createInput(options: InputOptions): InputController {
     if (swallowed.delete(e.code)) e.preventDefault();
   };
   const onPointerMove = (e: PointerEvent) => {
+    // 窗口在后台但仍可见时，鼠标划过也会有移动事件
+    if (!focused) return;
     pointer = { x: e.clientX, y: e.clientY };
     if (e.pointerType === "mouse" && (e.buttons & 1) === 0) pressed = false;
   };
   const onPointerDown = (e: PointerEvent) => {
+    // 点回窗口时，focus 事件不一定先到
+    focused ||= document.hasFocus();
+    if (!focused) return;
     pointer = { x: e.clientX, y: e.clientY };
     if (e.button === 0 && overStage(e.clientX, e.clientY)) pressed = true;
   };
@@ -104,7 +119,8 @@ export function createInput(options: InputOptions): InputController {
   window.addEventListener("pointerdown", onPointerDown, capture);
   window.addEventListener("pointerup", onPointerUp, capture);
   window.addEventListener("pointercancel", clearPointer, capture);
-  window.addEventListener("blur", clearAll, { signal: listeners.signal });
+  window.addEventListener("blur", onBlur, { signal: listeners.signal });
+  window.addEventListener("focus", () => { focused = true; }, { signal: listeners.signal });
   document.documentElement.addEventListener(
     "pointerleave", () => { pointer = null; }, { signal: listeners.signal },
   );

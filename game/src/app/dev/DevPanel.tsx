@@ -1,9 +1,11 @@
 /** 开发面板：不等 UI 也能触发每一种操作和声音，并看到事件。不是游戏界面。 */
-import { useState } from "react";
+import { useState, useSyncExternalStore } from "react";
 import type { CommandResult, GameUiProps } from "../../contract/types";
+import type { EventLog } from "./eventLog";
 
-export function DevPanel({ snapshot, settings, actions, eventLog }: GameUiProps & { eventLog: string }) {
+export function DevPanel({ snapshot, settings, actions, eventLog }: GameUiProps & { eventLog: EventLog }) {
   const [lastResult, setLastResult] = useState("");
+  const logText = useSyncExternalStore(eventLog.subscribe, eventLog.getText);
   const { hud, shop, phase } = snapshot;
   const run = (command: Parameters<typeof actions.dispatch>[0]) => {
     const result: CommandResult = actions.dispatch(command);
@@ -55,7 +57,7 @@ export function DevPanel({ snapshot, settings, actions, eventLog }: GameUiProps 
         </>
       )}
       <div>{lastResult}</div>
-      <pre data-testid="dev-events">{eventLog}</pre>
+      <pre data-testid="dev-events">{logText}</pre>
     </aside>
   );
 }

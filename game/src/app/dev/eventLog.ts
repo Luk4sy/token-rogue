@@ -1,0 +1,29 @@
+import type { GameEvent } from "../../contract/types";
+
+const LOG_LINES = 7;
+export type EventLog = ReturnType<typeof createEventLog>;
+
+/** 开发面板的事件记录。自带订阅：静止阶段快照可能不变，不能靠快照通知来刷新。 */
+export function createEventLog() {
+  const lines: { type: string; count: number }[] = [];
+  const subscribers = new Set<() => void>();
+  let text = "";
+  return {
+    add(events: readonly GameEvent[]) {
+      if (!events.length) return;
+      for (const { type } of events) {
+        const last = lines.at(-1);
+        if (last?.type === type) last.count++;
+        else lines.push({ type, count: 1 });
+      }
+      lines.splice(0, lines.length - LOG_LINES);
+      text = lines.map(({ type, count }) => `${type} ×${count}`).join("\n");
+      for (const notify of subscribers) notify();
+    },
+    getText: () => text,
+    subscribe(listener: () => void) {
+      subscribers.add(listener);
+      return () => { subscribers.delete(listener); };
+    },
+  };
+}

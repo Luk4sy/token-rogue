@@ -114,3 +114,33 @@ test("波末吸豆时隐藏只停止推进，回来后接着走，不补时间",
   s.driver.frame(now += STEP_MS);
   expect(s.steps()).toBe(before + 1);
 });
+
+test("重开不继承上一局的余量，也不算进暂停的时间", () => {
+  const s = setup();
+  s.driver.dispatch({ type: "start_run", config });
+  s.driver.frame(0);
+  s.driver.frame(16);
+  s.driver.togglePause();
+  s.driver.frame(50);
+  s.driver.dispatch({ type: "start_run", config });
+  s.driver.frame(51);
+  expect(s.engine.getState().tick).toBe(0);
+  expect(s.frames.at(-1)!.alpha).toBe(0);
+  s.driver.frame(51 + STEP_MS);
+  expect(s.engine.getState().tick).toBe(1);
+});
+
+test("恢复时不补暂停期间的时间，余量保留", () => {
+  const s = setup();
+  s.driver.dispatch({ type: "start_run", config });
+  s.driver.frame(0);
+  s.driver.frame(STEP_MS * 1.5);
+  s.driver.togglePause();
+  s.driver.frame(60);
+  s.driver.togglePause();
+  s.driver.frame(1060);
+  expect(s.engine.getState().tick).toBe(1);
+  expect(s.frames.at(-1)!.alpha).toBeCloseTo(0.5);
+  s.driver.frame(1060 + STEP_MS);
+  expect(s.engine.getState().tick).toBe(2);
+});

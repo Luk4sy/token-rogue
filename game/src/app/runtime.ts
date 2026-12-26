@@ -1,13 +1,12 @@
 import { createSoundPlayer } from "../audio";
-import type { AppSettings, GameEvent } from "../contract/types";
+import type { AppSettings } from "../contract/types";
 import { createRenderer } from "../render";
 import { createDebugRenderer } from "./dev/debugRenderer";
+import { createEventLog } from "./dev/eventLog";
 import { GameDriver } from "./driver";
 import { createFakeEngine } from "./fake/FakeEngine";
 import { createInput } from "./input";
 import type { AppParams } from "./params";
-
-const LOG_LINES = 7;
 
 export type Runtime = ReturnType<typeof createRuntime>;
 
@@ -19,24 +18,15 @@ export function createRuntime(params: AppParams, host: HTMLElement, onError: (me
   const engine = createFakeEngine(params.scene);
   const listeners = new AbortController();
   const { signal } = listeners;
-  const log: { type: string; count: number }[] = [];
+  const eventLog = createEventLog();
   let raf = 0;
-
-  const logEvents = (events: readonly GameEvent[]) => {
-    for (const { type } of events) {
-      const last = log.at(-1);
-      if (last?.type === type) last.count++;
-      else log.push({ type, count: 1 });
-    }
-    log.splice(0, log.length - LOG_LINES);
-  };
 
   const driver = new GameDriver({
     engine,
     takeInput: () => input.takeStep(),
     onPhaseChange: () => input.clearKeys(),
     onFrame(frame) {
-      if (params.panel) logEvents(frame.events);
+      if (params.panel) eventLog.add(frame.events);
       // 画面抛错时，声音仍要收到这批事件
       try {
         renderer.render(frame);
@@ -88,7 +78,7 @@ export function createRuntime(params: AppParams, host: HTMLElement, onError: (me
       input.setFollowPointer(settings.followPointer);
     },
     playCue: sound.playCue.bind(sound),
-    eventLog: () => log.map(({ type, count }) => `${type} ×${count}`).join("\n"),
+    eventLog,
     destroy() {
       listeners.abort();
       cancelAnimationFrame(raf);

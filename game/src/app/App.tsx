@@ -44,7 +44,7 @@ function Interface({ runtime, showPanel }: { runtime: Runtime; showPanel: boolea
   return (
     <>
       <GameUi {...props} />
-      {showPanel && <DevPanel {...props} eventLog={runtime.eventLog()} />}
+      {showPanel && <DevPanel {...props} eventLog={runtime.eventLog} />}
     </>
   );
 }

@@ -27,6 +27,7 @@ function key(type: "keydown" | "keyup", code: string, init: KeyboardEventInit = 
 }
 
 beforeEach(() => {
+  vi.spyOn(document, "hasFocus").mockReturnValue(true);
   phase = "playing";
   document.body.innerHTML = '<div id="host"><canvas></canvas></div><button id="hud">静音</button>';
   host = document.querySelector<HTMLElement>("#host")!;
@@ -82,6 +83,11 @@ test("指针在控件或弹窗上、黑边、画布外、失焦时为 null，回
   expect(input.takeStep().pointer).not.toBeNull();
   window.dispatchEvent(new Event("blur"));
   expect(input.takeStep().pointer).toBeNull();
+  // 窗口仍可见、鼠标划过，但没有重新获得焦点
+  pointer("pointermove");
+  expect(input.takeStep().pointer).toBeNull();
+  window.dispatchEvent(new Event("focus"));
+  expect(input.takeStep().pointer).toBeNull();
   pointer("pointermove");
   expect(input.takeStep().pointer).not.toBeNull();
 });
@@ -119,6 +125,32 @@ test("战斗中 Space 只冲刺，不触发按钮；其他阶段不拦截", () =
   expect(key("keydown", "Space").defaultPrevented).toBe(false);
   expect(key("keyup", "Space").defaultPrevented).toBe(false);
   expect(input.takeStep().dash).toBe(false);
+});
+
+test("带修饰键的 Space 在战斗中也不触发按钮，且不冲刺", () => {
+  for (const mod of [{ ctrlKey: true }, { altKey: true }, { metaKey: true }]) {
+    expect(key("keydown", "Space", mod).defaultPrevented).toBe(true);
+    expect(key("keyup", "Space", mod).defaultPrevented).toBe(true);
+    expect(input.takeStep().dash).toBe(false);
+  }
+});
+
+test("战斗中按下 Space 后失焦、漏掉松开，回来第一次按 Space 正常", () => {
+  key("keydown", "Space");
+  window.dispatchEvent(new Event("blur"));
+  window.dispatchEvent(new Event("focus"));
+  phase = "paused";
+  expect(key("keydown", "Space").defaultPrevented).toBe(false);
+  expect(key("keyup", "Space").defaultPrevented).toBe(false);
+});
+
+test("战斗中按住 Space 直到切换阶段，长按和松开都仍被拦下，下一次按恢复正常", () => {
+  key("keydown", "Space");
+  phase = "shop";
+  expect(key("keydown", "Space", { repeat: true }).defaultPrevented).toBe(true);
+  expect(key("keyup", "Space").defaultPrevented).toBe(true);
+  expect(key("keydown", "Space").defaultPrevented).toBe(false);
+  expect(key("keyup", "Space").defaultPrevented).toBe(false);
 });
 
 test("按一次 Space，该帧补 0、1、3 步，都只有一个 step 的 dash 为 true", () => {

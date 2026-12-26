@@ -94,7 +94,18 @@ export function createFakeEngine(scene: Scene | null = null): GameEngine {
 
   return {
     step(input) {
-      if (battle.state.phase === "playing") return stepPlaying(battle, input);
+      if (battle.state.phase === "playing") {
+        const firstNewId = battle.state.nextEntityId;
+        const events = stepPlaying(battle, input);
+        const { enemies, projectiles, pickups } = battle.state;
+        // 契约第 2 节：实体新建的那个 tick，prev 等于当前位置
+        for (const body of [...enemies, ...projectiles, ...pickups]) {
+          if (body.id < firstNewId) continue;
+          body.prevX = body.x;
+          body.prevY = body.y;
+        }
+        return events;
+      }
       if (battle.state.phase !== "wave_sweep") return [];
       const events: GameEvent[] = [];
       if (stepSweep(battle, input, events)) {

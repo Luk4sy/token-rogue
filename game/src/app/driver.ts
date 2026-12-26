@@ -23,6 +23,8 @@ export class GameDriver {
   private accumulator = 0;
   private sinceSnapshot = 0;
   private hidden = false;
+  /** 刚从静止阶段恢复：下一帧的间隔含有静止时间，不能算进战斗 */
+  private resync = false;
   private pending: GameEvent[] = [];
   private phase: GamePhase;
   private snapshot: DeepReadonly<UiSnapshot>;
@@ -43,6 +45,7 @@ export class GameDriver {
   readonly dispatch = (command: GameCommand): CommandResult => {
     const result = this.options.engine.dispatch(command);
     if (result.ok) {
+      if (command.type === "start_run") this.accumulator = 0;
       this.pending.push(...result.events);
       this.checkPhase();
       this.refreshSnapshot();
@@ -65,7 +68,8 @@ export class GameDriver {
   frame(now: number): void {
     const deltaMs = this.lastNow === null ? 0 : Math.max(0, now - this.lastNow);
     this.lastNow = now;
-    if (!this.hidden) this.advance(deltaMs);
+    if (!this.hidden) this.advance(this.resync ? 0 : deltaMs);
+    this.resync = false;
 
     this.sinceSnapshot += deltaMs;
     if (this.sinceSnapshot >= SNAPSHOT_MS) this.refreshSnapshot();
@@ -99,7 +103,9 @@ export class GameDriver {
   private checkPhase(): void {
     const phase = this.options.engine.getState().phase;
     if (phase === this.phase) return;
+    const wasAdvancing = this.advancing;
     this.phase = phase;
+    if (!wasAdvancing && this.advancing) this.resync = true;
     this.options.onPhaseChange?.(phase);
     this.refreshSnapshot();
   }
