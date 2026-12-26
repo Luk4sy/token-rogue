@@ -44,7 +44,8 @@
 }
 
 .ui-btn:focus-visible,
-.ui-slot-select:focus-visible {
+.ui-slot-select:focus-visible,
+.ui-upgrade-card:focus-visible {
   outline: 2px solid #38bdf8;
   outline-offset: 2px;
 }
@@ -250,27 +251,28 @@
 }
 
 .ui-hud-top {
-  display: flex;
-  align-items: flex-start;
-  justify-content: space-between;
+  display: grid;
+  grid-template-columns: 1fr auto 1fr;
+  align-items: start;
   gap: 10px;
   pointer-events: none;
+}
+
+.ui-hud-vitals {
+  justify-self: start;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  height: 36px;
 }
 
 /* 纯信息面板绝不接收鼠标，避免自动跟随时停住 */
 .ui-hud-panel {
   pointer-events: none;
-  background: rgba(10, 18, 34, 0.8);
+  background: rgba(10, 18, 34, 0.82);
   border: 1px solid rgba(51, 65, 85, 0.9);
   border-radius: 8px;
   padding: 5px 10px;
-}
-
-.ui-hud-vitals {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  height: 36px;
 }
 
 .ui-meter-inline {
@@ -351,6 +353,7 @@
 }
 
 .ui-hud-center {
+  justify-self: center;
   pointer-events: none;
   display: flex;
   flex-direction: column;
@@ -397,34 +400,51 @@
   color: #e0f2fe;
 }
 
-.ui-boss-list {
-  display: flex;
-  flex-direction: column;
-  gap: 4px;
-  width: 300px;
+/* 每波开波横幅：居中上方短暂显示，完全不接收鼠标 */
+.ui-wave-banner {
+  position: fixed;
+  left: 50%;
+  top: 92px;
+  transform: translateX(-50%);
   pointer-events: none;
+  display: inline-flex;
+  align-items: center;
+  gap: 12px;
+  padding: 10px 22px;
+  border-radius: 999px;
+  background: rgba(8, 16, 32, 0.88);
+  border: 1px solid rgba(56, 189, 248, 0.72);
+  box-shadow: 0 10px 30px rgba(0, 0, 0, 0.45);
 }
 
-.ui-boss-bar {
-  display: flex;
-  flex-direction: column;
-  gap: 3px;
+.ui-wave-banner-tag {
+  padding: 2px 10px;
+  border-radius: 999px;
+  background: rgba(14, 165, 233, 0.24);
+  color: #7dd3fc;
+  font-size: 13px;
+  font-weight: 800;
+  white-space: nowrap;
 }
 
-.ui-boss-head {
-  display: flex;
-  justify-content: space-between;
-  font-size: 12px;
-  font-weight: 700;
-  color: #fecaca;
+.ui-wave-banner-text {
+  font-size: 18px;
+  font-weight: 800;
+  color: #f8fafc;
+  white-space: nowrap;
 }
 
-.ui-boss-track {
-  height: 10px;
+/* 阵亡 0.6s 停顿期间拦截点击，保留画面与 HUD */
+.ui-gameover-hold {
+  position: fixed;
+  inset: 0;
+  pointer-events: auto;
+  background: transparent;
 }
 
 /* 右上角仅按钮本体可点击，容器留白保持穿透 */
 .ui-hud-actions {
+  justify-self: end;
   pointer-events: none;
   display: flex;
   align-items: center;
@@ -437,18 +457,21 @@
   padding: 0 10px;
 }
 
+/* 底栏：左冲刺 + 中 Boss 血条，严格落在 1280×720 可行走区下方（y > 674.5px） */
 .ui-hud-bottom {
-  display: flex;
-  align-items: flex-end;
-  justify-content: flex-start;
+  display: grid;
+  grid-template-columns: 232px minmax(0, 1fr) 232px;
+  align-items: end;
+  gap: 12px;
   pointer-events: none;
 }
 
 .ui-dash-box {
+  justify-self: start;
   display: inline-flex;
   align-items: center;
   gap: 8px;
-  height: 28px;
+  height: 30px;
   padding: 0 10px;
   font-size: 12px;
   font-weight: 700;
@@ -473,17 +496,193 @@
   color: #67e8f9;
 }
 
-/* ───────────── 商店（1280×720 一屏放完，无滚动无裁切） ───────────── */
+.ui-boss-list {
+  grid-column: 2;
+  justify-self: center;
+  pointer-events: none;
+}
+
+.ui-boss-list.is-single {
+  width: min(440px, 100%);
+  display: flex;
+  justify-content: center;
+}
+
+.ui-boss-list.is-single .ui-boss-bar {
+  width: 100%;
+}
+
+.ui-boss-list.is-twins {
+  width: min(620px, 100%);
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
+}
+
+.ui-boss-bar {
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  gap: 3px;
+  height: 34px;
+  padding: 4px 10px;
+}
+
+.ui-boss-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  font-size: 12px;
+  font-weight: 800;
+  line-height: 1.1;
+  white-space: nowrap;
+}
+
+.ui-boss-hp {
+  font-variant-numeric: tabular-nums;
+  color: #f8fafc;
+}
+
+.ui-boss-track {
+  height: 8px;
+}
+
+/* ───────────── 升级三选一（1280×720 一屏放完，无滚动无裁切） ───────────── */
+
+.ui-levelup-overlay {
+  background: rgba(6, 12, 24, 0.9);
+  padding: 20px 24px;
+}
+
+.ui-levelup-shell {
+  width: min(1160px, 100%);
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+
+.ui-levelup-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 12px 16px;
+  background: #0f172a;
+  border: 1px solid #334155;
+  border-radius: 12px;
+}
+
+.ui-levelup-title-group {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.ui-levelup-title {
+  margin: 0;
+  font-size: 24px;
+  font-weight: 800;
+  color: #f8fafc;
+}
+
+.ui-levelup-hint {
+  font-size: 12px;
+  color: #94a3b8;
+  white-space: nowrap;
+}
+
+.ui-levelup-body {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 244px;
+  gap: 16px;
+  align-items: stretch;
+}
+
+.ui-levelup-options {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 14px;
+}
+
+.ui-upgrade-card {
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  gap: 14px;
+  padding: 20px 18px;
+  background: #0f172a;
+  border: 2px solid #334155;
+  border-radius: 14px;
+  color: #f8fafc;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+  transition: transform 0.1s ease, background-color 0.12s ease, box-shadow 0.12s ease;
+}
+
+.ui-upgrade-card:hover {
+  background: #162238;
+  transform: translateY(-2px);
+  box-shadow: 0 10px 28px rgba(0, 0, 0, 0.4);
+}
+
+.ui-upgrade-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+
+.ui-upgrade-icon {
+  font-size: 36px;
+  line-height: 1;
+}
+
+.ui-upgrade-name {
+  font-size: 20px;
+  font-weight: 800;
+  color: #f8fafc;
+}
+
+.ui-upgrade-value {
+  font-size: 30px;
+  font-weight: 800;
+  font-variant-numeric: tabular-nums;
+  line-height: 1.1;
+}
+
+.ui-upgrade-cta {
+  margin-top: auto;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding: 9px 12px;
+  border-radius: 8px;
+  background: rgba(14, 116, 144, 0.28);
+  border: 1px solid rgba(56, 189, 248, 0.6);
+  color: #e0f2fe;
+  font-size: 14px;
+  font-weight: 700;
+}
+
+.ui-upgrade-card:hover .ui-upgrade-cta {
+  background: #0284c7;
+  border-color: #38bdf8;
+  color: #ffffff;
+}
+
+/* ───────────── 商店（1280×720 一屏放完，排版紧凑、数值清晰） ───────────── */
 
 .ui-shop {
   position: fixed;
   inset: 0;
   pointer-events: auto;
   background: rgba(6, 12, 24, 0.96);
-  padding: 14px 20px;
+  padding: 16px 24px;
   display: grid;
-  grid-template-rows: auto minmax(0, 1fr) auto;
-  gap: 12px;
+  grid-template-rows: auto auto auto;
+  align-content: center;
+  gap: 14px;
 }
 
 .ui-shop-header {
@@ -566,23 +765,23 @@
 
 .ui-shop-main {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) 236px;
+  grid-template-columns: minmax(0, 1fr) 244px;
   gap: 14px;
-  min-height: 0;
+  align-items: stretch;
 }
 
 .ui-shop-cards {
   display: grid;
   grid-template-columns: repeat(3, minmax(0, 1fr));
   gap: 12px;
-  min-height: 0;
+  align-items: stretch;
 }
 
 .ui-card {
   display: flex;
   flex-direction: column;
-  gap: 8px;
-  padding: 12px 14px;
+  gap: 10px;
+  padding: 14px 16px;
   background: #0f172a;
   border: 2px solid #334155;
   border-radius: 12px;
@@ -608,13 +807,13 @@
 }
 
 .ui-card-icon {
-  font-size: 24px;
+  font-size: 26px;
   line-height: 1;
   flex-shrink: 0;
 }
 
 .ui-card-name {
-  font-size: 16px;
+  font-size: 17px;
   font-weight: 800;
   color: #f8fafc;
 }
@@ -642,6 +841,8 @@
 
 .ui-card-desc {
   margin: 0;
+  padding-bottom: 8px;
+  border-bottom: 1px solid rgba(51, 65, 85, 0.7);
   font-size: 13px;
   line-height: 1.35;
   color: #94a3b8;
@@ -653,7 +854,7 @@
   padding: 0;
   display: flex;
   flex-direction: column;
-  gap: 5px;
+  gap: 6px;
 }
 
 .ui-card-stat-line {
@@ -661,26 +862,27 @@
   align-items: center;
   justify-content: space-between;
   gap: 8px;
-  padding: 5px 10px;
-  border-radius: 6px;
-  background: rgba(30, 41, 59, 0.85);
-  font-size: 13px;
+  padding: 7px 11px;
+  border-radius: 7px;
+  background: rgba(30, 41, 59, 0.92);
+  font-size: 14px;
   line-height: 1.25;
 }
 
 .ui-statline-label {
-  color: #cbd5e1;
+  color: #94a3b8;
+  font-weight: 600;
 }
 
 .ui-statline-val {
-  font-weight: 700;
+  font-weight: 800;
   color: #f8fafc;
   font-variant-numeric: tabular-nums;
 }
 
 .ui-card-merge-hint {
-  padding: 5px 10px;
-  border-radius: 6px;
+  padding: 6px 10px;
+  border-radius: 7px;
   background: rgba(14, 165, 233, 0.16);
   border: 1px solid #38bdf8;
   color: #7dd3fc;
@@ -696,8 +898,8 @@
 
 .ui-card-buy {
   width: 100%;
-  padding: 9px 10px;
-  font-size: 14px;
+  padding: 10px 12px;
+  font-size: 15px;
 }
 
 /* 右侧属性面板 */

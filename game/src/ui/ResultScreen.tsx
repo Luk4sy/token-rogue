@@ -1,4 +1,4 @@
-import type { FC } from "react";
+import { type FC, type KeyboardEvent, useEffect, useRef } from "react";
 import type { DeepReadonly, ResultView, UiActions } from "../contract/types";
 import { formatDuration } from "./labels";
 
@@ -8,19 +8,50 @@ interface ResultScreenProps {
 }
 
 export const ResultScreen: FC<ResultScreenProps> = ({ result, actions }) => {
+  const restartRef = useRef<HTMLButtonElement>(null);
+
+  useEffect(() => {
+    restartRef.current?.focus();
+  }, []);
+
   const isVictory = result.outcome === "victory";
+  const title = isVictory ? "高墙拍碎了！" : "上下文用完了";
+  const subtitle = isVictory
+    ? result.clearReason === "bosses_dead"
+      ? "双子已被击倒"
+      : result.clearReason === "timeout"
+        ? "你撑到了最后"
+        : "本局挑战完成"
+    : result.killedBy
+      ? `被「${result.killedBy.name}」击倒，止步第 ${result.waveReached} 波`
+      : `止步第 ${result.waveReached} 波`;
+
   const onRestart = () => {
     actions.cue("click");
     actions.startRun();
   };
 
+  const onKeyDown = (e: KeyboardEvent<HTMLDivElement>) => {
+    if (e.key === "Tab") {
+      e.preventDefault();
+      restartRef.current?.focus();
+    }
+  };
+
   return (
-    <div className="ui-overlay ui-result-overlay" data-testid="result-root">
-      <div className={`ui-modal ui-result-card ${isVictory ? "is-victory" : "is-gameover"}`}>
+    <div className="ui-overlay ui-result-overlay" data-testid="result-root" onKeyDown={onKeyDown}>
+      <div
+        className={`ui-modal ui-result-card ${isVictory ? "is-victory" : "is-gameover"}`}
+        role="dialog"
+        aria-modal="true"
+        aria-label={isVictory ? "通关结算" : "阵亡结算"}
+      >
         <div className="ui-result-tag">{isVictory ? "VICTORY" : "GAME OVER"}</div>
-        <h2 className="ui-result-title">{isVictory ? "🎉 通关完成！" : "💀 挑战失败"}</h2>
-        <p className="ui-modal-sub">
-          {isVictory ? "大肥鱼突破封锁，灰盒流程已走通。" : "别灰心，再来一局试试不同走位与配装。"}
+        <h2 className="ui-result-title" data-testid="result-title">
+          {title}
+        </h2>
+        <p className="ui-modal-sub ui-result-subtitle" data-testid="result-subtitle">
+          {subtitle}
         </p>
 
         <dl className="ui-result-grid">
@@ -29,15 +60,15 @@ export const ResultScreen: FC<ResultScreenProps> = ({ result, actions }) => {
             <dd>第 {result.waveReached} 波</dd>
           </div>
           <div className="ui-result-item">
-            <dt>存活时长</dt>
+            <dt>用时</dt>
             <dd>{formatDuration(result.secondsPlayed)}</dd>
           </div>
           <div className="ui-result-item">
-            <dt>累计击杀</dt>
+            <dt>击杀数</dt>
             <dd>{result.kills}</dd>
           </div>
           <div className="ui-result-item">
-            <dt>累计金币</dt>
+            <dt>获得金币</dt>
             <dd>💰 {result.goldCollected}</dd>
           </div>
           <div className="ui-result-item">
@@ -49,7 +80,7 @@ export const ResultScreen: FC<ResultScreenProps> = ({ result, actions }) => {
             <dd>{result.dashCount}</dd>
           </div>
           <div className="ui-result-item ui-result-item-wide">
-            <dt>最高输出武器</dt>
+            <dt>最强武器</dt>
             <dd>
               {result.topWeapon
                 ? `${result.topWeapon.name}（${result.topWeapon.damage} 伤害）`
@@ -59,6 +90,7 @@ export const ResultScreen: FC<ResultScreenProps> = ({ result, actions }) => {
         </dl>
 
         <button
+          ref={restartRef}
           type="button"
           className="ui-btn ui-btn-primary ui-btn-lg"
           data-testid="result-restart"

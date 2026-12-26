@@ -1,4 +1,11 @@
-import type { BossId, DeepReadonly, RejectReason, StatsView, Tier } from "../contract/types";
+import type {
+  BossId,
+  DeepReadonly,
+  RejectReason,
+  StatsView,
+  Tier,
+  UpgradeTier,
+} from "../contract/types";
 
 export interface TierMeta {
   readonly label: string;
@@ -13,6 +20,12 @@ export const TIER_META: Record<Tier, TierMeta> = {
   4: { label: "红 Lv.4", color: "#fb5660", bg: "rgba(251, 86, 96, 0.18)" },
 };
 
+export const UPGRADE_TIER_META: Record<UpgradeTier, TierMeta> = {
+  1: { label: "普通", color: "#cbd5e1", bg: "rgba(203, 213, 225, 0.14)" },
+  2: { label: "精良", color: "#38bdf8", bg: "rgba(56, 189, 248, 0.16)" },
+  3: { label: "史诗", color: "#a78bfa", bg: "rgba(167, 139, 250, 0.18)" },
+};
+
 export const REJECT_LABEL: Record<RejectReason, string> = {
   wrong_phase: "当前阶段不可操作",
   invalid_target: "目标无效",
@@ -24,10 +37,22 @@ export const REJECT_LABEL: Record<RejectReason, string> = {
   last_weapon: "至少保留 1 把武器",
 };
 
-export const BOSS_LABEL: Record<BossId, string> = {
-  grok_elite: "Grok 精英",
-  gemini_twin: "Gemini 双子",
+/** Spec 6.1 第 1～5 波开波横幅文案 */
+export const WAVE_BANNER_TEXT: Record<number, string> = {
+  1: "弹窗虫来了，动起来",
+  2: "广告炮台会吐红球",
+  3: "胖史莱姆皮厚，别被堵住",
+  4: "Grok 要冲锋，看红线",
+  5: "Gemini 双子，打倒或撑住",
 };
+
+/** Boss 血条配色：双子 0 号金 #fbbf24，1 号紫粉 #e879f9，与画面一致 */
+export function bossBarColor(enemyId: BossId, index: number): string {
+  if (enemyId === "gemini_twin") {
+    return index === 0 ? "#fbbf24" : "#e879f9";
+  }
+  return "#fb5660";
+}
 
 export function formatDuration(seconds: number): string {
   const safe = Math.max(0, seconds);

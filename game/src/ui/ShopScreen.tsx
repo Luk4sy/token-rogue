@@ -110,12 +110,10 @@ export const ShopScreen: FC<ShopScreenProps> = ({ runId, hud, stats, slots, shop
     runEconomyCommand({ type: "merge_weapons", slotA: activeSelected, slotB: slot.slot });
   };
 
-  const onSlotKeyDown = (e: KeyboardEvent<HTMLButtonElement>, slot: DeepReadonly<SlotView>) => {
-    if (e.key === "Enter" || e.key === " ") {
-      e.preventDefault();
-      e.stopPropagation();
-      onSlotActivate(slot);
-    } else if (e.key === "Escape" && activeSelected !== null) {
+  // 原生 <button> 统一处理鼠标点击、Enter 与 Space，避免 Firefox 下 keydown(Space)+keyup 合成点击二次触发；
+  // 此处仅额外响应 Escape 取消选中。
+  const onSlotKeyDown = (e: KeyboardEvent<HTMLButtonElement>) => {
+    if (e.key === "Escape" && activeSelected !== null) {
       e.preventDefault();
       e.stopPropagation();
       cancelSelection();
@@ -189,7 +187,7 @@ export const ShopScreen: FC<ShopScreenProps> = ({ runId, hud, stats, slots, shop
             data-testid="shop-leave"
             onClick={onLeave}
           >
-            {shop.isFinalShop ? "完成灰盒" : "进入下一波"}
+            {shop.isFinalShop ? "离开商店" : `进入第 ${hud.wave + 1} 波`}
           </button>
         </div>
       </header>
@@ -342,7 +340,7 @@ export const ShopScreen: FC<ShopScreenProps> = ({ runId, hud, stats, slots, shop
                     e.stopPropagation();
                     onSlotActivate(slot);
                   }}
-                  onKeyDown={(e) => onSlotKeyDown(e, slot)}
+                  onKeyDown={onSlotKeyDown}
                 >
                   <div className="ui-slot-head">
                     <span className="ui-slot-idx">槽 {slot.slot + 1}</span>
