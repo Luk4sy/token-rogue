@@ -196,4 +196,76 @@ describe("FxSystem 战斗特效与重开清空", () => {
     expect(activeFades[0]!.x).toBe(700);
     expect(activeFades[0]!.y).toBe(420);
   });
+
+  it("同一只怪短时间内连续受击时，飘字纵向与横向错开不重叠", () => {
+    const fx = new FxSystem();
+    const state = makeState({
+      enemies: [makeEnemy(40, 650, 380)],
+      player: { ...makeState().player, dashTicks: 0, moving: false },
+    });
+
+    // 同 tick 两发水炮同时命中同一只怪（原本容易叠成「118」）
+    fx.update(
+      {
+        state,
+        events: [
+          { type: "enemy_hit", id: 40, enemyId: "popup_bug", x: 650, y: 380, damage: 18, crit: false, weaponId: "whale_gun" },
+          { type: "enemy_hit", id: 40, enemyId: "popup_bug", x: 650, y: 380, damage: 18, crit: false, weaponId: "whale_gun" },
+        ],
+        alpha: 0,
+        deltaMs: 16,
+      },
+      600,
+      380,
+      -1,
+    );
+
+    // 80ms 后再命中一次
+    fx.update({ state, events: [], alpha: 0, deltaMs: 40 }, 600, 380, -1);
+    fx.update(
+      {
+        state,
+        events: [
+          { type: "enemy_hit", id: 40, enemyId: "popup_bug", x: 650, y: 380, damage: 18, crit: false, weaponId: "whale_gun" },
+        ],
+        alpha: 0,
+        deltaMs: 40,
+      },
+      600,
+      380,
+      -1,
+    );
+
+    const active = fx.floatingTexts.filter((t) => t.active);
+    expect(active).toHaveLength(3);
+    const [t0, t1, t2] = active;
+    // 同 tick 两次命中纵向错开至少 20px，横向明显分开，不重叠
+    expect(Math.abs(t1!.y - t0!.y)).toBeGreaterThanOrEqual(20);
+    expect(t1!.x - t0!.x).toBeGreaterThan(10);
+    // 第三次命中错向另一侧且更高
+    expect(t2!.x).toBeLessThan(t0!.x - 10);
+    expect(t2!.y).toBeLessThan(t1!.y);
+
+    // 超过错开时间窗（> 320ms）后，堆叠计数归零重新从基准高度弹出
+    for (let i = 0; i < 10; i++) {
+      fx.update({ state, events: [], alpha: 0, deltaMs: 40 }, 600, 380, -1);
+    }
+    fx.update(
+      {
+        state,
+        events: [
+          { type: "enemy_hit", id: 40, enemyId: "popup_bug", x: 650, y: 380, damage: 18, crit: false, weaponId: "whale_gun" },
+        ],
+        alpha: 0,
+        deltaMs: 16,
+      },
+      600,
+      380,
+      -1,
+    );
+    const latest = fx.floatingTexts.filter((t) => t.active).at(-1)!;
+    // 刚弹出 16ms 后约位于 ev.y - 18 - 0.8 ≈ 361
+    expect(latest.y).toBeGreaterThan(355);
+    expect(latest.y).toBeLessThan(366);
+  });
 });
