@@ -13,11 +13,16 @@ cd "${0:A:h}/game" || fail "找不到 game 文件夹，请不要单独移动这�
 export PATH="$PATH:/opt/homebrew/bin:/usr/local/bin"
 command -v npm >/dev/null || fail "这台电脑没有安装 Node.js，请先到 https://nodejs.org 安装。"
 
+for file in package.json package-lock.json; do
+  [[ -f $file ]] || fail "游戏文件不完整，缺少 game/$file。请重新获取完整的项目文件夹。"
+done
+
 # 没装过依赖，或依赖清单有更新时才安装
 if [[ ! -x node_modules/.bin/vite || package-lock.json -nt node_modules/.package-lock.json ]]; then
   echo "正在安装依赖，第一次需要等一会儿……"
-  HTTPS_PROXY=http://127.0.0.1:7890 HTTP_PROXY=http://127.0.0.1:7890 npm ci --no-audit --no-fund \
-    || fail "安装依赖失败。请确认代理（127.0.0.1:7890）已打开，再双击重试。"
+  # 构建工具属于开发依赖，NODE_ENV=production 时默认不装，要明确带上
+  HTTPS_PROXY=http://127.0.0.1:7890 HTTP_PROXY=http://127.0.0.1:7890 npm ci --include=dev --no-audit --no-fund \
+    || fail "安装依赖失败，原因见上面的文字。如果是网络错误，请确认代理（127.0.0.1:7890）已打开再重试；其他错误请发给主程。"
 fi
 
 echo "正在准备游戏……"
