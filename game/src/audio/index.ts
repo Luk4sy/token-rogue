@@ -1,9 +1,4 @@
 import type { CreateSoundPlayer } from "../contract/types";
+import { createWebAudioSoundPlayer } from "./SoundFX";
 
-export const createSoundPlayer: CreateSoundPlayer = () => ({
-  unlock() {},
-  setMuted() {},
-  handle() {},
-  playCue() {},
-  destroy() {},
-});
+export const createSoundPlayer: CreateSoundPlayer = () => createWebAudioSoundPlayer();
