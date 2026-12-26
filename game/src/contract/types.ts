@@ -559,6 +559,11 @@ export interface SlotView {
   /** 可与之合并的其他槽 */
   mergeWith: readonly SlotIndex[];
 }
+/** 商店卡上的一行数值，两项都是可直接显示的文字，如 { label: "冷却", value: "0.78s" } */
+export interface StatLineView {
+  label: string;
+  value: string;
+}
 export interface CardView {
   index: CardIndex;
   kind: "weapon" | "item";
@@ -568,6 +573,8 @@ export interface CardView {
   description: string;
   /** 道具为 null */
   tier: Tier | null;
+  /** 该品阶的原始数值，不计玩家加成；至少一行，按显示顺序排列 */
+  statLines: readonly StatLineView[];
   /** 已打折的实付价 */
   price: number;
   sold: boolean;
