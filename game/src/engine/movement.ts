@@ -2,10 +2,12 @@ import {
   WALKABLE as bounds,
   TICKS_PER_SECOND as Hz,
   type EnemyState,
+  type ProjectileState,
   type InputFrame,
   type MobId,
 } from "../contract/types";
 import { random, speed, ticks, weighted, type Frame } from "./state";
+import { twins, grok, isBoss, segmentDistance } from "./boss";
 type Point = { x: number; y: number };
 export const dist = (a: Point, b: Point) => Math.hypot(a.x - b.x, a.y - b.y);
 function clamp(p: Point) {
@@ -87,17 +89,28 @@ export function spawn({ s, c, events }: Frame) {
     return dist(p, corner) >= r.spawnMinPlayerDist ? corner : null;
   }
   const warning = ticks(r.spawnWarningSec);
+  function farthest(other?: Point) {
+    const score = (q: Point) =>
+      other ? Math.min(dist(p, q), dist(other, q)) : dist(p, q);
+    let best = safePoint();
+    if (!best) return null;
+    for (let i = 1; i < r.spawnRetryCandidates; i++) {
+      const q = safePoint();
+      if (q && score(q) > score(best)) best = q;
+    }
+    return best;
+  }
   s.spawnMarkers = s.spawnMarkers.filter((m) => {
     if (--m.ticksLeft > 0) return true;
     if (dist(p, m) < r.spawnMinPlayerDist) {
       if (w.ticksLeft <= warning) return false;
-      let best = safePoint();
+      const other =
+        m.enemyId === "gemini_twin"
+          ? (s.enemies.find((e) => e.enemyId === m.enemyId) ??
+            s.spawnMarkers.find((q) => q !== m && q.enemyId === m.enemyId))
+          : undefined;
+      const best = farthest(other);
       if (!best) return false;
-      for (let i = 1; i < r.spawnRetryCandidates; i++) {
-        const q = safePoint();
-        if (!q) return false;
-        if (dist(p, q) > dist(p, best)) best = q;
-      }
       Object.assign(m, best, { ticksLeft: warning });
       events.push({ type: "spawn_relocated", markerId: m.id, ...best });
       return true;
@@ -105,7 +118,12 @@ export function spawn({ s, c, events }: Frame) {
     const { enemyId, x, y } = m,
       id = s.nextEntityId++,
       enemy = c.enemies[enemyId],
-      hp = enemy.hp * def.mobHpMul;
+      hp =
+        enemy.hp *
+        (enemyId === "grok_elite" || enemyId === "gemini_twin"
+          ? 1
+          : def.mobHpMul);
+    const bossIndex = isBoss(enemyId) ? w.bossesSpawned++ : 0;
     s.enemies.push({
       id,
       x,
@@ -116,10 +134,15 @@ export function spawn({ s, c, events }: Frame) {
       hp,
       maxHp: hp,
       radius: enemy.radius,
-      bossIndex: 0,
+      bossIndex,
       action: "move",
-      actionTicks: 0,
-      shotCooldownTicks: 0,
+      actionTicks: enemy.id === "grok_elite" ? ticks(enemy.chaseSec) : 0,
+      shotCooldownTicks:
+        enemy.id === "ad_turret"
+          ? ticks(enemy.shot.intervalSec / 2)
+          : enemy.id === "gemini_twin"
+            ? ticks((enemy.shot.intervalSec * (bossIndex + 1)) / 2)
+            : 0,
       dirX: 0,
       dirY: 0,
       dashSpeed: 0,
@@ -129,6 +152,26 @@ export function spawn({ s, c, events }: Frame) {
     events.push({ type: "enemy_spawned", id, enemyId, x, y });
     return false;
   });
+  if (
+    def.boss &&
+    w.ticksTotal - w.ticksLeft === ticks(def.boss.atSec) - warning &&
+    w.ticksLeft > warning
+  ) {
+    const { enemyId, count } = def.boss;
+    for (let i = 0; i < count; i++) {
+      const pos = farthest(i ? s.spawnMarkers.at(-1) : undefined);
+      if (!pos) break;
+      const id = s.nextEntityId++;
+      s.spawnMarkers.push({
+        id,
+        enemyId,
+        ...pos,
+        ticksLeft: warning,
+        ticksTotal: warning,
+      });
+      events.push({ type: "spawn_warned", markerId: id, enemyId, ...pos });
+    }
+  }
   if (--w.nextSpawnTicks > 0) return;
   w.nextSpawnTicks = ticks(def.spawnIntervalSec);
   if (w.ticksLeft <= warning) return;
@@ -156,15 +199,28 @@ export function spawn({ s, c, events }: Frame) {
     events.push({ type: "spawn_warned", markerId: id, enemyId, ...pos });
   }
 }
-export function chase({ s, c }: Frame) {
+export function chase(f: Frame, firstNewId: number) {
+  const { s, c } = f;
   for (const e of s.enemies) {
     e.prevX = e.x;
     e.prevY = e.y;
+    if (e.enemyId === "gemini_twin") continue;
+    if (e.enemyId === "grok_elite") {
+      grok(f, e, e.id >= firstNewId);
+      if (e.action !== "move") continue;
+    }
     const d = dist(e, s.player);
     if (!d) continue;
     const k = Math.min(1, c.enemies[e.enemyId].moveSpeed / Hz / d);
     e.x += (s.player.x - e.x) * k;
     e.y += (s.player.y - e.y) * k;
+  }
+  if (
+    s.wave.bossesSpawned &&
+    c.waves[s.wave.wave - 1]?.boss?.enemyId === "gemini_twin"
+  ) {
+    twins(f, firstNewId);
+    for (const e of s.enemies) if (e.enemyId === "gemini_twin") clamp(e);
   }
   // 实体按编号追加，移除时保序。挤开一对可能影响相邻对，迭代消除残余重叠。
   for (let pass = 0; pass < 16; pass++) {
@@ -176,33 +232,66 @@ export function chase({ s, c }: Frame) {
         if (Math.abs(a.x - b.x) >= r || Math.abs(a.y - b.y) >= r) continue;
         const d = dist(a, b);
         if (d >= r - 1e-6) continue;
+        const fixedA = isBoss(a.enemyId),
+          fixedB = isBoss(b.enemyId);
+        if (fixedA && fixedB) continue;
         overlap = true;
         const dx = d ? (a.x - b.x) / d : 1,
           dy = d ? (a.y - b.y) / d : 0;
-        const offset = (r - d) / 2;
-        a.x += dx * offset;
-        a.y += dy * offset;
-        b.x -= dx * offset;
-        b.y -= dy * offset;
-        clamp(a);
-        clamp(b);
+        const offset = (r - d) / (fixedA || fixedB ? 1 : 2);
+        if (!fixedA) {
+          a.x += dx * offset;
+          a.y += dy * offset;
+          clamp(a);
+        }
+        if (!fixedB) {
+          b.x -= dx * offset;
+          b.y -= dy * offset;
+          clamp(b);
+        }
       }
     if (!overlap) break;
   }
 }
-export function hurt({ s, c, events }: Frame) {
+export function hurt({ s, c, events }: Frame, clearing = false) {
   const p = s.player;
   if (p.dashTicks || p.invulnTicks) return;
-  let source: EnemyState | undefined,
+  let source: EnemyState | ProjectileState | undefined,
     damage = 0;
-  for (const e of s.enemies) {
-    const value = c.enemies[e.enemyId].contactDamage;
-    if (value > damage && dist(e, p) <= e.radius + p.radius) {
-      source = e;
+  function consider(body: EnemyState | ProjectileState, value: number) {
+    if (
+      value <= 0 ||
+      value < damage ||
+      (value === damage && source && body.id >= source.id)
+    )
+      return;
+    const distance =
+      "action" in body && body.action === "dash"
+        ? segmentDistance(body, p)
+        : dist(body, p);
+    if (distance <= body.radius + p.radius) {
+      source = body;
       damage = value;
     }
   }
+  for (const e of s.enemies)
+    consider(
+      e,
+      e.enemyId === "grok_elite" && e.action === "dash"
+        ? c.enemies.grok_elite.dashDamage
+        : c.enemies[e.enemyId].contactDamage,
+    );
+  for (const b of s.projectiles)
+    if (b.faction === "enemy") consider(b, b.damage);
   if (!source) return;
+  // 现有弹种与发射者种类一一对应，即使发射者已撤出也可回溯死因。
+  const killer =
+    "enemyId" in source
+      ? source.enemyId
+      : source.kind === "enemy_orb"
+        ? "ad_turret"
+        : "gemini_twin";
+  if ("kind" in source) s.projectiles.splice(s.projectiles.indexOf(source), 1);
   const d = dist(p, source);
   p.knockbackDirX = d ? (p.x - source.x) / d : 1;
   p.knockbackDirY = d ? (p.y - source.y) / d : 0;
@@ -210,10 +299,11 @@ export function hurt({ s, c, events }: Frame) {
   p.invulnTicks = ticks(c.rules.hitInvulnSec);
   p.hp = Math.max(0, p.hp - damage);
   s.stats.damageTaken += damage;
+  if (!p.hp && !clearing) s.stats.killedBy = killer;
   events.push({
     type: "player_hit",
     damage,
-    hp: s.wave.ticksLeft ? p.hp : Math.max(1, p.hp),
+    hp: clearing ? Math.max(1, p.hp) : p.hp,
     x: p.x,
     y: p.y,
   });

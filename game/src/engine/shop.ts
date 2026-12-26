@@ -6,10 +6,12 @@ import type {
   ShopCardState,
   SlotIndex,
   StatKey,
+  UpgradeOption,
+  UpgradeTier,
   Tier,
   WeaponInstance,
 } from "../contract/types";
-import { change, random, weighted, type Frame } from "./state";
+import { change, nextWave, random, weighted, type Frame } from "./state";
 export function deal({ c, s }: Frame, rerollCount = 0) {
   const roll = () => random(s.rng, "shop");
   const weapons = Object.values(c.weapons);
@@ -109,7 +111,10 @@ export function reject(f: Frame, a: GameCommand): RejectReason | null {
     case "resume":
       return phase === "paused" ? null : "wrong_phase";
     case "choose_upgrade":
-      return "wrong_phase";
+      if (phase !== "levelup") return "wrong_phase";
+      return Number.isInteger(a.index) && s.upgradeOptions?.[a.index]
+        ? null
+        : "invalid_target";
   }
   if (!s.shop || phase !== "shop") return "wrong_phase";
   switch (a.type) {
@@ -226,9 +231,49 @@ export function transact(f: Frame, a: GameCommand) {
       });
       break;
     }
+    case "choose_upgrade": {
+      const option = s.upgradeOptions![a.index];
+      s.player.stats[option.stat] += option.value;
+      if (option.stat === "maxHp") s.player.hp += option.value;
+      events.push({ type: "upgrade_chosen", option: { ...option } });
+      s.pendingLevelUps--;
+      advanceRewards(f);
+      break;
+    }
     case "leave_shop":
       s.shop = null;
-      change(f, "victory");
+      if (s.wave.wave === s.config!.lastWave) change(f, "victory");
+      else nextWave(f);
       break;
   }
+}
+
+export function advanceRewards(f: Frame) {
+  const { s, c } = f;
+  if (s.pendingLevelUps === 0) {
+    s.upgradeOptions = null;
+    deal(f);
+    change(f, "shop");
+    return;
+  }
+  const pool = c.upgrades.filter(
+    (u) =>
+      u.stat !== "critChance" ||
+      s.player.stats.critChance < c.rules.critChanceCap,
+  );
+  const weights = c.waves[s.wave.wave - 1]!.upgradeTierWeights;
+  function draw(): UpgradeOption {
+    const [def] = pool.splice(
+      Math.floor(random(s.rng, "levelup") * pool.length),
+      1,
+    );
+    const index = weighted(weights, random(s.rng, "levelup"));
+    return {
+      stat: def!.stat,
+      tier: (index + 1) as UpgradeTier,
+      value: def!.values[index]!,
+    };
+  }
+  s.upgradeOptions = [draw(), draw(), draw()];
+  if (s.phase !== "levelup") change(f, "levelup");
 }

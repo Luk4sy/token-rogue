@@ -25,7 +25,9 @@ const withHero = (content: GameContent, stats: Partial<GameContent["hero"]["base
   ({ ...content, hero: { ...content.hero, baseStats: { ...content.hero.baseStats, ...stats } } });
 
 test.runIf(waveCount >= 2)("第 2 批起：阵亡写明被谁击倒，撑满时间写明过波方式", () => {
-  const dead = finish(start(withHero(gameContent, { maxHp: 1 })));
+  // 不带武器：站着不动必定被弹窗虫碰到，不靠某个种子碰巧没打死它
+  const frail = withHero(gameContent, { maxHp: 1 });
+  const dead = finish(start({ ...frail, hero: { ...frail.hero, startingWeapons: [] } }));
   expect(dead.result).toMatchObject({
     outcome: "gameover", killedBy: { enemyId: "popup_bug", name: "弹窗虫" }, clearReason: null,
   });

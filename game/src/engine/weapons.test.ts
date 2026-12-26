@@ -1,0 +1,141 @@
+import { test, expect } from "vitest";
+import type { EnemyState, Tier, WeaponId } from "../contract/types";
+import { gameContent } from "../data";
+import { fresh, type Frame } from "./state";
+import { fire, shoot } from "./combat";
+
+function setup(weaponId: WeaponId, tier: Tier = 1): Frame {
+  const c = structuredClone(gameContent);
+  c.hero.startingWeapons = [{ weaponId, tier }];
+  c.rules.critChanceCap = 0;
+  const s = fresh(c, 1, {
+    seed: 34,
+    lastWave: 1,
+    levelUpEnabled: true,
+    shopAfterLastWave: false,
+  });
+  s.phase = "playing";
+  return { c, s, events: [] };
+}
+function enemy(f: Frame, x: number, hp: number, y = 380): EnemyState {
+  const e: EnemyState = {
+    id: f.s.nextEntityId++,
+    enemyId: "popup_bug",
+    x,
+    y,
+    prevX: x,
+    prevY: y,
+    radius: 15,
+    hp,
+    maxHp: 200,
+    bossIndex: 0,
+    action: "move",
+    actionTicks: 0,
+    shotCooldownTicks: 0,
+    dirX: 0,
+    dirY: 0,
+    dashSpeed: 0,
+    swapCooldownTicks: 0,
+  };
+  f.s.enemies.push(e);
+  return e;
+}
+test("同帧射线按当前血量、距离、出场顺序索敌，跳过死者和沿途目标", () => {
+  const f = setup("think_ray");
+  const near = enemy(f, 635, 10),
+    far = enemy(f, 850, 24),
+    first = enemy(f, 720, 24),
+    second = enemy(f, 480, 24),
+    outside = enemy(f, 1100, 200);
+  f.s.weapons[1] = { ...f.s.weapons[0]! };
+  fire(f);
+  expect(
+    f.events.filter((e) => e.type === "enemy_hit").map((e) => e.id),
+  ).toEqual([first.id, second.id]);
+  expect([near.hp, far.hp, outside.hp]).toEqual([10, 24, 200]);
+});
+test("红射线击杀仍爆破，133 取半为 67，命中相切的圆", () => {
+  const f = setup("think_ray", 4);
+  f.s.player.stats.damagePct = 11;
+  const main = enemy(f, 800, 130),
+    edge = enemy(f, 885, 100),
+    outside = enemy(f, 886, 100);
+  fire(f);
+  expect([main.hp, edge.hp, outside.hp]).toEqual([0, 33, 100]);
+  expect(f.events.map((e) => e.type)).toEqual([
+    "weapon_fired",
+    "enemy_hit",
+    "enemy_killed",
+    "explosion",
+    "enemy_hit",
+  ]);
+  expect(f.events.at(-1)).toMatchObject({ damage: 67, crit: false });
+});
+test("回旋鱼每程各命中一次，沿途暴击固定，玩家移动后仍能收回", () => {
+  const f = setup("boom_whale");
+  f.c.rules.critChanceCap = f.s.player.stats.critChance = 100;
+  const e = enemy(f, 720, 200);
+  fire(f);
+  f.s.player.stats.critChance = 0;
+  for (let i = 0; i < 57; i++) shoot(f);
+  expect(f.s.projectiles[0]).toMatchObject({
+    returning: true,
+    ticksLeft: 180,
+    hitIds: [],
+  });
+  // 去程 361px，回程每 tick 缩短 460/60 - 2 px，第 60 tick 进入 24px 收回半径。
+  for (let i = 0; i < 60; i++) {
+    expect(f.s.projectiles).toHaveLength(1);
+    f.s.player.x -= 2;
+    shoot(f);
+  }
+  expect(f.s.projectiles).toHaveLength(0);
+  expect(e.hp).toBe(132);
+  expect(
+    f.events.filter((e) => e.type === "enemy_hit").map((e) => e.crit),
+  ).toEqual([true, true]);
+});
+test("回旋鱼圆心触边提前折返", () => {
+  const f = setup("boom_whale");
+  f.s.player.x = 1148;
+  enemy(f, 1170, 200);
+  fire(f);
+  for (let i = 0; i < 9; i++) shoot(f);
+  expect(f.s.projectiles[0]).toMatchObject({ x: 1200, returning: true });
+  shoot(f);
+  expect(f.s.projectiles[0]!.x).toBeLessThan(1200);
+});
+test("无敌人也放炮台，按槽和全场分别替换最早的炮台", () => {
+  const f = setup("mini_turret");
+  const w = f.s.weapons[0]!;
+  for (let n = 0; n < 3; n++) {
+    w.cooldownTicks = 0;
+    fire(f);
+  }
+  expect(f.s.turrets.map((q) => q.id)).toEqual([3, 4]);
+  for (let i = 1; i < 6; i++) f.s.weapons[i] = { ...w, cooldownTicks: 0 };
+  fire(f);
+  for (let i = 1; i < 6; i++) f.s.weapons[i]!.cooldownTicks = 0;
+  fire(f);
+  expect(f.s.turrets.map((q) => q.id)).toEqual([
+    5, 6, 7, 8, 9, 10, 11, 12, 13, 14,
+  ]);
+});
+test("炮台当帧开火，攻速只影响射击，继承实时伤害，存活 480 tick", () => {
+  const f = setup("mini_turret");
+  enemy(f, 700, 200);
+  f.s.player.stats.attackSpeedPct = 100;
+  fire(f);
+  expect(f.s.projectiles[0]).toMatchObject({ kind: "turret_shot", damage: 12 });
+  f.s.player.stats.damagePct = 100;
+  for (let i = 1; i < 20; i++) fire(f);
+  expect(f.s.projectiles).toHaveLength(1);
+  fire(f);
+  expect(f.s.projectiles[1]?.damage).toBe(24);
+  for (let i = 21; i < 252; i++) fire(f);
+  expect(f.s.turrets).toHaveLength(1);
+  fire(f);
+  expect(f.s.turrets).toHaveLength(2);
+  for (let i = 253; i <= 480; i++) fire(f);
+  expect(f.s.turrets).toHaveLength(1);
+});

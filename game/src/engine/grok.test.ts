@@ -1,0 +1,138 @@
+import { test, expect } from "vitest";
+import { gameContent } from "../data";
+import { createEngine } from "./index";
+import type { GameState, GameEvent } from "../contract/types";
+
+const idle = { moveX: 0, moveY: 0, dash: false, pointer: null };
+function start() {
+  const c = structuredClone(gameContent);
+  c.hero.startingWeapons = [];
+  c.hero.baseStats.maxHp = 10000;
+  c.rules.maxAliveEnemies = 0;
+  c.waves = [{ ...c.waves[3]!, wave: 1 }];
+  const g = createEngine(c);
+  g.dispatch({
+    type: "start_run",
+    config: {
+      seed: 42,
+      lastWave: 1,
+      shopAfterLastWave: false,
+      levelUpEnabled: true,
+    },
+  });
+  const s = g.getState() as GameState;
+  const until = (n: number) => {
+    const events: GameEvent[] = [];
+    while (s.tick < n && s.phase === "playing") events.push(...g.step(idle));
+    return events;
+  };
+  return { g, s, until };
+}
+test("Grok 绕过杂兵上限，第 252 tick 预警，第 300 tick 进场，HUD 同步", () => {
+  const { s, g, until } = start();
+  until(251);
+  expect(s.spawnMarkers).toHaveLength(0);
+  expect(until(252)[0]).toMatchObject({
+    type: "spawn_warned",
+    enemyId: "grok_elite",
+  });
+  until(299);
+  expect(s.enemies).toHaveLength(0);
+  expect(until(300)[0]).toMatchObject({
+    type: "enemy_spawned",
+    enemyId: "grok_elite",
+  });
+  expect(s.wave.bossesSpawned).toBe(1);
+  expect(g.getUiSnapshot().hud.bosses).toEqual([
+    {
+      id: s.enemies[0]!.id,
+      index: 0,
+      name: "Grok 精英",
+      enemyId: "grok_elite",
+      hp: 3200,
+      maxHp: 3200,
+    },
+  ]);
+});
+test.each([false, true])(
+  "追击 132、预警 51、冲锋 25、硬直 42，锁向并截断（靠墙 %s）",
+  (wall) => {
+    const { s, g, until } = start();
+    until(431);
+    const e = s.enemies[0]!;
+    expect(e.action).toBe("move");
+    e.x = wall ? 1100 : 400;
+    e.y = 300;
+    s.player.x = e.x + 30;
+    s.player.y = 310;
+    expect(until(432)[0]?.type).toBe("dash_warned");
+    const line = s.telegraphs[0]!;
+    expect(line.ticksLeft).toBe(51);
+    expect(line.width).toBe(60);
+    if (wall) expect(line.x2).toBeCloseTo(1148);
+    else expect(Math.hypot(line.x2 - e.x, line.y2 - e.y)).toBeCloseTo(250);
+    expect(s.stats.damageTaken).toBeGreaterThanOrEqual(12);
+    s.player.x = 600;
+    s.player.y = 600;
+    until(482);
+    expect(e.action).toBe("aim");
+    expect(line.ticksLeft).toBe(1);
+    s.player.invulnTicks = 0;
+    s.player.knockbackTicks = 0;
+    s.player.x = line.x1;
+    s.player.y = line.y1;
+    const events = g.step(idle);
+    expect(events).toContainEqual(
+      expect.objectContaining({ type: "player_hit", damage: 18 }),
+    );
+    expect(s.telegraphs).toHaveLength(0);
+    until(507);
+    expect(e.action).toBe("dash");
+    expect(e.x).toBeCloseTo(line.x2, 3);
+    expect(e.y).toBeCloseTo(line.y2, 3);
+    until(508);
+    expect(e.action).toBe("rest");
+    until(549);
+    expect(e.action).toBe("rest");
+    until(550);
+    expect(e.action).toBe("move");
+  },
+);
+test.each([0, 15])(
+  "预警期间击杀当帧清红线，掉十枚金币，不提前过波，加成 %i",
+  (bonus) => {
+    const { g, s, until } = start();
+    until(432);
+    const e = s.enemies[0]!;
+    s.player.x = e.x > 600 ? e.x - 250 : e.x + 250;
+    s.player.y = e.y;
+    s.player.stats.goldDropPct = bonus;
+    s.weapons[0] = { weaponId: "think_ray", tier: 1, cooldownTicks: 0 };
+    e.hp = 1;
+    expect(g.step(idle)).toContainEqual(
+      expect.objectContaining({ type: "enemy_killed", enemyId: "grok_elite" }),
+    );
+    expect(s.telegraphs).toEqual([]);
+    expect(s.phase).toBe("playing");
+    const coins = s.pickups.filter((q) => q.kind === "gold");
+    expect(coins).toHaveLength(10);
+    expect(coins.reduce((n, q) => n + q.value, 0)).toBe(bonus ? 92 : 80);
+  },
+);
+test("波末撤走，无击杀掉落；同种子状态事件确定且可 JSON 往返", () => {
+  const a = start(),
+    b = start();
+  for (let n = 1; n <= 2400; n++) {
+    const events = a.until(n);
+    expect(events).toEqual(b.until(n));
+    expect(a.s).toEqual(b.s);
+    if (n % 50 === 0)
+      expect(a.s).toStrictEqual(JSON.parse(JSON.stringify(a.s)));
+    if (n === 2400)
+      expect(events.some((e) => e.type === "enemy_killed")).toBe(false);
+  }
+  expect(a.s.phase).toBe("wave_sweep");
+  expect(a.s.enemies).toEqual([]);
+  expect(a.s.pickups).toEqual([]);
+  expect(a.s.stats.kills).toBe(0);
+});

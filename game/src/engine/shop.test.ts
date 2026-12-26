@@ -147,7 +147,7 @@ test("14 全部灰盒拒绝路径不改状态和随机流", () => {
     denied(title, a, "wrong_phase");
   for (const seed of [-1, 0.1, 2 ** 32, NaN])
     denied(title, { ...start, config: { ...config, seed } }, "invalid_target");
-  for (const lastWave of [0, 1.1, 2])
+  for (const lastWave of [0, 1.1, gameContent.waves.length + 1])
     denied(
       title,
       { ...start, config: { ...config, lastWave } },

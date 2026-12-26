@@ -1,3 +1,4 @@
+import { isBoss } from "./boss";
 import {
   TICKS_PER_SECOND as Hz,
   type CardIndex,
@@ -124,7 +125,22 @@ export function snapshot(f: Frame): UiSnapshot {
       secondsLeft: Math.ceil(s.wave.ticksLeft / Hz),
       dashCooldownRatio:
         p.dashCooldownTicks / Math.max(1, ticks(c.rules.dash.cooldownSec)),
-      bosses: [],
+      bosses: s.enemies
+        .flatMap((e) =>
+          isBoss(e.enemyId)
+            ? [
+                {
+                  id: e.id,
+                  enemyId: e.enemyId,
+                  index: e.bossIndex,
+                  name: c.enemies[e.enemyId].name,
+                  hp: e.hp,
+                  maxHp: e.maxHp,
+                },
+              ]
+            : [],
+        )
+        .sort((a, b) => a.index - b.index),
     },
     stats: {
       maxHp: a.maxHp,
@@ -158,7 +174,23 @@ export function snapshot(f: Frame): UiSnapshot {
           isFinalShop: s.wave.wave === s.config?.lastWave,
         }
       : null,
-    upgrade: null,
+    upgrade: s.upgradeOptions
+      ? {
+          remaining: s.pendingLevelUps,
+          options: s.upgradeOptions.map((o, i) => {
+            const { name, icon } = c.upgrades.find((u) => u.stat === o.stat)!;
+            const unit =
+              o.stat === "maxHp" || o.stat === "pickupRadius" ? "" : "%";
+            return {
+              ...o,
+              index: i as CardIndex,
+              name,
+              icon,
+              valueText: "+" + o.value + unit,
+            };
+          }),
+        }
+      : null,
     result:
       s.phase === "victory" || s.phase === "gameover"
         ? {
@@ -169,8 +201,10 @@ export function snapshot(f: Frame): UiSnapshot {
             goldCollected: r.goldCollected,
             level: s.level,
             dashCount: r.dashCount,
-            killedBy: null,
-            clearReason: null,
+            killedBy: r.killedBy
+              ? { enemyId: r.killedBy, name: c.enemies[r.killedBy].name }
+              : null,
+            clearReason: s.phase === "victory" ? s.wave.clearReason : null,
             topWeapon: damage[best]
               ? {
                   weaponId: best,

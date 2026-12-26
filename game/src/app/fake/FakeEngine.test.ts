@@ -4,6 +4,7 @@ import { WALKABLE } from "../../contract/types";
 import { type Scene, SCENES } from "../params";
 import { ITEM_IDS, ITEMS, WEAPON_IDS, WEAPONS } from "./catalog";
 import { createFakeEngine } from "./FakeEngine";
+import { gameContent } from "../../data";
 
 const config: RunConfig = { seed: 3, lastWave: 5, shopAfterLastWave: false, levelUpEnabled: true };
 const idle: InputFrame = { moveX: 0, moveY: 0, pointer: null, dash: false };
@@ -25,6 +26,12 @@ function open(scene: Scene | null) {
   };
 }
 const count = (events: GameEvent[], type: GameEvent["type"]) => events.filter((e) => e.type === type).length;
+
+test("预览里的道具价格与正式内容表一致", () => {
+  for (const item of Object.values(gameContent.items)) {
+    expect(ITEMS[item.id].price).toBe(Math.round(item.basePrice * gameContent.hero.shopPriceMul));
+  }
+});
 
 test("每个场景直达对应阶段，事件里的阶段首尾相接，状态是纯 JSON", () => {
   const expected: Record<Scene, GamePhase> = {
@@ -304,6 +311,28 @@ test("双子：扇形星弹、一条换位预警线、换到对方的位置；�
   expect(swaps).toBeGreaterThan(0);
   expect(solo).toBe(true);
   expect(has(s.events, { type: "enemy_fired", enemyId: "gemini_twin" })).toBe(true);
+});
+
+test("双子同一 tick 落地：先发起预警的是 0 号", () => {
+  const s = open("gemini");
+  let checked = 0;
+  for (let i = 0; i < 4800; i++) {
+    const before = s.events.length;
+    s.run(1);
+    const landed = s.events.slice(before).flatMap((e) =>
+      e.type === "enemy_spawned" && e.enemyId === "gemini_twin" ? [e] : []);
+    if (landed.length !== 2) continue;
+    const warned = s.events.flatMap((e) =>
+      e.type === "spawn_warned" && e.enemyId === "gemini_twin" ? [e] : []).slice(-2);
+    // 没有改点时，落地位置就是预警位置，按它把预警和出场对上
+    warned.forEach((w, index) => {
+      const enemy = landed.find((e) => e.x === w.x && e.y === w.y);
+      if (!enemy) return;
+      expect(s.engine.getState().enemies.find((e) => e.id === enemy.id)?.bossIndex).toBe(index);
+      checked++;
+    });
+  }
+  expect(checked).toBeGreaterThanOrEqual(2);
 });
 
 test("升级场景：选三次、每次文字齐全，选完进商店，再进下一波", () => {
