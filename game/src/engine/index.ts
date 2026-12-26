@@ -2,7 +2,7 @@ import type { CreateEngine, GameEvent, UiSnapshot } from "../contract/types";
 import { change, fresh, ticks, type Frame } from "./state";
 import { chase, hurt, move, spawn } from "./movement";
 import { fire, shoot, collect } from "./combat";
-import { deal, reject, transact } from "./shop";
+import { advanceRewards, reject, transact } from "./shop";
 import { snapshot } from "./snapshot";
 
 function finishTick(f: Frame) {
@@ -92,10 +92,13 @@ export const createEngine: CreateEngine = (c) => {
         move(f, input);
         collect(f);
         if (--s.wave.sweepTicksLeft === 0) {
-          if (s.config!.shopAfterLastWave) {
-            deal(f);
-            change(f, "shop");
-          } else change(f, "victory");
+          if (
+            s.wave.wave === s.config!.lastWave &&
+            !s.config!.shopAfterLastWave
+          ) {
+            s.pendingLevelUps = 0;
+            change(f, "victory");
+          } else advanceRewards(f);
         }
       }
       // 新实体在出生帧不做插值。

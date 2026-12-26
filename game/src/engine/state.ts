@@ -10,6 +10,8 @@ import {
   type GamePhase,
   type StatBlock,
   type WeaponSlots,
+  type WaveDef,
+  type WaveRuntime,
 } from "../contract/types";
 export interface Frame {
   s: GameState;
@@ -43,6 +45,48 @@ export function weighted(weights: readonly number[], unit: number) {
   let v = unit * weights.reduce((a, b) => a + b, 0);
   return weights.findIndex((w) => (v -= w) < 0);
 }
+function waveState(wave?: WaveDef): WaveRuntime {
+  const duration = ticks(wave?.durationSec ?? 0);
+  return {
+    wave: wave?.wave ?? 0,
+    ticksLeft: duration,
+    ticksTotal: duration,
+    nextSpawnTicks: ticks(wave?.firstSpawnSec ?? 0),
+    bossesExpected: wave?.boss?.count ?? 0,
+    bossesSpawned: 0,
+    clearReason: null,
+    sweepTicksLeft: 0,
+  };
+}
+
+export function nextWave(f: Frame) {
+  const { s, c, events } = f;
+  s.wave = waveState(c.waves[s.wave.wave]!);
+  const x = ARENA_WIDTH / 2,
+    y = ARENA_HEIGHT / 2;
+  Object.assign(s.player, {
+    x,
+    y,
+    prevX: x,
+    prevY: y,
+    hp: s.player.stats.maxHp,
+    moving: false,
+    invulnTicks: 0,
+    knockbackTicks: 0,
+    knockbackDirX: 0,
+    knockbackDirY: 0,
+    dashTicks: 0,
+    dashDirX: 0,
+    dashDirY: 0,
+    dashCooldownTicks: 0,
+  });
+  s.weapons.forEach((w, i) => {
+    if (w) w.cooldownTicks = ticks(c.rules.slotFireStaggerSec * i);
+  });
+  // 敌人和弹丸已在过波时清空，掉落已全部结算。
+  change(f, "playing");
+  events.push({ type: "wave_started", wave: s.wave.wave });
+}
 export function fresh(
   c: GameContent,
   runId = 0,
@@ -66,8 +110,6 @@ export function fresh(
         cooldownTicks: ticks(c.rules.slotFireStaggerSec * i),
       }),
   );
-  const wave = config ? c.waves[0] : undefined;
-  const duration = ticks(wave?.durationSec ?? 0);
   return {
     runId,
     config: config && { ...config },
@@ -116,16 +158,7 @@ export function fresh(
     xp: 0,
     xpNeed: xpNeed(c, 1),
     pendingLevelUps: 0,
-    wave: {
-      wave: wave?.wave ?? 0,
-      ticksLeft: duration,
-      ticksTotal: duration,
-      nextSpawnTicks: ticks(wave?.firstSpawnSec ?? 0),
-      bossesExpected: 0,
-      bossesSpawned: 0,
-      clearReason: null,
-      sweepTicksLeft: 0,
-    },
+    wave: waveState(config ? c.waves[0] : undefined),
     enemies: [],
     projectiles: [],
     turrets: [],

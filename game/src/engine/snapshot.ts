@@ -158,7 +158,23 @@ export function snapshot(f: Frame): UiSnapshot {
           isFinalShop: s.wave.wave === s.config?.lastWave,
         }
       : null,
-    upgrade: null,
+    upgrade: s.upgradeOptions
+      ? {
+          remaining: s.pendingLevelUps,
+          options: s.upgradeOptions.map((o, i) => {
+            const { name, icon } = c.upgrades.find((u) => u.stat === o.stat)!;
+            const unit =
+              o.stat === "maxHp" || o.stat === "pickupRadius" ? "" : "%";
+            return {
+              ...o,
+              index: i as CardIndex,
+              name,
+              icon,
+              valueText: "+" + o.value + unit,
+            };
+          }),
+        }
+      : null,
     result:
       s.phase === "victory" || s.phase === "gameover"
         ? {

@@ -5,80 +5,206 @@ import {
   type EnemyState,
   type PickupState,
   type SlotIndex,
+  type Tier,
+  type ProjectileState,
+  type WeaponId,
+  type WeaponTierBase,
 } from "../contract/types";
 import { dist } from "./movement";
 import { random, ticks, xpNeed, type Frame } from "./state";
-export function fire({ s, c, events }: Frame) {
-  const p = s.player,
-    a = p.stats,
+
+type Point = { x: number; y: number };
+function targetOf(f: Frame, origin: Point, range: number, highest = false) {
+  let target: EnemyState | undefined,
+    best = Infinity;
+  // enemies 保持出场顺序，完全并列时保留先出场的目标。
+  for (const e of f.s.enemies) {
+    if (e.hp <= 0) continue;
+    const d = dist(origin, e);
+    if (d > range) continue;
+    if (
+      !target ||
+      (highest && e.hp !== target.hp ? e.hp > target.hp : d < best)
+    ) {
+      target = e;
+      best = d;
+    }
+  }
+  return target;
+}
+function rollDamage({ s, c }: Frame, t: WeaponTierBase, bonus = 0) {
+  const a = s.player.stats,
     r = c.rules;
+  const crit =
+    random(s.rng, "combat") * 100 <
+    Math.min(a.critChance + bonus, r.critChanceCap);
+  return {
+    crit,
+    damage: Math.round(
+      t.damage * (1 + a.damagePct / 100) * (crit ? r.critMultiplier : 1),
+    ),
+  };
+}
+function hit(
+  f: Frame,
+  e: EnemyState,
+  weaponId: WeaponId,
+  damage: number,
+  crit: boolean,
+) {
+  const { s, events } = f;
+  e.hp = Math.max(0, e.hp - damage);
+  s.stats.damageByWeapon[weaponId] += damage;
+  const info = { id: e.id, enemyId: e.enemyId, x: e.x, y: e.y };
+  events.push({ type: "enemy_hit", ...info, damage, crit, weaponId });
+  if (e.hp === 0) {
+    events.push({ type: "enemy_killed", ...info });
+    s.stats.kills++;
+    s.stats.killsByEnemy[e.enemyId]++;
+    drop(f, e);
+  }
+}
+
+function direction(from: Point, to: Point) {
+  const d = dist(from, to);
+  return d
+    ? { x: (to.x - from.x) / d, y: (to.y - from.y) / d }
+    : { x: 1, y: 0 };
+}
+function launch(
+  f: Frame,
+  origin: Point,
+  target: Point,
+  weaponId: Exclude<WeaponId, "think_ray">,
+  tier: Tier,
+) {
+  const w = f.c.weapons[weaponId],
+    t = w.tiers[tier - 1]!;
+  const speed = "outSpeed" in t ? t.outSpeed : t.projectileSpeed;
+  const range = "maxTravel" in t ? t.maxTravel : w.range;
+  const dir = direction(origin, target);
+  const { x, y } = origin;
+  f.s.projectiles.push({
+    id: f.s.nextEntityId++,
+    kind:
+      weaponId === "boom_whale"
+        ? "boomerang"
+        : weaponId === "mini_turret"
+          ? "turret_shot"
+          : "whale",
+    faction: "player",
+    x,
+    y,
+    prevX: x,
+    prevY: y,
+    radius: t.projectileRadius,
+    vx: dir.x * speed,
+    vy: dir.y * speed,
+    ...rollDamage(f, t),
+    tier,
+    sourceWeapon: weaponId,
+    ticksLeft: range === null ? Number.MAX_SAFE_INTEGER : ticks(range / speed),
+    hitsLeft: "maxHits" in t ? t.maxHits : weaponId === "boom_whale" ? null : 1,
+    hitIds: [],
+    returning: false,
+  });
+  return dir;
+}
+function place({ s, c }: Frame, slot: SlotIndex, tier: Tier) {
+  const t = c.weapons.mini_turret.tiers[tier - 1]!;
+  const same = s.turrets.filter((q) => q.slot === slot);
+  if (same.length >= c.rules.turretPerSlot)
+    s.turrets.splice(s.turrets.indexOf(same[0]!), 1);
+  if (s.turrets.length >= c.rules.turretGlobalCap) s.turrets.shift();
+  const { x, y } = s.player;
+  s.turrets.push({
+    id: s.nextEntityId++,
+    x,
+    y,
+    prevX: x,
+    prevY: y,
+    radius: 0,
+    slot,
+    tier,
+    ticksLeft: ticks(t.turretLifeSec),
+    cooldownTicks: 0,
+    aimX: 1,
+    aimY: 0,
+  });
+}
+
+export function fire(f: Frame) {
+  const { s, c, events } = f,
+    p = s.player;
+  // 当前 tick 已开火，跳过接下来的 N-1 个 tick。
+  const cooldown = (sec: number) =>
+    ticks(
+      Math.max(
+        c.rules.minCooldownSec,
+        sec / (1 + p.stats.attackSpeedPct / 100),
+      ),
+    ) - 1;
+  if (s.turrets.length) s.turrets = s.turrets.filter((q) => --q.ticksLeft > 0);
   s.weapons.forEach((w, i) => {
-    if (!w || w.weaponId !== "whale_gun") return;
+    if (!w) return;
     if (w.cooldownTicks > 0) {
       w.cooldownTicks--;
       return;
     }
-    const gun = c.weapons.whale_gun,
-      t = gun.tiers[w.tier - 1]!;
-    let target: EnemyState | undefined,
-      best = Infinity;
-    for (const e of s.enemies) {
-      const d = dist(p, e);
-      if (d <= gun.range && d < best) {
-        target = e;
-        best = d;
-      }
-    }
-    if (!target) return;
-    const crit =
-      random(s.rng, "combat") * 100 < Math.min(a.critChance, r.critChanceCap);
-    const damage = Math.round(
-      t.damage * (1 + a.damagePct / 100) * (crit ? r.critMultiplier : 1),
-    );
-    const vx = (best ? (target.x - p.x) / best : 1) * t.projectileSpeed,
-      vy = (best ? (target.y - p.y) / best : 0) * t.projectileSpeed;
-    s.projectiles.push({
-      id: s.nextEntityId++,
-      kind: "whale",
-      faction: "player",
-      x: p.x,
-      y: p.y,
-      prevX: p.x,
-      prevY: p.y,
-      radius: t.projectileRadius,
-      vx,
-      vy,
-      damage,
-      crit,
-      tier: w.tier,
-      sourceWeapon: w.weaponId,
-      ticksLeft:
-        t.maxTravel === null
-          ? Number.MAX_SAFE_INTEGER
-          : ticks(t.maxTravel / t.projectileSpeed),
-      hitsLeft: t.maxHits,
-      hitIds: [],
-      returning: false,
-    });
+    const { weaponId, tier } = w,
+      slot = i as SlotIndex,
+      def = c.weapons[weaponId];
+    const target =
+      weaponId === "mini_turret"
+        ? undefined
+        : targetOf(f, p, def.range, weaponId === "think_ray");
+    if (!target && weaponId !== "mini_turret") return;
     events.push({
       type: "weapon_fired",
-      weaponId: w.weaponId,
-      tier: w.tier,
-      slot: i as SlotIndex,
+      weaponId,
+      tier,
+      slot,
       x: p.x,
       y: p.y,
-      targetX: target.x,
-      targetY: target.y,
+      targetX: target?.x ?? p.x,
+      targetY: target?.y ?? p.y,
     });
-    // 此 tick 已开火，余下 N-1 个 tick 跳过。
+    const sec = def.tiers[tier - 1]!.cooldownSec;
     w.cooldownTicks =
-      ticks(
-        Math.max(
-          r.minCooldownSec,
-          t.cooldownSec / (1 + a.attackSpeedPct / 100),
-        ),
-      ) - 1;
+      weaponId === "mini_turret" ? ticks(sec) - 1 : cooldown(sec);
+    if (weaponId === "mini_turret") place(f, slot, tier);
+    else if (weaponId === "think_ray" && target) {
+      const t = c.weapons.think_ray.tiers[tier - 1]!;
+      const { damage, crit } = rollDamage(f, t, t.bonusCritChance);
+      hit(f, target, weaponId, damage, crit);
+      if (t.explosion) {
+        const { radius, damageRatio } = t.explosion;
+        events.push({ type: "explosion", x: target.x, y: target.y, radius });
+        for (const other of s.enemies)
+          if (
+            other !== target &&
+            other.hp > 0 &&
+            dist(target, other) <= radius + other.radius
+          )
+            hit(f, other, weaponId, Math.round(damage * damageRatio), false);
+      }
+    } else if (weaponId !== "think_ray" && target)
+      launch(f, p, target, weaponId, tier);
   });
+  for (const q of s.turrets) {
+    if (q.cooldownTicks > 0) {
+      q.cooldownTicks--;
+      continue;
+    }
+    const def = c.weapons.mini_turret,
+      target = targetOf(f, q, def.range);
+    if (!target) continue;
+    const dir = launch(f, q, target, "mini_turret", q.tier);
+    q.aimX = dir.x;
+    q.aimY = dir.y;
+    q.cooldownTicks = cooldown(def.tiers[q.tier - 1]!.turretFireCooldownSec);
+    events.push({ type: "turret_fired", turretId: q.id, x: q.x, y: q.y });
+  }
 }
 
 function drop({ s, c }: Frame, e: EnemyState) {
@@ -122,48 +248,70 @@ function drop({ s, c }: Frame, e: EnemyState) {
     );
 }
 
+function advance(f: Frame, b: ProjectileState) {
+  const { s, c } = f;
+  const boom =
+    b.kind === "boomerang"
+      ? c.weapons.boom_whale.tiers[b.tier! - 1]
+      : undefined;
+  if (boom && b.returning) {
+    if (dist(b, s.player) <= boom.catchRadius) return false;
+    const dir = direction(b, s.player);
+    b.vx = dir.x * boom.returnSpeed;
+    b.vy = dir.y * boom.returnSpeed;
+  }
+  b.prevX = b.x;
+  b.prevY = b.y;
+  b.x += b.vx / Hz;
+  b.y += b.vy / Hz;
+  b.ticksLeft--;
+  if (!boom)
+    return (
+      b.ticksLeft > 0 &&
+      b.x >= -b.radius &&
+      b.y >= -b.radius &&
+      b.x <= ARENA_WIDTH + b.radius &&
+      b.y <= ARENA_HEIGHT + b.radius
+    );
+  if (b.returning)
+    return b.ticksLeft > 0 && dist(b, s.player) > boom.catchRadius;
+  b.x = Math.min(ARENA_WIDTH, Math.max(0, b.x));
+  b.y = Math.min(ARENA_HEIGHT, Math.max(0, b.y));
+  return true;
+}
+
 export function shoot(f: Frame) {
-  const { s, events } = f;
+  const { s, c } = f;
   s.projectiles = s.projectiles.filter((b) => {
-    b.prevX = b.x;
-    b.prevY = b.y;
-    b.x += b.vx / Hz;
-    b.y += b.vy / Hz;
-    if (
-      --b.ticksLeft <= 0 ||
-      b.x < -b.radius ||
-      b.y < -b.radius ||
-      b.x > ARENA_WIDTH + b.radius ||
-      b.y > ARENA_HEIGHT + b.radius
-    )
-      return false;
+    if (!advance(f, b)) return false;
     const prev = { x: b.prevX, y: b.prevY };
-    const hit = s.enemies.filter(
+    const targets = s.enemies.filter(
       (e) =>
         e.hp > 0 &&
         !b.hitIds.includes(e.id) &&
         dist(b, e) <= b.radius + e.radius,
     );
-    hit.sort((a, z) => dist(prev, a) - dist(prev, z) || a.id - z.id);
-    for (const e of hit) {
+    targets.sort((a, z) => dist(prev, a) - dist(prev, z) || a.id - z.id);
+    for (const e of targets) {
       b.hitIds.push(e.id);
-      e.hp = Math.max(0, e.hp - b.damage);
-      s.stats.damageByWeapon.whale_gun += b.damage;
-      const info = { id: e.id, enemyId: e.enemyId, x: e.x, y: e.y };
-      events.push({
-        type: "enemy_hit",
-        ...info,
-        damage: b.damage,
-        crit: b.crit,
-        weaponId: "whale_gun",
-      });
-      if (!e.hp) {
-        events.push({ type: "enemy_killed", ...info });
-        s.stats.kills++;
-        s.stats.killsByEnemy[e.enemyId]++;
-        drop(f, e);
-      }
+      hit(f, e, b.sourceWeapon!, b.damage, b.crit);
       if (b.hitsLeft !== null && --b.hitsLeft === 0) return false;
+    }
+    // 折返点属于去程，结算后再清空命中记录。
+    if (
+      b.kind === "boomerang" &&
+      !b.returning &&
+      (b.ticksLeft <= 0 ||
+        b.x === 0 ||
+        b.y === 0 ||
+        b.x === ARENA_WIDTH ||
+        b.y === ARENA_HEIGHT)
+    ) {
+      b.returning = true;
+      b.hitIds = [];
+      b.ticksLeft = ticks(
+        c.weapons.boom_whale.tiers[b.tier! - 1]!.maxReturnSec,
+      );
     }
     return true;
   });
@@ -199,6 +347,7 @@ export function collect({ s, c, events }: Frame) {
       while (s.xp >= s.xpNeed) {
         s.xp -= s.xpNeed;
         s.xpNeed = xpNeed(c, ++s.level);
+        if (s.config?.levelUpEnabled) s.pendingLevelUps++;
         events.push({ type: "level_gained", level: s.level });
       }
     }
