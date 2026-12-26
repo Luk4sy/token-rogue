@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { cleanup, fireEvent, render, screen, within } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 import { afterEach, describe, expect, test, vi } from "vitest";
 import type {
   AppSettings,
@@ -9,10 +9,14 @@ import type {
   SlotView,
   UiActions,
   UiSnapshot,
+  UpgradeView,
 } from "../contract/types";
 import { GameUi } from "./index";
 
-afterEach(cleanup);
+afterEach(() => {
+  cleanup();
+  vi.useRealTimers();
+});
 
 function makeActions(
   dispatchImpl?: (cmd: Exclude<GameCommand, { type: "start_run" }>) => CommandResult,
@@ -38,7 +42,7 @@ function makeSnapshot(overrides: Partial<UiSnapshot> = {}): UiSnapshot {
       xpNeed: 28,
       gold: 94,
       wave: 1,
-      lastWave: 1,
+      lastWave: 5,
       secondsLeft: 18,
       dashCooldownRatio: 0,
       bosses: [],
@@ -60,6 +64,17 @@ function makeSnapshot(overrides: Partial<UiSnapshot> = {}): UiSnapshot {
 }
 
 const defaultSettings: AppSettings = { muted: false, followPointer: false };
+
+function makeUpgrade(remaining = 3): UpgradeView {
+  return {
+    remaining,
+    options: [
+      { index: 0, name: "最大血量", icon: "❤️", stat: "maxHp", tier: 1, value: 12, valueText: "+12" },
+      { index: 1, name: "攻速", icon: "⚡", stat: "attackSpeedPct", tier: 2, value: 15, valueText: "+15%" },
+      { index: 2, name: "吸豆范围", icon: "🧲", stat: "pickupRadius", tier: 3, value: 66, valueText: "+66" },
+    ],
+  };
+}
 
 function makeShopCards(): [CardView, CardView, CardView] {
   return [
@@ -110,7 +125,7 @@ function makeShopCards(): [CardView, CardView, CardView] {
       description: "上下文更长，肚子更大",
       tier: null,
       statLines: [{ label: "最大血量", value: "+20" }],
-      price: 30,
+      price: 18,
       sold: false,
       buyBlock: "not_enough_gold",
       mergeIntoSlot: null,
@@ -156,8 +171,8 @@ function makeSlots(): (SlotView | null)[] {
   ];
 }
 
-describe("GameUi 各阶段与按钮契约", () => {
-  test("开场界面点击开始触发 startRun 与 click", () => {
+describe("GameUi 各阶段、HUD、Boss 血条与每波横幅", () => {
+  test("开场界面不含灰盒标签，点击开始触发 startRun 与 click", () => {
     const { actions, startRun, cue } = makeActions();
     render(
       <GameUi
@@ -167,12 +182,13 @@ describe("GameUi 各阶段与按钮契约", () => {
       />,
     );
 
+    expect(screen.getByTestId("title-root").textContent).not.toContain("灰盒");
     fireEvent.click(screen.getByTestId("title-start"));
     expect(startRun).toHaveBeenCalledTimes(1);
     expect(cue).toHaveBeenCalledWith("click");
   });
 
-  test("战斗 HUD 展示核心信息并响应静音、跟随与暂停", () => {
+  test("战斗 HUD 展示核心信息、Grok 血条并响应静音、跟随与暂停", () => {
     const { actions, dispatch, setMuted, setFollowPointer, cue } = makeActions();
     render(
       <GameUi
@@ -185,11 +201,11 @@ describe("GameUi 各阶段与按钮契约", () => {
             xp: 10,
             xpNeed: 45,
             gold: 42,
-            wave: 1,
+            wave: 4,
             lastWave: 5,
             secondsLeft: 12,
             dashCooldownRatio: 0.5,
-            bosses: [{ id: 9, enemyId: "grok_elite", index: 0, name: "Grok 精英", hp: 360, maxHp: 720 }],
+            bosses: [{ id: 9, enemyId: "grok_elite", index: 0, name: "Grok 精英", hp: 1600, maxHp: 3200 }],
           },
         })}
         settings={defaultSettings}
@@ -201,10 +217,11 @@ describe("GameUi 各阶段与按钮契约", () => {
     expect(screen.getByTestId("hud-level").textContent).toBe("Lv.3");
     expect(screen.getByTestId("hud-xp").textContent).toBe("10 / 45");
     expect(screen.getByTestId("hud-gold").textContent).toContain("42");
-    expect(screen.getByTestId("hud-wave").textContent).toBe("第 1 / 5 波");
+    expect(screen.getByTestId("hud-wave").textContent).toBe("第 4 / 5 波");
     expect(screen.getByTestId("hud-timer").textContent).toBe("12s");
     expect(screen.getByTestId("hud-dash").textContent).toContain("冷却中");
-    expect(screen.getByText("Grok 精英")).toBeTruthy();
+    expect(screen.getByTestId("hud-boss-0").textContent).toContain("Grok 精英");
+    expect(screen.getByTestId("hud-boss-0").textContent).toContain("1600 / 3200");
 
     fireEvent.click(screen.getByTestId("hud-follow"));
     expect(setFollowPointer).toHaveBeenCalledWith(true);
@@ -215,6 +232,139 @@ describe("GameUi 各阶段与按钮契约", () => {
     fireEvent.click(screen.getByTestId("hud-pause"));
     expect(dispatch).toHaveBeenCalledWith({ type: "pause" });
     expect(cue).toHaveBeenCalledTimes(3);
+  });
+
+  test("双子血条按 index 配色（0 号金 #fbbf24，1 号紫粉 #e879f9），死一只后剩下一条不换色、不跳位置", () => {
+    const { actions } = makeActions();
+    const twin0 = { id: 10, enemyId: "gemini_twin" as const, index: 0, name: "Gemini 双子", hp: 3000, maxHp: 3800 };
+    const twin1 = { id: 11, enemyId: "gemini_twin" as const, index: 1, name: "Gemini 双子", hp: 2500, maxHp: 3800 };
+
+    const { rerender } = render(
+      <GameUi
+        snapshot={makeSnapshot({
+          phase: "playing",
+          hud: { ...makeSnapshot().hud, wave: 5, bosses: [twin0, twin1] },
+        })}
+        settings={defaultSettings}
+        actions={actions}
+      />,
+    );
+
+    const bar0 = screen.getByTestId("hud-boss-0");
+    const bar1 = screen.getByTestId("hud-boss-1");
+    expect(bar0.getAttribute("data-boss-color")).toBe("#fbbf24");
+    expect(bar1.getAttribute("data-boss-color")).toBe("#e879f9");
+    expect(bar0.style.gridColumn).toBe("1");
+    expect(bar1.style.gridColumn).toBe("2");
+
+    // 0 号先死，只剩 1 号：仍为紫粉且停留在第 2 列
+    rerender(
+      <GameUi
+        snapshot={makeSnapshot({
+          phase: "playing",
+          hud: { ...makeSnapshot().hud, wave: 5, bosses: [twin1] },
+        })}
+        settings={defaultSettings}
+        actions={actions}
+      />,
+    );
+    expect(screen.queryByTestId("hud-boss-0")).toBeNull();
+    const remaining1 = screen.getByTestId("hud-boss-1");
+    expect(remaining1.getAttribute("data-boss-color")).toBe("#e879f9");
+    expect(remaining1.style.gridColumn).toBe("2");
+
+    // 若 1 号死、只剩 0 号：仍为金色且停留在第 1 列
+    rerender(
+      <GameUi
+        snapshot={makeSnapshot({
+          phase: "playing",
+          hud: { ...makeSnapshot().hud, wave: 5, bosses: [twin0] },
+        })}
+        settings={defaultSettings}
+        actions={actions}
+      />,
+    );
+    expect(screen.queryByTestId("hud-boss-1")).toBeNull();
+    const remaining0 = screen.getByTestId("hud-boss-0");
+    expect(remaining0.getAttribute("data-boss-color")).toBe("#fbbf24");
+    expect(remaining0.style.gridColumn).toBe("1");
+  });
+
+  test("每波横幅：5 波文案各自正确、1.5 秒后消失、暂停恢复不重复、重开第 1 波再次出现", () => {
+    vi.useFakeTimers();
+    const { actions } = makeActions();
+    const expected: Record<number, string> = {
+      1: "弹窗虫来了，动起来",
+      2: "广告炮台会吐红球",
+      3: "胖史莱姆皮厚，别被堵住",
+      4: "Grok 要冲锋，看红线",
+      5: "Gemini 双子，打倒或撑住",
+    };
+
+    const { rerender } = render(
+      <GameUi
+        snapshot={makeSnapshot({ runId: 1, phase: "playing", hud: { ...makeSnapshot().hud, wave: 1 } })}
+        settings={defaultSettings}
+        actions={actions}
+      />,
+    );
+
+    expect(screen.getByTestId("wave-banner").textContent).toContain(expected[1]);
+
+    // 1.5 秒前仍在，1.5 秒后消失
+    act(() => {
+      vi.advanceTimersByTime(1400);
+    });
+    expect(screen.getByTestId("wave-banner")).toBeTruthy();
+
+    act(() => {
+      vi.advanceTimersByTime(100);
+    });
+    expect(screen.queryByTestId("wave-banner")).toBeNull();
+
+    // 暂停再恢复：同 runId 同 wave，不重复出现
+    rerender(
+      <GameUi
+        snapshot={makeSnapshot({ runId: 1, phase: "paused", hud: { ...makeSnapshot().hud, wave: 1 } })}
+        settings={defaultSettings}
+        actions={actions}
+      />,
+    );
+    rerender(
+      <GameUi
+        snapshot={makeSnapshot({ runId: 1, phase: "playing", hud: { ...makeSnapshot().hud, wave: 1 } })}
+        settings={defaultSettings}
+        actions={actions}
+      />,
+    );
+    expect(screen.queryByTestId("wave-banner")).toBeNull();
+
+    // 依次进入第 2～5 波，各自显示对应文案
+    for (const w of [2, 3, 4, 5]) {
+      rerender(
+        <GameUi
+          snapshot={makeSnapshot({ runId: 1, phase: "playing", hud: { ...makeSnapshot().hud, wave: w } })}
+          settings={defaultSettings}
+          actions={actions}
+        />,
+      );
+      expect(screen.getByTestId("wave-banner").textContent).toContain(`第 ${w} 波`);
+      expect(screen.getByTestId("wave-banner").textContent).toContain(expected[w]);
+      act(() => {
+        vi.advanceTimersByTime(1500);
+      });
+      expect(screen.queryByTestId("wave-banner")).toBeNull();
+    }
+
+    // 重开（runId 变为 2，wave 回到 1）：第 1 波横幅再次出现
+    rerender(
+      <GameUi
+        snapshot={makeSnapshot({ runId: 2, phase: "playing", hud: { ...makeSnapshot().hud, wave: 1 } })}
+        settings={defaultSettings}
+        actions={actions}
+      />,
+    );
+    expect(screen.getByTestId("wave-banner").textContent).toContain(expected[1]);
   });
 
   test("波末吸豆期间点暂停被拒时发一次 denied", () => {
@@ -233,7 +383,7 @@ describe("GameUi 各阶段与按钮契约", () => {
     expect(cue).toHaveBeenCalledWith("denied");
   });
 
-  test("暂停浮层响应恢复与重开", () => {
+  test("暂停浮层响应恢复与重开，HUD 置为 inert 且 Tab 限定在弹层内", () => {
     const { actions, dispatch, startRun, cue } = makeActions();
     render(
       <GameUi
@@ -243,7 +393,25 @@ describe("GameUi 各阶段与按钮契约", () => {
       />,
     );
 
-    fireEvent.click(screen.getByTestId("pause-resume"));
+    const hudRoot = screen.getByTestId("hud-root");
+    expect(hudRoot.hasAttribute("inert")).toBe(true);
+    expect(screen.getByTestId("hud-follow").getAttribute("tabindex")).toBe("-1");
+    expect(screen.getByTestId("hud-mute").getAttribute("tabindex")).toBe("-1");
+    expect(screen.getByTestId("hud-pause").getAttribute("tabindex")).toBe("-1");
+
+    const resumeBtn = screen.getByTestId("pause-resume");
+    const muteBtn = screen.getByTestId("pause-mute");
+    const pauseRoot = screen.getByTestId("pause-root");
+
+    expect(document.activeElement).toBe(resumeBtn);
+
+    fireEvent.keyDown(pauseRoot, { key: "Tab", shiftKey: true });
+    expect(document.activeElement).toBe(muteBtn);
+
+    fireEvent.keyDown(pauseRoot, { key: "Tab" });
+    expect(document.activeElement).toBe(resumeBtn);
+
+    fireEvent.click(resumeBtn);
     expect(dispatch).toHaveBeenCalledWith({ type: "resume" });
     expect(cue).toHaveBeenCalledWith("click");
 
@@ -252,62 +420,268 @@ describe("GameUi 各阶段与按钮契约", () => {
     expect(cue).toHaveBeenCalledTimes(2);
   });
 
-  test("结算页展示完整战绩并支持一键重开", () => {
-    const { actions, startRun, cue } = makeActions();
+  test("HUD 纯信息面板不接收鼠标，操作按钮容器仍保留可点击按钮", () => {
+    const { actions } = makeActions();
     render(
       <GameUi
-        snapshot={makeSnapshot({
-          phase: "victory",
-          result: {
-            outcome: "victory",
-            waveReached: 1,
-            secondsPlayed: 26,
-            kills: 28,
-            goldCollected: 94,
-            level: 3,
-            dashCount: 4,
-            topWeapon: { weaponId: "whale_gun", name: "小鲸鱼水炮", damage: 648 },
-            killedBy: null,
-            clearReason: null,
-          },
-        })}
+        snapshot={makeSnapshot({ phase: "playing" })}
+        settings={defaultSettings}
+        actions={actions}
+      />,
+    );
+
+    for (const id of ["hud-vitals", "hud-wave-panel", "hud-dash"]) {
+      expect(screen.getByTestId(id).classList.contains("ui-hud-panel")).toBe(true);
+    }
+    const actionsBox = screen.getByTestId("hud-actions");
+    expect(actionsBox.classList.contains("ui-hud-panel")).toBe(false);
+    expect(within(actionsBox).getAllByRole("button")).toHaveLength(3);
+  });
+});
+
+describe("升级三选一", () => {
+  test("三个按钮分别发出 choose_upgrade 0/1/2，连选 3 次且成功不额外发 click，支持键盘焦点循环", () => {
+    const { actions, dispatch, cue } = makeActions();
+    const { rerender } = render(
+      <GameUi
+        snapshot={makeSnapshot({ phase: "levelup", upgrade: makeUpgrade(3) })}
+        settings={defaultSettings}
+        actions={actions}
+      />,
+    );
+
+    expect(screen.getByTestId("levelup-root").textContent).toContain("升级了，选一个");
+    expect(screen.getByTestId("levelup-remaining").textContent).toContain("3");
+    for (let i = 0; i < 6; i++) {
+      expect(screen.getByTestId(`levelup-stat-${i}`)).toBeTruthy();
+    }
+    // valueText 原样显示
+    expect(screen.getByTestId("levelup-option-0").textContent).toContain("+12");
+    expect(screen.getByTestId("levelup-option-1").textContent).toContain("+15%");
+    expect(screen.getByTestId("levelup-option-2").textContent).toContain("+66");
+
+    // 键盘焦点自动落在选项 0，ArrowRight / Tab 限定在 3 个选项间循环
+    const opt0 = screen.getByTestId("levelup-option-0");
+    const opt1 = screen.getByTestId("levelup-option-1");
+    const opt2 = screen.getByTestId("levelup-option-2");
+    expect(document.activeElement).toBe(opt0);
+
+    fireEvent.keyDown(screen.getByTestId("levelup-root"), { key: "ArrowRight" });
+    expect(document.activeElement).toBe(opt1);
+    fireEvent.keyDown(screen.getByTestId("levelup-root"), { key: "Tab" });
+    expect(document.activeElement).toBe(opt2);
+    fireEvent.keyDown(screen.getByTestId("levelup-root"), { key: "Tab" });
+    expect(document.activeElement).toBe(opt0);
+
+    // 剩余 3 次时连选 0、1、2
+    fireEvent.click(opt0);
+    expect(dispatch).toHaveBeenNthCalledWith(1, { type: "choose_upgrade", index: 0 });
+    expect(cue).not.toHaveBeenCalled();
+
+    rerender(
+      <GameUi
+        snapshot={makeSnapshot({ phase: "levelup", upgrade: makeUpgrade(2) })}
+        settings={defaultSettings}
+        actions={actions}
+      />,
+    );
+    expect(screen.getByTestId("levelup-remaining").textContent).toContain("2");
+    fireEvent.click(screen.getByTestId("levelup-option-1"));
+    expect(dispatch).toHaveBeenNthCalledWith(2, { type: "choose_upgrade", index: 1 });
+
+    rerender(
+      <GameUi
+        snapshot={makeSnapshot({ phase: "levelup", upgrade: makeUpgrade(1) })}
+        settings={defaultSettings}
+        actions={actions}
+      />,
+    );
+    expect(screen.getByTestId("levelup-remaining").textContent).toContain("1");
+    fireEvent.click(screen.getByTestId("levelup-option-2"));
+    expect(dispatch).toHaveBeenNthCalledWith(3, { type: "choose_upgrade", index: 2 });
+    expect(cue).not.toHaveBeenCalled();
+  });
+
+  test("升级选择被引擎拒绝时发一次 denied", () => {
+    const { actions, cue } = makeActions(() => ({ ok: false, reason: "invalid_target" }));
+    render(
+      <GameUi
+        snapshot={makeSnapshot({ phase: "levelup", upgrade: makeUpgrade(1) })}
+        settings={defaultSettings}
+        actions={actions}
+      />,
+    );
+
+    fireEvent.click(screen.getByTestId("levelup-option-0"));
+    expect(cue).toHaveBeenCalledTimes(1);
+    expect(cue).toHaveBeenCalledWith("denied");
+  });
+});
+
+describe("通关与阵亡结算", () => {
+  test("通关两种副标题（双子全灭 / 撑满时间）立即弹出，不含灰盒文字，且只有一个重开按钮", () => {
+    const { actions, startRun, cue } = makeActions();
+    const baseResult = {
+      outcome: "victory" as const,
+      waveReached: 5,
+      secondsPlayed: 168,
+      kills: 180,
+      goldCollected: 520,
+      level: 8,
+      dashCount: 14,
+      topWeapon: { weaponId: "think_ray" as const, name: "深度思考射线", damage: 8420 },
+      killedBy: null,
+      clearReason: "bosses_dead" as const,
+    };
+
+    const { rerender } = render(
+      <GameUi
+        snapshot={makeSnapshot({ phase: "victory", result: baseResult })}
         settings={defaultSettings}
         actions={actions}
       />,
     );
 
     const root = screen.getByTestId("result-root");
-    expect(root.textContent).toContain("通关完成");
-    expect(root.textContent).toContain("28");
-    expect(root.textContent).toContain("94");
-    expect(root.textContent).toContain("4");
-    expect(root.textContent).toContain("小鲸鱼水炮（648 伤害）");
+    expect(screen.getByTestId("result-title").textContent).toBe("高墙拍碎了！");
+    expect(screen.getByTestId("result-subtitle").textContent).toBe("双子已被击倒");
+    expect(root.textContent).not.toContain("灰盒");
+    expect(root.textContent).toContain("第 5 波");
+    expect(root.textContent).toContain("2 分 48 秒");
+    expect(root.textContent).toContain("180");
+    expect(root.textContent).toContain("520");
+    expect(root.textContent).toContain("Lv.8");
+    expect(root.textContent).toContain("14");
+    expect(root.textContent).toContain("深度思考射线（8420 伤害）");
+    expect(within(root).getAllByRole("button")).toHaveLength(1);
+
+    rerender(
+      <GameUi
+        snapshot={makeSnapshot({
+          phase: "victory",
+          result: { ...baseResult, clearReason: "timeout" },
+        })}
+        settings={defaultSettings}
+        actions={actions}
+      />,
+    );
+    expect(screen.getByTestId("result-subtitle").textContent).toBe("你撑到了最后");
 
     fireEvent.click(screen.getByTestId("result-restart"));
     expect(startRun).toHaveBeenCalledTimes(1);
     expect(cue).toHaveBeenCalledWith("click");
   });
+
+  test("阵亡 0.6 秒内不弹结算页且屏蔽 Enter/Space，0.6 秒后显示死因与波次；0.6 秒内卸载不报错", () => {
+    vi.useFakeTimers();
+    const { actions, startRun } = makeActions();
+    const bugDeathSnap = makeSnapshot({
+      runId: 3,
+      phase: "gameover",
+      hud: { ...makeSnapshot().hud, hp: 0, wave: 3 },
+      result: {
+        outcome: "gameover",
+        waveReached: 3,
+        secondsPlayed: 72,
+        kills: 78,
+        goldCollected: 282,
+        level: 5,
+        dashCount: 12,
+        topWeapon: { weaponId: "whale_gun", name: "小鲸鱼水炮", damage: 1944 },
+        killedBy: { enemyId: "popup_bug", name: "弹窗虫" },
+        clearReason: null,
+      },
+    });
+
+    const { rerender } = render(
+      <GameUi snapshot={bugDeathSnap} settings={defaultSettings} actions={actions} />,
+    );
+
+    // 0.6 秒内：没有结算页、保留 HUD（inert）、Enter 和 Space 不会触发重开
+    expect(screen.queryByTestId("result-root")).toBeNull();
+    expect(screen.getByTestId("hud-root").hasAttribute("inert")).toBe(true);
+    expect(screen.getByTestId("gameover-hold")).toBeTruthy();
+
+    fireEvent.keyDown(window, { key: "Enter" });
+    fireEvent.keyDown(window, { key: " " });
+    expect(startRun).not.toHaveBeenCalled();
+
+    act(() => {
+      vi.advanceTimersByTime(599);
+    });
+    expect(screen.queryByTestId("result-root")).toBeNull();
+
+    // 满 0.6 秒后弹出结算页，展示死因名称和止步波次
+    act(() => {
+      vi.advanceTimersByTime(1);
+    });
+    expect(screen.getByTestId("result-title").textContent).toBe("上下文用完了");
+    expect(screen.getByTestId("result-subtitle").textContent).toBe("被「弹窗虫」击倒，止步第 3 波");
+    expect(document.activeElement).toBe(screen.getByTestId("result-restart"));
+
+    // 换双子击倒夹具
+    rerender(
+      <GameUi
+        snapshot={makeSnapshot({
+          runId: 4,
+          phase: "gameover",
+          hud: { ...makeSnapshot().hud, hp: 0, wave: 5 },
+          result: {
+            ...bugDeathSnap.result!,
+            waveReached: 5,
+            killedBy: { enemyId: "gemini_twin", name: "Gemini 双子" },
+          },
+        })}
+        settings={defaultSettings}
+        actions={actions}
+      />,
+    );
+    expect(screen.queryByTestId("result-root")).toBeNull();
+    act(() => {
+      vi.advanceTimersByTime(600);
+    });
+    expect(screen.getByTestId("result-subtitle").textContent).toBe("被「Gemini 双子」击倒，止步第 5 波");
+
+    // 0.6 秒内卸载组件不报错
+    const { unmount } = render(
+      <GameUi
+        snapshot={makeSnapshot({
+          runId: 5,
+          phase: "gameover",
+          result: bugDeathSnap.result,
+        })}
+        settings={defaultSettings}
+        actions={actions}
+      />,
+    );
+    unmount();
+    expect(() => {
+      act(() => {
+        vi.advanceTimersByTime(1000);
+      });
+    }).not.toThrow();
+  });
 });
 
-describe("商店展示、statLines 顺序与操作拒判", () => {
-  test("显示全部必需 testid、1 行与 4 行 statLines、满槽直购提示及离开按钮文案", () => {
+describe("商店展示、statLines 顺序、操作拒判与键盘合并", () => {
+  test("显示全部必需 testid、1 行与 4 行 statLines、满槽直购提示及 5 波离开按钮文案", () => {
     const { actions } = makeActions();
     const snap = makeSnapshot({
       phase: "shop",
+      hud: { ...makeSnapshot().hud, wave: 2, lastWave: 5 },
       slots: makeSlots(),
       shop: {
         cards: makeShopCards(),
         rerollPrice: 8,
         rerollBlock: null,
         canMergeAll: true,
-        isFinalShop: true,
+        isFinalShop: false,
       },
     });
     const { rerender } = render(
       <GameUi snapshot={snap} settings={defaultSettings} actions={actions} />,
     );
 
-    // 所有验收必需的 data-testid（含空槽）
     for (let i = 0; i < 6; i++) {
       expect(screen.getByTestId(`shop-slot-${i}`)).toBeTruthy();
       expect(screen.getByTestId(`shop-stat-${i}`)).toBeTruthy();
@@ -319,35 +693,32 @@ describe("商店展示、statLines 顺序与操作拒判", () => {
     expect(screen.getByTestId("shop-gold").textContent).toContain("94");
     expect(screen.getByTestId("shop-reroll")).toBeTruthy();
     expect(screen.getByTestId("shop-merge-all")).toBeTruthy();
-    expect(screen.getByTestId("shop-leave").textContent).toBe("完成灰盒");
+    expect(screen.getByTestId("shop-leave").textContent).toBe("进入第 3 波");
 
-    // 4 行 statLines 按顺序全部显示（迷你分身炮台）
     const card0Lines = within(screen.getByTestId("shop-card-0"))
       .getAllByRole("listitem")
       .map((li) => li.textContent);
     expect(card0Lines).toEqual(["伤害20", "射击间隔0.55s", "放置间隔3.8s", "存在9s"]);
 
-    // 满槽直购提示注明目标槽
     expect(screen.getByTestId("shop-card-merge-0").textContent).toContain("槽 5");
 
-    // 1 行 statLines 按顺序显示（Token 扩容）
     const card2Lines = within(screen.getByTestId("shop-card-2"))
       .getAllByRole("listitem")
       .map((li) => li.textContent);
     expect(card2Lines).toEqual(["最大血量+20"]);
 
-    // 非最后一波商店显示「进入下一波」
+    // isFinalShop 仅测试配置出现：显示「离开商店」，不含灰盒字样
     rerender(
       <GameUi
         snapshot={makeSnapshot({
           ...snap,
-          shop: { ...snap.shop!, isFinalShop: false },
+          shop: { ...snap.shop!, isFinalShop: true },
         })}
         settings={defaultSettings}
         actions={actions}
       />,
     );
-    expect(screen.getByTestId("shop-leave").textContent).toBe("进入下一波");
+    expect(screen.getByTestId("shop-leave").textContent).toBe("离开商店");
   });
 
   test("buyBlock 非空的卡不能购买，点击发一次 denied；可买卡发 buy_card 且不重复发 click", () => {
@@ -362,7 +733,7 @@ describe("商店展示、statLines 顺序与操作拒判", () => {
             rerollPrice: 8,
             rerollBlock: null,
             canMergeAll: true,
-            isFinalShop: true,
+            isFinalShop: false,
           },
         })}
         settings={defaultSettings}
@@ -370,19 +741,16 @@ describe("商店展示、statLines 顺序与操作拒判", () => {
       />,
     );
 
-    // buyBlock === "slots_full"：不发 dispatch，发一次 denied
     fireEvent.click(screen.getByTestId("shop-buy-1"));
     expect(dispatch).not.toHaveBeenCalled();
     expect(cue).toHaveBeenCalledTimes(1);
     expect(cue).toHaveBeenCalledWith("denied");
 
-    // buyBlock === "not_enough_gold"：不发 dispatch，再发一次 denied
     fireEvent.click(screen.getByTestId("shop-buy-2"));
     expect(dispatch).not.toHaveBeenCalled();
     expect(cue).toHaveBeenCalledTimes(2);
     expect(cue).toHaveBeenLastCalledWith("denied");
 
-    // buyBlock === null：发出 buy_card，成功时不额外发 click
     fireEvent.click(screen.getByTestId("shop-buy-0"));
     expect(dispatch).toHaveBeenCalledTimes(1);
     expect(dispatch).toHaveBeenCalledWith({ type: "buy_card", index: 0 });
@@ -412,27 +780,22 @@ describe("商店展示、statLines 顺序与操作拒判", () => {
     fireEvent.click(screen.getByTestId("shop-merge-all"));
     expect(dispatch).toHaveBeenLastCalledWith({ type: "merge_all" });
 
-    // 快捷合并按钮
     fireEvent.click(screen.getByTestId("shop-slot-merge-0"));
     expect(dispatch).toHaveBeenLastCalledWith({ type: "merge_weapons", slotA: 0, slotB: 1 });
 
-    // 卖出可卖槽
     fireEvent.click(screen.getByTestId("shop-slot-sell-0"));
     expect(dispatch).toHaveBeenLastCalledWith({ type: "sell_weapon", slot: 0 });
 
-    // 卖出 sellBlock === "last_weapon" 的槽：不发 dispatch，发一次 denied
     const dispatchCountBefore = dispatch.mock.calls.length;
     fireEvent.click(screen.getByTestId("shop-slot-sell-4"));
     expect(dispatch.mock.calls.length).toBe(dispatchCountBefore);
     expect(cue).toHaveBeenCalledTimes(1);
     expect(cue).toHaveBeenLastCalledWith("denied");
 
-    // 离开商店
     fireEvent.click(screen.getByTestId("shop-leave"));
     expect(dispatch).toHaveBeenLastCalledWith({ type: "leave_shop" });
     expect(cue).toHaveBeenLastCalledWith("click");
 
-    // 刷新被拒与一键合并不可用时均不发 dispatch，各发一次 denied
     rerender(
       <GameUi
         snapshot={makeSnapshot({
@@ -466,7 +829,7 @@ describe("商店展示、statLines 顺序与操作拒判", () => {
             rerollPrice: 8,
             rerollBlock: null,
             canMergeAll: false,
-            isFinalShop: true,
+            isFinalShop: false,
           },
         })}
         settings={defaultSettings}
@@ -482,11 +845,9 @@ describe("商店展示、statLines 顺序与操作拒判", () => {
     expect(cue).toHaveBeenLastCalledWith("denied");
     expect(screen.getByRole("status").textContent).toBe("这两把武器不能合并");
 
-    // 再点槽 1 取消选中后，错误提示应清除
     fireEvent.click(screen.getByTestId("shop-slot-0"));
     expect(screen.getByRole("status").textContent).toBe("");
 
-    // 一键合并不可用仍保留「无可合并武器」
     fireEvent.click(screen.getByTestId("shop-merge-all"));
     expect(screen.getByRole("status").textContent).toBe("无可合并武器");
   });
@@ -539,7 +900,7 @@ describe("商店展示、statLines 顺序与操作拒判", () => {
             rerollPrice: 8,
             rerollBlock: null,
             canMergeAll: true,
-            isFinalShop: true,
+            isFinalShop: false,
           },
         })}
         settings={defaultSettings}
@@ -547,10 +908,8 @@ describe("商店展示、statLines 顺序与操作拒判", () => {
       />,
     );
 
-    // 选中槽 3（索引 2）
     fireEvent.click(screen.getByTestId("shop-slot-select-2"));
     expect(screen.getByTestId("shop-slot-select-2").getAttribute("aria-pressed")).toBe("true");
-    // 槽 3 自身隐藏快捷合并，槽 2 显示「点此合并→槽 2」且其合并按钮复用当前选中槽 3
     expect(screen.queryByTestId("shop-slot-merge-2")).toBeNull();
     expect(screen.getByTestId("shop-slot-1").textContent).toContain("点此合并→槽 2");
 
@@ -559,39 +918,7 @@ describe("商店展示、statLines 顺序与操作拒判", () => {
     expect(dispatch).toHaveBeenCalledWith({ type: "merge_weapons", slotA: 2, slotB: 1 });
   });
 
-  test("暂停时 HUD 置为 inert，焦点自动落在继续按钮且 Tab 限定在弹层内", () => {
-    const { actions } = makeActions();
-    render(
-      <GameUi
-        snapshot={makeSnapshot({ phase: "paused" })}
-        settings={defaultSettings}
-        actions={actions}
-      />,
-    );
-
-    const hudRoot = screen.getByTestId("hud-root");
-    expect(hudRoot.hasAttribute("inert")).toBe(true);
-    expect(screen.getByTestId("hud-follow").getAttribute("tabindex")).toBe("-1");
-    expect(screen.getByTestId("hud-mute").getAttribute("tabindex")).toBe("-1");
-    expect(screen.getByTestId("hud-pause").getAttribute("tabindex")).toBe("-1");
-
-    const resumeBtn = screen.getByTestId("pause-resume");
-    const muteBtn = screen.getByTestId("pause-mute");
-    const pauseRoot = screen.getByTestId("pause-root");
-
-    // 打开暂停后焦点自动落在继续按钮
-    expect(document.activeElement).toBe(resumeBtn);
-
-    // Shift+Tab 从首按钮循环到末按钮
-    fireEvent.keyDown(pauseRoot, { key: "Tab", shiftKey: true });
-    expect(document.activeElement).toBe(muteBtn);
-
-    // Tab 从末按钮循环回首按钮
-    fireEvent.keyDown(pauseRoot, { key: "Tab" });
-    expect(document.activeElement).toBe(resumeBtn);
-  });
-
-  test("武器槽支持键盘 Enter / Space 选中合并以及 Escape 取消选中", () => {
+  test("武器槽使用原生 button 选中合并且 Escape 取消选中（不依赖 keydown 拦截 Space 避免 Firefox 双触发）", () => {
     const { actions, dispatch, cue } = makeActions();
     render(
       <GameUi
@@ -603,7 +930,7 @@ describe("商店展示、statLines 顺序与操作拒判", () => {
             rerollPrice: 8,
             rerollBlock: null,
             canMergeAll: true,
-            isFinalShop: true,
+            isFinalShop: false,
           },
         })}
         settings={defaultSettings}
@@ -617,8 +944,10 @@ describe("商店展示、statLines 顺序与操作拒判", () => {
     expect(slot1Btn.tagName).toBe("BUTTON");
     expect(slot0Btn.getAttribute("aria-pressed")).toBe("false");
 
-    // Enter 选中槽 0，Escape 取消选中
-    fireEvent.keyDown(slot0Btn, { key: "Enter" });
+    // 模拟按钮激活（鼠标或浏览器原生 Enter/Space）选中，再按 Escape 取消
+    slot0Btn.focus();
+    expect(document.activeElement).toBe(slot0Btn);
+    fireEvent.click(slot0Btn);
     expect(slot0Btn.getAttribute("aria-pressed")).toBe("true");
     expect(cue).toHaveBeenLastCalledWith("click");
 
@@ -626,31 +955,15 @@ describe("商店展示、statLines 顺序与操作拒判", () => {
     expect(slot0Btn.getAttribute("aria-pressed")).toBe("false");
     expect(dispatch).not.toHaveBeenCalled();
 
-    // Space 选中槽 0，再 Enter 槽 1 完成合并
+    // 若浏览器在 Space keydown 后紧跟一次合成 click，不应在 keydown 阶段提前触发二次反转
     fireEvent.keyDown(slot0Btn, { key: " " });
+    expect(slot0Btn.getAttribute("aria-pressed")).toBe("false");
+    fireEvent.click(slot0Btn);
     expect(slot0Btn.getAttribute("aria-pressed")).toBe("true");
 
-    fireEvent.keyDown(slot1Btn, { key: "Enter" });
+    fireEvent.click(slot1Btn);
     expect(dispatch).toHaveBeenCalledTimes(1);
     expect(dispatch).toHaveBeenCalledWith({ type: "merge_weapons", slotA: 0, slotB: 1 });
     expect(slot0Btn.getAttribute("aria-pressed")).toBe("false");
-  });
-
-  test("HUD 纯信息面板不接收鼠标，操作按钮容器仍保留可点击按钮", () => {
-    const { actions } = makeActions();
-    render(
-      <GameUi
-        snapshot={makeSnapshot({ phase: "playing" })}
-        settings={defaultSettings}
-        actions={actions}
-      />,
-    );
-
-    for (const id of ["hud-vitals", "hud-wave-panel", "hud-dash"]) {
-      expect(screen.getByTestId(id).classList.contains("ui-hud-panel")).toBe(true);
-    }
-    const actionsBox = screen.getByTestId("hud-actions");
-    expect(actionsBox.classList.contains("ui-hud-panel")).toBe(false);
-    expect(within(actionsBox).getAllByRole("button")).toHaveLength(3);
   });
 });

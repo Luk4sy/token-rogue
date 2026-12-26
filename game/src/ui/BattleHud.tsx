@@ -1,6 +1,11 @@
 import type { FC, MouseEvent } from "react";
 import type { AppSettings, DeepReadonly, GamePhase, HudView, UiActions } from "../contract/types";
-import { BOSS_LABEL } from "./labels";
+import { bossBarColor } from "./labels";
+
+export interface WaveBannerInfo {
+  readonly wave: number;
+  readonly text: string;
+}
 
 interface BattleHudProps {
   phase: GamePhase;
@@ -8,17 +13,26 @@ interface BattleHudProps {
   settings: Readonly<AppSettings>;
   actions: UiActions;
   inert?: boolean;
+  waveBanner?: WaveBannerInfo | null;
 }
 
 const clampPct = (value: number) => Math.max(0, Math.min(100, value));
 
-export const BattleHud: FC<BattleHudProps> = ({ phase, hud, settings, actions, inert = false }) => {
+export const BattleHud: FC<BattleHudProps> = ({
+  phase,
+  hud,
+  settings,
+  actions,
+  inert = false,
+  waveBanner = null,
+}) => {
   const hpPct = hud.maxHp > 0 ? clampPct((hud.hp / hud.maxHp) * 100) : 0;
   const xpPct = hud.xpNeed > 0 ? clampPct((hud.xp / hud.xpNeed) * 100) : 0;
   const dashReady = hud.dashCooldownRatio <= 0;
   const dashFillPct = clampPct((1 - hud.dashCooldownRatio) * 100);
   const lowTime = phase === "playing" && hud.secondsLeft <= 5;
   const isSweep = phase === "wave_sweep";
+  const isTwins = hud.bosses.some((boss) => boss.enemyId === "gemini_twin");
 
   const blurThen = (fn: () => void) => (e: MouseEvent<HTMLButtonElement>) => {
     e.currentTarget.blur();
@@ -88,26 +102,6 @@ export const BattleHud: FC<BattleHudProps> = ({ phase, hud, settings, actions, i
               波次结束 · 全图吸豆中…
             </div>
           )}
-          {hud.bosses.length > 0 && (
-            <div className="ui-boss-list">
-              {hud.bosses.map((boss) => {
-                const pct = boss.maxHp > 0 ? clampPct((boss.hp / boss.maxHp) * 100) : 0;
-                return (
-                  <div key={boss.id} className="ui-hud-panel ui-boss-bar">
-                    <div className="ui-boss-head">
-                      <span>{BOSS_LABEL[boss.enemyId]}</span>
-                      <span>
-                        {Math.ceil(boss.hp)} / {boss.maxHp}
-                      </span>
-                    </div>
-                    <div className="ui-meter-track ui-boss-track">
-                      <div className="ui-meter-fill ui-meter-boss" style={{ width: `${pct}%` }} />
-                    </div>
-                  </div>
-                );
-              })}
-            </div>
-          )}
         </div>
 
         <div className="ui-hud-actions" data-testid="hud-actions">
@@ -144,6 +138,13 @@ export const BattleHud: FC<BattleHudProps> = ({ phase, hud, settings, actions, i
         </div>
       </div>
 
+      {waveBanner && (
+        <div className="ui-wave-banner" data-testid="wave-banner" role="status">
+          <span className="ui-wave-banner-tag">第 {waveBanner.wave} 波</span>
+          <span className="ui-wave-banner-text">{waveBanner.text}</span>
+        </div>
+      )}
+
       <div className="ui-hud-bottom">
         <div
           className={`ui-hud-panel ui-dash-box ${dashReady ? "is-ready" : ""}`}
@@ -155,6 +156,45 @@ export const BattleHud: FC<BattleHudProps> = ({ phase, hud, settings, actions, i
           </div>
           <span className="ui-dash-state">{dashReady ? "就绪" : "冷却中"}</span>
         </div>
+
+        {hud.bosses.length > 0 && (
+          <div
+            className={`ui-boss-list ${isTwins ? "is-twins" : "is-single"}`}
+            data-testid="hud-boss-list"
+          >
+            {hud.bosses.map((boss) => {
+              const pct = boss.maxHp > 0 ? clampPct((boss.hp / boss.maxHp) * 100) : 0;
+              const color = bossBarColor(boss.enemyId, boss.index);
+              return (
+                <div
+                  key={boss.id}
+                  className="ui-hud-panel ui-boss-bar"
+                  style={{
+                    borderColor: color,
+                    gridColumn: isTwins ? boss.index + 1 : undefined,
+                  }}
+                  data-testid={`hud-boss-${boss.index}`}
+                  data-boss-color={color}
+                >
+                  <div className="ui-boss-head">
+                    <span className="ui-boss-name" style={{ color }}>
+                      {boss.name}
+                    </span>
+                    <span className="ui-boss-hp">
+                      {Math.ceil(boss.hp)} / {boss.maxHp}
+                    </span>
+                  </div>
+                  <div className="ui-meter-track ui-boss-track">
+                    <div
+                      className="ui-meter-fill"
+                      style={{ width: `${pct}%`, backgroundColor: color }}
+                    />
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+        )}
       </div>
     </div>
   );

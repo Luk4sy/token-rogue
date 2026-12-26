@@ -1,4 +1,4 @@
-import type { FC } from "react";
+import { type FC, useEffect, useRef } from "react";
 import type { AppSettings, UiActions } from "../contract/types";
 
 interface TitleScreenProps {
@@ -7,6 +7,12 @@ interface TitleScreenProps {
 }
 
 export const TitleScreen: FC<TitleScreenProps> = ({ settings, actions }) => {
+  const startRef = useRef<HTMLButtonElement>(null);
+
+  useEffect(() => {
+    startRef.current?.focus();
+  }, []);
+
   const onStart = () => {
     actions.cue("click");
     actions.startRun();
@@ -24,7 +30,7 @@ export const TitleScreen: FC<TitleScreenProps> = ({ settings, actions }) => {
     <div className="ui-overlay ui-title-overlay" data-testid="title-root">
       <div className="ui-modal ui-title-card">
         <div className="ui-badge-row">
-          <span className="ui-pill ui-pill-accent">灰盒试玩</span>
+          <span className="ui-pill ui-pill-accent">5 波生存挑战</span>
           <span className="ui-pill">纯走位自动割草</span>
         </div>
         <h1 className="ui-title-heading">大肥鱼战斗爽</h1>
@@ -36,6 +42,7 @@ export const TitleScreen: FC<TitleScreenProps> = ({ settings, actions }) => {
           <span>Esc / P 暂停</span>
         </div>
         <button
+          ref={startRef}
           type="button"
           className="ui-btn ui-btn-primary ui-btn-lg"
           data-testid="title-start"
