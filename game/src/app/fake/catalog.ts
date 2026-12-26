@@ -2,7 +2,9 @@
  * 假引擎用的文字与价格，照 Spec 5.2～5.4 手写。只供表现层预览，不是数值基准；
  * 真正的数值表在 data/，接入真引擎后这里不再参与游戏。
  */
-import type { ItemId, PerTier, StatBlock, StatLineView, Tier, WeaponId } from "../../contract/types";
+import type {
+  EnemyId, ItemId, PerTier, StatBlock, StatLineView, Tier, UpgradeDef, UpgradeTier, WeaponId,
+} from "../../contract/types";
 
 const line = (label: string, value: string): StatLineView => ({ label, value });
 
@@ -19,6 +21,13 @@ type Row = PerTier<number>;
 const at = (row: Row, tier: Tier) => row[tier - 1]!;
 
 const gunDamage: Row = [18, 30, 48, 78];
+export const RAY_COOLDOWN: Row = [1.15, 1, 0.85, 0.68];
+export const RAY_CRIT: Row = [15, 22, 30, 40];
+export const BOOM_COOLDOWN: Row = [1.25, 1.12, 0.96, 0.8];
+export const BOOM_RADIUS: Row = [22, 24, 26, 30];
+export const TURRET_COOLDOWN: Row = [4.2, 3.8, 3.4, 3];
+export const TURRET_FIRE: Row = [0.65, 0.55, 0.45, 0.35];
+export const TURRET_LIFE: Row = [8, 9, 10, 12];
 const rayDamage: Row = [28, 46, 74, 120];
 const boomDamage: Row = [20, 34, 54, 86];
 const turretDamage: Row = [12, 20, 32, 52];
@@ -42,8 +51,8 @@ export const WEAPONS: Record<WeaponId, FakeWeapon> = {
     price: [34, 58, 98, 164], sell: [17, 29, 49, 82], damage: rayDamage,
     statLines: (t) => [
       line("伤害", `${at(rayDamage, t)}`),
-      line("冷却", `${at([1.15, 1, 0.85, 0.68], t)}s`),
-      line("额外暴击", `+${at([15, 22, 30, 40], t)}%`),
+      line("冷却", `${at(RAY_COOLDOWN, t)}s`),
+      line("额外暴击", `+${at(RAY_CRIT, t)}%`),
       ...(t === 4 ? [line("爆破", "50%，半径 70")] : []),
     ],
   },
@@ -52,7 +61,7 @@ export const WEAPONS: Record<WeaponId, FakeWeapon> = {
     price: [32, 54, 94, 156], sell: [16, 27, 47, 78], damage: boomDamage,
     statLines: (t) => [
       line("伤害", `${at(boomDamage, t)} ×2（去回）`),
-      line("冷却", `${at([1.25, 1.12, 0.96, 0.8], t)}s`),
+      line("冷却", `${at(BOOM_COOLDOWN, t)}s`),
       line("命中", "不限"),
     ],
   },
@@ -61,9 +70,9 @@ export const WEAPONS: Record<WeaponId, FakeWeapon> = {
     price: [35, 60, 102, 172], sell: [18, 30, 51, 86], damage: turretDamage,
     statLines: (t) => [
       line("伤害", `${at(turretDamage, t)}`),
-      line("射击间隔", `${at([0.65, 0.55, 0.45, 0.35], t)}s`),
-      line("放置间隔", `${at([4.2, 3.8, 3.4, 3], t)}s`),
-      line("存在", `${at([8, 9, 10, 12], t)}s`),
+      line("射击间隔", `${at(TURRET_FIRE, t)}s`),
+      line("放置间隔", `${at(TURRET_COOLDOWN, t)}s`),
+      line("存在", `${at(TURRET_LIFE, t)}s`),
     ],
   },
 };
@@ -106,3 +115,39 @@ export const ITEMS: Record<ItemId, FakeItem> = {
 };
 export const ITEM_IDS = Object.keys(ITEMS) as ItemId[];
 export const rerollPrice = (count: number) => Math.round((10 + 4 * count) * 0.8);
+
+interface FakeUpgrade {
+  name: string;
+  icon: string;
+  values: readonly [number, number, number];
+  suffix: "" | "%";
+}
+export const UPGRADES: Record<UpgradeDef["stat"], FakeUpgrade> = {
+  maxHp: { name: "最大血量", icon: "❤️", values: [12, 18, 26], suffix: "" },
+  damagePct: { name: "伤害", icon: "💥", values: [10, 15, 22], suffix: "%" },
+  attackSpeedPct: { name: "攻速", icon: "⚡", values: [10, 15, 22], suffix: "%" },
+  critChance: { name: "暴击率", icon: "🎯", values: [6, 9, 13], suffix: "%" },
+  moveSpeedPct: { name: "移速", icon: "👟", values: [8, 12, 18], suffix: "%" },
+  pickupRadius: { name: "吸豆范围", icon: "🧲", values: [30, 45, 66], suffix: "" },
+};
+export const UPGRADE_STATS = Object.keys(UPGRADES) as UpgradeDef["stat"][];
+export const upgradeOption = (stat: UpgradeDef["stat"], tier: UpgradeTier) =>
+  ({ stat, tier, value: UPGRADES[stat].values[tier - 1]! });
+
+interface FakeEnemy {
+  name: string;
+  radius: number;
+  hp: number;
+  speed: number;
+  contact: number;
+  xp: number;
+  gold: number;
+}
+/** 杂兵血量另乘 Battle.hpMul；Boss 血量比 Spec 薄，好在半分钟内看完一轮 */
+export const ENEMIES: Record<EnemyId, FakeEnemy> = {
+  popup_bug: { name: "弹窗虫", radius: 15, hp: 24, speed: 96, contact: 8, xp: 2, gold: 3 },
+  ad_turret: { name: "广告炮台", radius: 18, hp: 42, speed: 46, contact: 8, xp: 4, gold: 5 },
+  fat_slime: { name: "撞击胖史莱姆", radius: 24, hp: 92, speed: 64, contact: 13, xp: 6, gold: 8 },
+  grok_elite: { name: "Grok 精英", radius: 30, hp: 2400, speed: 82, contact: 12, xp: 20, gold: 80 },
+  gemini_twin: { name: "Gemini 双子", radius: 26, hp: 2000, speed: 78, contact: 12, xp: 0, gold: 50 },
+};

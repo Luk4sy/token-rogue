@@ -1,5 +1,6 @@
 export const SCENES = [
-  "battle", "stress", "sweep", "shop", "shop-full", "shop-poor", "victory", "gameover",
+  "battle", "mobs", "weapons", "weapons-red", "bullets", "grok", "gemini", "stress", "sweep",
+  "levelup", "shop", "shop-full", "shop-poor", "victory", "victory-timeout", "gameover", "gameover-boss",
 ] as const;
 export type Scene = (typeof SCENES)[number];
 
@@ -10,6 +11,10 @@ export interface AppParams {
   scene: Scene | null;
   /** 固定种子；null = 每局随机 */
   seed: number | null;
+  /** 真引擎按完整版规则打到第几波；null = 正式入口的默认配置 */
+  waves: number | null;
+  /** 真引擎只打某一波，开局给六把武器，用来直接看 Boss；null = 不用 */
+  only: number | null;
   /** 用线框画面代替 render/，供 UI、音效在美术交付前使用 */
   debugView: boolean;
   /** 显示开发面板 */
@@ -21,10 +26,16 @@ export function parseParams(search: string): AppParams {
   const scene = SCENES.find((s) => s === q.get("scene")) ?? null;
   const rawSeed = q.get("seed");
   const seed = rawSeed !== null && /^\d+$/.test(rawSeed) ? Number(rawSeed) : null;
+  const wave = (name: string) => {
+    const raw = q.get(name);
+    return raw !== null && /^[1-5]$/.test(raw) ? Number(raw) : null;
+  };
   return {
     fakeEngine: q.get("engine") === "fake" || scene !== null,
     scene,
     seed: seed !== null && seed <= 0xffffffff ? seed : null,
+    waves: wave("waves"),
+    only: wave("only"),
     debugView: q.get("view") === "debug",
     panel: q.get("panel") === "1",
   };

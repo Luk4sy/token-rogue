@@ -11,7 +11,10 @@ export function createEventLog() {
   return {
     add(events: readonly GameEvent[]) {
       if (!events.length) return;
-      for (const { type } of events) {
+      for (const event of events) {
+        // 带上是谁，音效才能分清 Grok 和双子、不同武器
+        const who = "enemyId" in event ? event.enemyId : "weaponId" in event ? event.weaponId : "";
+        const type = who ? `${event.type} ${who}` : event.type;
         const last = lines.at(-1);
         if (last?.type === type) last.count++;
         else lines.push({ type, count: 1 });

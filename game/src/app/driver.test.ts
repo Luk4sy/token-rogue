@@ -5,7 +5,8 @@ import { createFakeEngine } from "./fake/FakeEngine";
 import type { Scene } from "./params";
 
 const NO_INPUT = { moveX: 0, moveY: 0, pointer: null, dash: false };
-const config = { seed: 7, lastWave: 1, shopAfterLastWave: true, levelUpEnabled: false };
+// sweep 场景是第 4 波，设成最后一波，离开商店就通关
+const config = { seed: 7, lastWave: 4, shopAfterLastWave: true, levelUpEnabled: false };
 
 function setup(scene: Scene | null = "battle") {
   const fake = createFakeEngine(scene);

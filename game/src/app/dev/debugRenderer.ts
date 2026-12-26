@@ -1,13 +1,20 @@
 /** 线框画面：不依赖美术，按状态画圆和叉。只用于开发预览。 */
-import type { StageRenderer } from "../../contract/types";
+import type { EnemyId, GameEvent, StageRenderer } from "../../contract/types";
 import { ARENA_HEIGHT, ARENA_WIDTH, WALKABLE } from "../../contract/types";
 
+const ENEMY_COLORS: Record<EnemyId, string> = {
+  popup_bug: "#94a3b8", ad_turret: "#fb923c", fat_slime: "#84cc16", grok_elite: "#ef4444", gemini_twin: "#facc15",
+};
+const TWIN_COLORS = ["#facc15", "#38bdf8"];
+/** 射线和爆破只存在于事件里，线框画面留 0.15 秒 */
+const FLASH_MS = 150;
 const TIER_COLORS = ["#cbd5e1", "#38bdf8", "#a78bfa", "#fb5660"];
 
 export function createDebugRenderer(): StageRenderer {
   const canvas = document.createElement("canvas");
   canvas.dataset.testid = "debug-stage";
   canvas.style.cssText = "display:block;width:100%;height:100%";
+  let flashes: { event: GameEvent; ms: number }[] = [];
   const fit = () => {
     const rect = canvas.getBoundingClientRect();
     const scale = Math.min(rect.width / ARENA_WIDTH, rect.height / ARENA_HEIGHT);
@@ -19,7 +26,14 @@ export function createDebugRenderer(): StageRenderer {
   };
   return {
     async mount(host) { host.append(canvas); },
-    render({ state, alpha }) {
+    render({ state, alpha, events, deltaMs }) {
+      if (events.some((e) => e.type === "run_started")) flashes = [];
+      flashes = flashes.filter((f) => (f.ms -= deltaMs) > 0);
+      for (const event of events) {
+        if (event.type === "explosion" || (event.type === "weapon_fired" && event.weaponId === "think_ray")) {
+          flashes.push({ event, ms: FLASH_MS });
+        }
+      }
       const ctx = canvas.getContext("2d");
       if (!ctx) return;
       const { rect, scale, left, top } = fit();
@@ -45,21 +59,54 @@ export function createDebugRenderer(): StageRenderer {
         ctx.fillStyle = fill;
         ctx.fill();
       };
+      ctx.lineCap = "round";
+      for (const t of state.telegraphs) {
+        ctx.beginPath();
+        ctx.moveTo(t.x1, t.y1);
+        ctx.lineTo(t.x2, t.y2);
+        ctx.lineWidth = t.width;
+        ctx.strokeStyle = t.kind === "grok_dash" ? "#ef444455" : "#facc1555";
+        ctx.stroke();
+      }
       ctx.lineWidth = 3;
       ctx.strokeStyle = "#ef4444";
-      for (const { x, y } of state.spawnMarkers) {
+      for (const { x, y, enemyId } of state.spawnMarkers) {
+        const r = enemyId === "grok_elite" || enemyId === "gemini_twin" ? 24 : 12;
         ctx.beginPath();
-        ctx.moveTo(x - 12, y - 12);
-        ctx.lineTo(x + 12, y + 12);
-        ctx.moveTo(x + 12, y - 12);
-        ctx.lineTo(x - 12, y + 12);
+        ctx.moveTo(x - r, y - r);
+        ctx.lineTo(x + r, y + r);
+        ctx.moveTo(x + r, y - r);
+        ctx.lineTo(x - r, y + r);
+        ctx.stroke();
+      }
+      for (const t of state.turrets) {
+        if (t.ticksLeft < 90 && t.ticksLeft % 16 < 8) continue;
+        const color = TIER_COLORS[t.tier - 1]!;
+        ctx.strokeStyle = color;
+        ctx.strokeRect(t.x - 12, t.y - 12, 24, 24);
+        ctx.beginPath();
+        ctx.moveTo(t.x, t.y);
+        ctx.lineTo(t.x + t.aimX * 20, t.y + t.aimY * 20);
         ctx.stroke();
       }
       for (const p of state.pickups) circle(...at(p), 6, p.kind === "xp" ? "#22d3ee" : "#fbbf24");
       for (const p of state.projectiles) {
         if (p.faction === "player") circle(...at(p), p.radius, TIER_COLORS[(p.tier ?? 1) - 1]!);
       }
-      for (const e of state.enemies) circle(...at(e), e.radius, "#94a3b8");
+      for (const e of state.enemies) {
+        circle(...at(e), e.radius, e.enemyId === "gemini_twin" ? TWIN_COLORS[e.bossIndex]! : ENEMY_COLORS[e.enemyId]);
+        if (e.action === "move" && e.shotCooldownTicks > 0 && e.shotCooldownTicks <= 18) circle(...at(e), 6, "#fff");
+      }
+      for (const { event } of flashes) {
+        ctx.strokeStyle = "#a5f3fc";
+        ctx.beginPath();
+        if (event.type === "explosion") ctx.arc(event.x, event.y, event.radius, 0, Math.PI * 2);
+        if (event.type === "weapon_fired") {
+          ctx.moveTo(event.x, event.y);
+          ctx.lineTo(event.targetX, event.targetY);
+        }
+        ctx.stroke();
+      }
       const [px, py] = at(state.player);
       circle(px, py, 26, state.player.dashTicks > 0 ? "#67e8f9"
         : state.player.invulnTicks > 0 ? "#fff" : "#2563eb");

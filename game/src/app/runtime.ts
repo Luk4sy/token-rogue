@@ -1,5 +1,5 @@
 import { createSoundPlayer } from "../audio";
-import type { AppSettings } from "../contract/types";
+import type { AppSettings, GameContent, RunConfig } from "../contract/types";
 import { gameContent } from "../data";
 import { createEngine } from "../engine";
 import { createRenderer } from "../render";
@@ -12,6 +12,31 @@ import type { AppParams } from "./params";
 
 export type Runtime = ReturnType<typeof createRuntime>;
 
+/** 只打第 wave 波的内容表：引擎不必支持从中途开局，也能直接看某一波 */
+export function singleWaveContent(content: GameContent, wave: number): GameContent {
+  const def = content.waves[wave - 1];
+  if (!def) return content;
+  return {
+    ...content,
+    waves: [{ ...def, wave: 1 }],
+    hero: {
+      ...content.hero,
+      startingWeapons: [
+        { weaponId: "whale_gun", tier: 3 }, { weaponId: "whale_gun", tier: 2 }, { weaponId: "think_ray", tier: 3 },
+        { weaponId: "think_ray", tier: 2 }, { weaponId: "boom_whale", tier: 2 }, { weaponId: "mini_turret", tier: 2 },
+      ],
+    },
+  };
+}
+/** 正式入口暂时仍是灰盒配置：引擎的 5 波全部合入后，由主程在总装时改成完整版 */
+export function runRules(params: AppParams, waveCount: number): Omit<RunConfig, "seed"> {
+  if (params.fakeEngine) return { lastWave: 5, shopAfterLastWave: false, levelUpEnabled: true };
+  if (params.waves === null && params.only === null) {
+    return { lastWave: 1, shopAfterLastWave: true, levelUpEnabled: false };
+  }
+  return { lastWave: Math.min(params.waves ?? 1, waveCount), shopAfterLastWave: false, levelUpEnabled: true };
+}
+
 interface RuntimeCallbacks {
   /** 画面挂载成功；在此之前不要开放界面，否则能开局却没有循环在推进 */
   onReady(): void;
@@ -23,7 +48,8 @@ interface RuntimeCallbacks {
 export function createRuntime(params: AppParams, host: HTMLElement, { onReady, onError }: RuntimeCallbacks) {
   const renderer = params.debugView ? createDebugRenderer() : createRenderer();
   const sound = createSoundPlayer();
-  const engine = params.fakeEngine ? createFakeEngine(params.scene) : createEngine(gameContent);
+  const content = params.only === null ? gameContent : singleWaveContent(gameContent, params.only);
+  const engine = params.fakeEngine ? createFakeEngine(params.scene) : createEngine(content);
   const listeners = new AbortController();
   const { signal } = listeners;
   const eventLog = createEventLog();
@@ -53,7 +79,7 @@ export function createRuntime(params: AppParams, host: HTMLElement, { onReady, o
     const seed = params.seed ?? crypto.getRandomValues(new Uint32Array(1))[0]!;
     driver.dispatch({
       type: "start_run",
-      config: { seed, lastWave: 1, shopAfterLastWave: true, levelUpEnabled: false },
+      config: { seed, ...runRules(params, content.waves.length) },
     });
   };
 

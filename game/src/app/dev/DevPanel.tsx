@@ -6,7 +6,7 @@ import type { EventLog } from "./eventLog";
 export function DevPanel({ snapshot, settings, actions, eventLog }: GameUiProps & { eventLog: EventLog }) {
   const [lastResult, setLastResult] = useState("");
   const logText = useSyncExternalStore(eventLog.subscribe, eventLog.getText);
-  const { hud, shop, phase } = snapshot;
+  const { hud, shop, phase, upgrade, result } = snapshot;
   const run = (command: Parameters<typeof actions.dispatch>[0]) => {
     const result: CommandResult = actions.dispatch(command);
     if (!result.ok) actions.cue("denied");
@@ -16,7 +16,7 @@ export function DevPanel({ snapshot, settings, actions, eventLog }: GameUiProps 
     <aside className="dev-panel" data-testid="dev-panel">
       <b>开发面板</b>
       <div data-testid="dev-status">
-        {phase}｜血 {hud.hp}/{hud.maxHp}｜金币 {hud.gold}｜等级 {hud.level}｜剩余 {hud.secondsLeft}s
+        {phase}｜血 {hud.hp}/{hud.maxHp}｜金币 {hud.gold}｜等级 {hud.level}｜第 {hud.wave}/{hud.lastWave} 波｜剩余 {hud.secondsLeft}s
       </div>
       <div>
         <button onClick={actions.startRun}>开始 / 重开</button>
@@ -31,6 +31,22 @@ export function DevPanel({ snapshot, settings, actions, eventLog }: GameUiProps 
         <button onClick={() => actions.cue("click")}>点击声</button>
         <button onClick={() => actions.cue("denied")}>被拒声</button>
       </div>
+      {hud.bosses.map((b) => <div key={b.id}>{b.name} {b.index + 1} 号：{b.hp}/{b.maxHp}</div>)}
+      {result && (
+        <div data-testid="dev-result">
+          {result.outcome}｜{result.killedBy ? `死于 ${result.killedBy.name}` : `过波方式 ${result.clearReason}`}
+        </div>
+      )}
+      {upgrade && (
+        <div>
+          还要选 {upgrade.remaining} 次：
+          {upgrade.options.map((o) => (
+            <button key={o.index} onClick={() => run({ type: "choose_upgrade", index: o.index })}>
+              {o.icon}{o.name} {o.valueText}（{o.tier} 阶）
+            </button>
+          ))}
+        </div>
+      )}
       {shop && (
         <>
           {shop.cards.map((card) => (

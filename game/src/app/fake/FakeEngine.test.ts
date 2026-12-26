@@ -1,11 +1,12 @@
 import { expect, test } from "vitest";
-import type { CardIndex, GameEvent, GamePhase, SlotIndex } from "../../contract/types";
+import type { CardIndex, GameEvent, GamePhase, InputFrame, RunConfig, SlotIndex } from "../../contract/types";
+import { WALKABLE } from "../../contract/types";
 import { type Scene, SCENES } from "../params";
 import { ITEM_IDS, ITEMS, WEAPON_IDS, WEAPONS } from "./catalog";
 import { createFakeEngine } from "./FakeEngine";
 
-const config = { seed: 3, lastWave: 1, shopAfterLastWave: true, levelUpEnabled: false };
-const idle = { moveX: 0, moveY: 0, pointer: null, dash: false };
+const config: RunConfig = { seed: 3, lastWave: 5, shopAfterLastWave: false, levelUpEnabled: true };
+const idle: InputFrame = { moveX: 0, moveY: 0, pointer: null, dash: false };
 
 function open(scene: Scene | null) {
   const engine = createFakeEngine(scene);
@@ -14,7 +15,12 @@ function open(scene: Scene | null) {
   if (result.ok) events.push(...result.events);
   return {
     engine, events,
-    run(ticks: number) { for (let i = 0; i < ticks; i++) events.push(...engine.step(idle)); },
+    run(ticks: number, input = idle) { for (let i = 0; i < ticks; i++) events.push(...engine.step(input)); },
+    do(command: Parameters<typeof engine.dispatch>[0]) {
+      const r = engine.dispatch(command);
+      expect(r.ok).toBe(true);
+      if (r.ok) events.push(...r.events);
+    },
     phase: () => engine.getState().phase,
   };
 }
@@ -22,8 +28,10 @@ const count = (events: GameEvent[], type: GameEvent["type"]) => events.filter((e
 
 test("每个场景直达对应阶段，事件里的阶段首尾相接，状态是纯 JSON", () => {
   const expected: Record<Scene, GamePhase> = {
-    battle: "playing", stress: "playing", sweep: "playing", shop: "shop", "shop-full": "shop",
-    "shop-poor": "shop", victory: "victory", gameover: "gameover",
+    battle: "playing", mobs: "playing", weapons: "playing", "weapons-red": "playing", bullets: "playing",
+    grok: "playing", gemini: "playing", stress: "playing", sweep: "playing", levelup: "levelup",
+    shop: "shop", "shop-full": "shop", "shop-poor": "shop", victory: "victory",
+    "victory-timeout": "victory", gameover: "gameover", "gameover-boss": "gameover",
   };
   for (const scene of SCENES) {
     const s = open(scene);
@@ -59,16 +67,17 @@ test("战斗场景 60 秒内始终可看，并产生画面和声音要用的事�
   expect(s.events.some((e) => e.type === "enemy_hit" && e.crit)).toBe(true);
 });
 
-test("压力场景 60 秒内恒为 60 怪、150 弹、100 掉落", () => {
+test("压力场景 60 秒内同屏数量恒在上限：60 杂兵、双子、10 炮台、150 弹、200 掉落", () => {
   const s = open("stress");
   for (let i = 0; i < 3600; i++) {
     s.run(1);
-    const { enemies, projectiles, pickups, phase } = s.engine.getState();
-    expect([enemies.length, projectiles.length, pickups.length, phase]).toEqual([60, 150, 100, "playing"]);
+    const { enemies, turrets, projectiles, pickups, phase } = s.engine.getState();
+    expect([enemies.length, turrets.length, projectiles.length, pickups.length, phase])
+      .toEqual([62, 10, 150, 200, "playing"]);
   }
 });
 
-test("吸豆：清场、54 tick 内全部入账、进商店", () => {
+test("吸豆：清场、54 tick 内全部入账、有升级先去升级", () => {
   const s = open("sweep");
   while (s.phase() === "playing") s.run(1);
   const { enemies, projectiles, spawnMarkers, pickups } = s.engine.getState();
@@ -77,7 +86,7 @@ test("吸豆：清场、54 tick 内全部入账、进商店", () => {
   s.run(53);
   expect(s.phase()).toBe("wave_sweep");
   s.run(1);
-  expect(s.phase()).toBe("shop");
+  expect(s.phase()).toBe("levelup");
   expect(s.engine.getState().pickups.length).toBe(0);
   expect(count(s.events, "wave_cleared")).toBe(1);
 });
@@ -85,6 +94,8 @@ test("吸豆：清场、54 tick 内全部入账、进商店", () => {
 test("正常一局：站着不动会阵亡，重开后状态干净", () => {
   const s = open(null);
   s.run(1600);
+  // 死因要和最后一次受伤对得上
+  expect(s.engine.getUiSnapshot().result?.killedBy).toEqual({ enemyId: "popup_bug", name: "弹窗虫" });
   expect(s.phase()).toBe("gameover");
   expect(s.engine.getUiSnapshot().result?.outcome).toBe("gameover");
   s.engine.dispatch({ type: "start_run", config });
@@ -128,7 +139,7 @@ test("商店快照里的 Block 等于实际操作的结果，三种场景覆盖�
   expect(weapons.size).toBe(4);
 });
 
-test("满槽场景：四行数值的卡、直购升阶、一键合并、离开后通关", () => {
+test("满槽场景：四行数值的卡、直购升阶、一键合并、离开后进第 5 波", () => {
   const { engine } = open("shop-full");
   const cards = engine.getUiSnapshot().shop!.cards;
   expect(cards.map((c) => c.statLines.length)).toEqual([4, 4, 2]);
@@ -139,8 +150,9 @@ test("满槽场景：四行数值的卡、直购升阶、一键合并、离开�
   expect(engine.dispatch({ type: "merge_all" }).ok).toBe(true);
   expect(engine.getState().weapons[0]).toMatchObject({ weaponId: "whale_gun", tier: 2 });
   expect(engine.getState().weapons[1]).toBeNull();
-  engine.dispatch({ type: "leave_shop" });
-  expect(engine.getUiSnapshot().result?.outcome).toBe("victory");
+  const left = engine.dispatch({ type: "leave_shop" });
+  expect(left.ok && left.events.map((e) => e.type)).toEqual(["phase_changed", "wave_started"]);
+  expect(engine.getState()).toMatchObject({ phase: "playing", wave: { wave: 5, clearReason: null } });
 });
 
 test("无可见变化时快照是同一引用，旧快照不被改动", () => {
@@ -183,4 +195,161 @@ test("新建的敌人、弹丸、掉落在当 tick 的 prev 等于当前位置",
     }
   }
   for (const n of Object.values(born)) expect(n).toBeGreaterThan(0);
+});
+
+const has = (events: GameEvent[], match: Partial<Record<string, unknown>>) =>
+  events.some((e) => Object.entries(match).every(([k, v]) => (e as unknown as Record<string, unknown>)[k] === v));
+
+test("三种杂兵都会出场、开火；四种武器都会开火命中，红阶射线带爆破", () => {
+  const mobs = open("mobs");
+  mobs.run(1200);
+  for (const enemyId of ["popup_bug", "ad_turret", "fat_slime"]) {
+    expect(has(mobs.events, { type: "enemy_spawned", enemyId }), enemyId).toBe(true);
+  }
+  expect(has(mobs.events, { type: "enemy_fired", enemyId: "ad_turret" })).toBe(true);
+  for (const scene of ["weapons", "weapons-red"] as const) {
+    const s = open(scene);
+    let returning = false;
+    let turrets = 0;
+    for (let i = 0; i < 1200; i++) {
+      s.run(1);
+      const state = s.engine.getState();
+      returning ||= state.projectiles.some((b) => b.kind === "boomerang" && b.returning);
+      turrets = Math.max(turrets, state.turrets.length);
+    }
+    expect(returning).toBe(true);
+    expect(turrets).toBeGreaterThan(1);
+    for (const weaponId of ["think_ray", "boom_whale", "mini_turret"]) {
+      expect(has(s.events, { type: "weapon_fired", weaponId }), weaponId).toBe(true);
+      expect(has(s.events, { type: "enemy_hit", weaponId }), weaponId).toBe(true);
+    }
+    expect(count(s.events, "turret_fired")).toBeGreaterThan(0);
+    expect(count(s.events, "explosion") > 0).toBe(scene === "weapons-red");
+  }
+});
+
+test("弹幕场景：稳定后敌弹密集，同时有不少友方弹丸", () => {
+  const s = open("bullets");
+  s.run(600);
+  let enemy = 0;
+  let friendly = 0;
+  for (let i = 0; i < 1200; i++) {
+    s.run(1);
+    const { projectiles } = s.engine.getState();
+    const n = projectiles.filter((b) => b.faction === "enemy").length;
+    enemy += n / 1200;
+    friendly = Math.max(friendly, projectiles.length - n);
+  }
+  expect(enemy).toBeGreaterThan(30);
+  expect(friendly).toBeGreaterThan(12);
+});
+
+test("Grok：四个动作循环，冲锋走在红线里且不出界，被打死爆 10 枚金币后重新出场", () => {
+  const s = open("grok");
+  const actions = new Set<string>();
+  let line: { x1: number; y1: number; x2: number; y2: number } | null = null;
+  let dashes = 0;
+  for (let i = 0; i < 3600; i++) {
+    s.run(1);
+    const { enemies, telegraphs } = s.engine.getState();
+    const boss = enemies.find((e) => e.enemyId === "grok_elite");
+    if (telegraphs[0]) line = { ...telegraphs[0] };
+    expect(telegraphs.length).toBe(boss?.action === "aim" ? 1 : 0);
+    if (!boss) continue;
+    actions.add(boss.action);
+    expect(boss.x).toBeGreaterThanOrEqual(WALKABLE.minX - 1e-6);
+    expect(boss.y).toBeLessThanOrEqual(WALKABLE.maxY + 1e-6);
+    if (boss.action === "rest" && boss.actionTicks === 42 && line) {
+      expect(Math.hypot(boss.x - line.x2, boss.y - line.y2)).toBeLessThan(0.01);
+      dashes++;
+    }
+  }
+  expect(dashes).toBeGreaterThan(1);
+  expect([...actions].sort()).toEqual(["aim", "dash", "move", "rest"]);
+  expect(has(s.events, { type: "enemy_killed", enemyId: "grok_elite" })).toBe(true);
+  expect(s.events.filter((e) => e.type === "enemy_spawned" && e.enemyId === "grok_elite").length).toBeGreaterThan(1);
+});
+
+test("双子：扇形星弹、一条换位预警线、换到对方的位置；死一只后不再换位，另一只编号不变", () => {
+  const s = open("gemini");
+  let ends: number[] | null = null;
+  let swaps = 0;
+  let solo = false;
+  for (let i = 0; i < 4800; i++) {
+    const before = s.events.length;
+    s.run(1);
+    const { enemies, telegraphs } = s.engine.getState();
+    const twins = enemies.filter((e) => e.enemyId === "gemini_twin");
+    const { bosses } = s.engine.getUiSnapshot().hud;
+    expect(bosses.map((b) => b.index)).toEqual(twins.map((e) => e.bossIndex).sort());
+    const [a, b] = twins;
+    if (telegraphs[0]) {
+      expect(telegraphs.length).toBe(1);
+      const t = telegraphs[0];
+      ends = [t.x1, t.y1, t.x2, t.y2];
+      expect(ends).toEqual([a!.x, a!.y, b!.x, b!.y]);
+    }
+    const now = s.events.slice(before);
+    if (now.some((e) => e.type === "boss_dashed")) expect(now.filter((e) => e.type === "boss_dashed").length).toBe(2);
+    if (a && b && a.action === "dash" && a.actionTicks === 1 && ends) {
+      s.run(1);
+      const pos = s.engine.getState().enemies.filter((e) => e.enemyId === "gemini_twin");
+      if (pos.length === 2) {
+        [pos[1]!.x, pos[1]!.y, pos[0]!.x, pos[0]!.y].forEach((v, k) => expect(v).toBeCloseTo(ends![k]!, 3));
+        swaps++;
+      }
+    }
+    if (twins.length === 1 && telegraphs.length === 0) solo = true;
+  }
+  expect(swaps).toBeGreaterThan(0);
+  expect(solo).toBe(true);
+  expect(has(s.events, { type: "enemy_fired", enemyId: "gemini_twin" })).toBe(true);
+});
+
+test("升级场景：选三次、每次文字齐全，选完进商店，再进下一波", () => {
+  const s = open("levelup");
+  for (const remaining of [3, 2, 1]) {
+    const { upgrade, stats } = s.engine.getUiSnapshot();
+    expect(upgrade!.remaining).toBe(remaining);
+    expect(new Set(upgrade!.options.map((o) => o.stat)).size).toBe(3);
+    for (const o of upgrade!.options) {
+      const percent = o.stat !== "maxHp" && o.stat !== "pickupRadius";
+      expect(o.valueText).toBe(`+${o.value}${percent ? "%" : ""}`);
+    }
+    s.do({ type: "choose_upgrade", index: 0 });
+    expect(s.engine.getUiSnapshot().stats).not.toEqual(stats);
+  }
+  expect(s.engine.getUiSnapshot()).toMatchObject({ phase: "shop", upgrade: null, shop: { isFinalShop: false } });
+  s.do({ type: "leave_shop" });
+  expect(s.engine.getUiSnapshot().hud).toMatchObject({ wave: 4, lastWave: 5 });
+});
+
+test("两种通关、两种阵亡的结算信息", () => {
+  const result = (scene: Scene) => open(scene).engine.getUiSnapshot().result;
+  expect(result("victory")).toMatchObject({ clearReason: "bosses_dead", killedBy: null });
+  expect(result("victory-timeout")).toMatchObject({ clearReason: "timeout", killedBy: null });
+  expect(result("gameover")).toMatchObject({ clearReason: null, killedBy: { name: "弹窗虫" } });
+  expect(result("gameover-boss")).toMatchObject({ clearReason: null, killedBy: { name: "Gemini 双子" } });
+});
+
+test("从标题能连续走完 5 波，最后直接通关，不进商店", () => {
+  const s = open(null);
+  const circle = (i: number): InputFrame => ({ ...idle, moveX: Math.sin(i / 40), moveY: Math.cos(i / 40), dash: i % 180 === 0 });
+  let retries = 0;
+  for (let i = 0; i < 40000 && s.phase() !== "victory"; i++) {
+    const phase = s.phase();
+    if (phase === "levelup") s.do({ type: "choose_upgrade", index: 0 });
+    else if (phase === "shop") {
+      s.engine.dispatch({ type: "buy_card", index: 0 });
+      s.engine.dispatch({ type: "merge_all" });
+      s.do({ type: "leave_shop" });
+    } else if (phase === "gameover") {
+      // 假引擎不保证难度，死了就换种子再来
+      s.do({ type: "start_run", config: { ...config, seed: 100 + ++retries } });
+    } else s.run(1, circle(i));
+  }
+  expect(s.phase()).toBe("victory");
+  const lastRun = s.events.slice(s.events.map((e) => e.type).lastIndexOf("run_started"));
+  expect(lastRun.flatMap((e) => (e.type === "wave_started" ? [e.wave] : []))).toEqual([1, 2, 3, 4, 5]);
+  expect(lastRun.at(-1)).toEqual({ type: "phase_changed", from: "wave_sweep", to: "victory" });
 });

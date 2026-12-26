@@ -1,0 +1,51 @@
+/**
+ * 契约 v1.2 随占位值一起合入：引擎里的 killedBy、clearReason、bossIndex 先填了 0 或 null。
+ * 玩法程序把第 2 波、第 5 波录进内容表后，下面的用例自动启用；忘了换成真实值就会失败。
+ */
+import { expect, test } from "vitest";
+import type { GameContent, GameEngine, InputFrame } from "../contract/types";
+import { gameContent } from "../data";
+import { createEngine } from "../engine";
+import { singleWaveContent } from "./runtime";
+
+const idle: InputFrame = { moveX: 0, moveY: 0, pointer: null, dash: false };
+const full = { seed: 1, shopAfterLastWave: false, levelUpEnabled: true };
+const waveCount = gameContent.waves.length;
+
+function start(content: GameContent, lastWave = 1): GameEngine {
+  const engine = createEngine(content);
+  expect(engine.dispatch({ type: "start_run", config: { ...full, lastWave } }).ok).toBe(true);
+  return engine;
+}
+function finish(engine: GameEngine) {
+  for (let i = 0; i < 6000 && ["playing", "wave_sweep"].includes(engine.getState().phase); i++) engine.step(idle);
+  return engine.getUiSnapshot();
+}
+const withHero = (content: GameContent, stats: Partial<GameContent["hero"]["baseStats"]>): GameContent =>
+  ({ ...content, hero: { ...content.hero, baseStats: { ...content.hero.baseStats, ...stats } } });
+
+test.runIf(waveCount >= 2)("第 2 批起：阵亡写明被谁击倒，撑满时间写明过波方式", () => {
+  const dead = finish(start(withHero(gameContent, { maxHp: 1 })));
+  expect(dead.result).toMatchObject({
+    outcome: "gameover", killedBy: { enemyId: "popup_bug", name: "弹窗虫" }, clearReason: null,
+  });
+  const alive = finish(start(withHero(gameContent, { maxHp: 99999 })));
+  expect(alive.result).toMatchObject({ outcome: "victory", killedBy: null, clearReason: "timeout" });
+});
+
+test.runIf(waveCount >= 5)("第 5 波：双子编号 0 和 1，血条带名字，全灭后写明 bosses_dead", () => {
+  const content = singleWaveContent(gameContent, 5);
+  const engine = start(withHero(content, { maxHp: 99999, damagePct: 900 }));
+  let seen: unknown[] = [];
+  for (let i = 0; i < 6000 && engine.getState().phase === "playing"; i++) {
+    engine.step(idle);
+    const { bosses } = engine.getUiSnapshot().hud;
+    if (bosses.length === 2) seen = bosses.map(({ index, name }) => [index, name]);
+  }
+  expect(seen).toEqual([[0, "Gemini 双子"], [1, "Gemini 双子"]]);
+  expect(finish(engine).result).toMatchObject({ outcome: "victory", clearReason: "bosses_dead" });
+});
+
+test("内容表录了几波，完整版规则就能开几波", () => {
+  for (let wave = 1; wave <= waveCount; wave++) start(gameContent, wave);
+});

@@ -1,8 +1,9 @@
 import type {
-  CardIndex, CardView, GameState, ResultView, ShopView, SlotIndex, UiSnapshot, WeaponId,
+  BossId, CardIndex, CardView, GameState, ResultView, ShopView, SlotIndex, UiSnapshot, UpgradeView, WeaponId,
 } from "../../contract/types";
 import { TICKS_PER_SECOND } from "../../contract/types";
-import { ITEMS, rerollPrice, WEAPONS } from "./catalog";
+import { ENEMIES, ITEMS, rerollPrice, UPGRADES, WEAPONS } from "./catalog";
+import { isBoss } from "./enemies";
 import { cardPrice, directMergeSlot, mergeTargets, shopBlock } from "./shop";
 
 export const DASH_COOLDOWN_TICKS = 3 * TICKS_PER_SECOND;
@@ -34,7 +35,17 @@ function shopView(state: GameState): ShopView {
     rerollPrice: rerollPrice(state.shop!.rerollCount),
     rerollBlock: shopBlock(state, { type: "reroll_shop" }),
     canMergeAll: shopBlock(state, { type: "merge_all" }) === null,
-    isFinalShop: true,
+    isFinalShop: state.wave.wave === state.config?.lastWave,
+  };
+}
+
+function upgradeView(state: GameState): UpgradeView {
+  return {
+    remaining: state.pendingLevelUps,
+    options: state.upgradeOptions!.map(({ stat, tier, value }, i) => {
+      const { name, icon, suffix } = UPGRADES[stat];
+      return { index: i as CardIndex, name, icon, stat, tier, value, valueText: `+${value}${suffix}` };
+    }),
   };
 }
 
@@ -50,6 +61,9 @@ function resultView(state: GameState, outcome: ResultView["outcome"]): ResultVie
     goldCollected: stats.goldCollected,
     level: state.level,
     dashCount: stats.dashCount,
+    killedBy: outcome === "gameover" && stats.killedBy !== null
+      ? { enemyId: stats.killedBy, name: ENEMIES[stats.killedBy].name } : null,
+    clearReason: outcome === "victory" ? state.wave.clearReason : null,
     topWeapon: damage > 0 ? { weaponId, name: WEAPONS[weaponId].name, damage } : null,
   };
 }
@@ -67,10 +81,14 @@ export function buildSnapshot(state: GameState): UiSnapshot {
       xpNeed: state.xpNeed,
       gold: state.gold,
       wave: state.wave.wave,
-      lastWave: state.config?.lastWave ?? 1,
+      lastWave: state.config?.lastWave ?? 5,
       secondsLeft: Math.ceil(state.wave.ticksLeft / TICKS_PER_SECOND),
       dashCooldownRatio: player.dashCooldownTicks / DASH_COOLDOWN_TICKS,
-      bosses: [],
+      bosses: state.enemies.filter((e) => isBoss(e.enemyId))
+        .sort((a, b) => a.bossIndex - b.bossIndex)
+        .map(({ id, enemyId, bossIndex, hp, maxHp }) => ({
+          id, enemyId: enemyId as BossId, index: bossIndex, name: ENEMIES[enemyId].name, hp, maxHp,
+        })),
     },
     stats: {
       maxHp: player.stats.maxHp,
@@ -90,7 +108,7 @@ export function buildSnapshot(state: GameState): UiSnapshot {
       sellBlock: shopBlock(state, { type: "sell_weapon", slot: i as SlotIndex }),
       mergeWith: mergeTargets(state, i),
     }),
-    upgrade: null,
+    upgrade: phase === "levelup" ? upgradeView(state) : null,
     shop: phase === "shop" ? shopView(state) : null,
     result: phase === "victory" || phase === "gameover" ? resultView(state, phase) : null,
   };

@@ -1,118 +1,212 @@
-import type { GameEvent, GamePhase, ShopCardState, Tier, WeaponId, WeaponSlots } from "../../contract/types";
-import { WALKABLE } from "../../contract/types";
+import type {
+  BossId, EnemyId, GameEvent, GamePhase, ShopCardState, Tier, WaveClearReason, WeaponId, WeaponSlots,
+} from "../../contract/types";
 import type { Scene } from "../params";
-import { addBug, addMarker, addPickup, addProjectile, type Battle, farPoint, xpNeed } from "./battle";
+import { addMarker, type Battle, STRESS, warnBoss, xpNeed } from "./battle";
+import { ENEMIES, upgradeOption } from "./catalog";
+import { addEnemy } from "./enemies";
+import { addPickup, body, farPoint, randomPoint } from "./geometry";
+import { addShot } from "./projectiles";
 
-const slots = (...list: ([WeaponId, Tier] | null)[]) =>
+type SlotSpec = [WeaponId, Tier];
+const slots = (...list: SlotSpec[]) =>
   Array.from({ length: 6 }, (_, i) => {
     const entry = list[i];
     return entry ? { weaponId: entry[0], tier: entry[1], cooldownTicks: 5 * i } : null;
   }) as WeaponSlots;
 const weapon = (weaponId: WeaponId, tier: Tier, sold = false): ShopCardState =>
   ({ kind: "weapon", weaponId, tier, sold });
+const MOBS = ["popup_bug", "ad_turret", "fat_slime"] as const;
+const RED: SlotSpec[] = [
+  ["whale_gun", 4], ["think_ray", 4], ["boom_whale", 4], ["mini_turret", 4], ["mini_turret", 4], ["whale_gun", 4],
+];
 
 /** 把刚开好的一局改成指定场景。返回补齐的事件，使事件流与最终状态对得上。 */
 export function setupScene(battle: Battle, scene: Scene): GameEvent[] {
   const { state } = battle;
   const events: GameEvent[] = [];
-  const goTo = (...phases: GamePhase[]) => {
+  const goTo = (phases: GamePhase[], reason: WaveClearReason = "timeout") => {
     for (const to of phases) {
-      if (to === "wave_sweep") events.push({ type: "wave_cleared", wave: 1, reason: "timeout" });
+      if (to === "wave_sweep") {
+        state.wave.clearReason = reason;
+        events.push({ type: "wave_cleared", wave: state.wave.wave, reason });
+      }
       events.push({ type: "phase_changed", from: state.phase, to });
       state.phase = to;
     }
   };
-  const crowd = (bugs: number, pickups: number) => {
-    for (let i = 0; i < bugs; i++) addBug(battle, farPoint(battle, 220));
-    for (let i = 0; i < pickups; i++) addPickup(battle, farPoint(battle, 130), i % 2 ? "xp" : "gold");
+  const crowd = (mobs: readonly EnemyId[], count: number, pickups = 0) => {
+    for (let i = 0; i < count; i++) addEnemy(battle, mobs[i % mobs.length]!, farPoint(battle, 220));
+    for (let i = 0; i < pickups; i++) {
+      addPickup(battle, farPoint(battle, 130), i % 2 ? "xp" : "gold", i % 2 ? 2 : 3);
+    }
   };
-  const progress = () => {
-    state.gold = 94;
-    state.level = 3;
-    state.xp = 11;
-    state.xpNeed = xpNeed(3);
-    state.stats.ticksPlayed = 1554;
-    state.stats.kills = 26;
-    state.stats.killsByEnemy.popup_bug = 26;
-    state.stats.spawnedByEnemy.popup_bug = 31;
-    state.stats.goldCollected = 94;
-    state.stats.damageByWeapon.whale_gun = 648;
-    state.stats.damageTaken = 24;
-    state.stats.dashCount = 4;
+  /** 不会死、也不会结束的战斗 */
+  const endless = (wave: number, weapons: SlotSpec[], mobs: readonly EnemyId[] | null = null) => {
+    battle.mode = "battle";
+    battle.mobs = mobs;
+    state.wave.wave = wave;
+    state.weapons = slots(...weapons);
+    state.gold = 37;
+  };
+  const bossFight = (boss: BossId, wave: number) => {
+    endless(wave, [
+      ["whale_gun", 3], ["think_ray", 2], ["boom_whale", 2], ["mini_turret", 2], ["whale_gun", 2],
+    ], ["popup_bug"]);
+    battle.maxMobs = 6;
+    battle.bossLoop = boss;
+    events.push(...warnBoss(battle, boss));
+  };
+  const progress = (wave: number, gold = 94) => {
+    state.wave.wave = wave;
     state.wave.ticksLeft = 0;
-  };
-  const shop = (gold: number, weapons: WeaponSlots, cards: [ShopCardState, ShopCardState, ShopCardState]) => {
-    progress();
     state.gold = gold;
-    state.weapons = weapons;
-    goTo("wave_sweep", "shop");
+    state.level = 2 + wave;
+    state.xp = 11;
+    state.xpNeed = xpNeed(state.level);
+    state.stats = {
+      ...state.stats, ticksPlayed: 1800 * wave, kills: 26 * wave, goldCollected: 94 * wave,
+      damageTaken: 24, dashCount: 4 * wave,
+      killsByEnemy: { ...state.stats.killsByEnemy, popup_bug: 26 * wave },
+      spawnedByEnemy: { ...state.stats.spawnedByEnemy, popup_bug: 31 * wave },
+      damageByWeapon: { whale_gun: 648 * wave, think_ray: 300 * wave, boom_whale: 200, mini_turret: 0 },
+    };
+  };
+  const shop = (
+    wave: number, gold: number, weapons: SlotSpec[], cards: [ShopCardState, ShopCardState, ShopCardState],
+  ) => {
+    progress(wave, gold);
+    state.weapons = slots(...weapons);
+    goTo(["wave_sweep", "shop"]);
     state.shop = { cards, rerollCount: 0 };
+  };
+  const die = (wave: number, killer: EnemyId) => {
+    progress(wave);
+    state.wave.ticksLeft = 420;
+    state.player.hp = 0;
+    state.stats.killedBy = killer;
+    const { x, y } = state.player;
+    const damage = killer === "gemini_twin" ? 12 : ENEMIES[killer].contact;
+    events.push({ type: "player_hit", damage, hp: 0, x, y }, { type: "player_died", x, y });
+    goTo(["gameover"]);
   };
 
   switch (scene) {
-    case "battle": {
-      battle.mode = "battle";
-      state.weapons = slots(["whale_gun", 1], ["whale_gun", 2], ["whale_gun", 3], ["whale_gun", 4]);
-      state.gold = 37;
+    case "battle":
+      endless(1, [["whale_gun", 1], ["whale_gun", 2], ["whale_gun", 3], ["whale_gun", 4]]);
+      battle.hpMul = 10;
       state.xp = 6;
-      crowd(10, 14);
-      for (let i = 0; i < 4; i++) events.push(addMarker(battle, 20 + i * 9));
-      battle.demoOrbId = addProjectile(battle, state.player, 0, true).id;
+      crowd(["popup_bug"], 10, 14);
+      for (let i = 0; i < 4; i++) events.push(addMarker(battle, "popup_bug", 20 + i * 9));
+      battle.demoOrbId = addShot(battle, "enemy_orb", state.player, 0).id;
       break;
-    }
+    case "mobs":
+      endless(3, [["whale_gun", 1], ["whale_gun", 2]], MOBS);
+      crowd(MOBS, 12);
+      break;
+    case "weapons":
+      // 白、蓝、紫都在，三把新武器各有两种品阶
+      endless(3, [
+        ["think_ray", 1], ["think_ray", 3], ["boom_whale", 1], ["boom_whale", 3], ["mini_turret", 1], ["mini_turret", 2],
+      ], MOBS);
+      battle.hpMul = 8;
+      crowd(MOBS, 12);
+      break;
+    case "weapons-red":
+      endless(5, RED, MOBS);
+      battle.hpMul = 16;
+      crowd(MOBS, 24);
+      break;
+    case "bullets":
+      // 敌弹常驻三十颗以上，自己也在猛开火，检查红弹是否仍然最清楚
+      endless(5, RED, ["ad_turret"]);
+      battle.hpMul = 60;
+      state.player.stats.attackSpeedPct = 150;
+      battle.maxMobs = 28;
+      crowd(["ad_turret"], 28);
+      for (const e of state.enemies) e.shotCooldownTicks = 1 + Math.floor(battle.random() * 156);
+      battle.bossLoop = "gemini_twin";
+      events.push(...warnBoss(battle, "gemini_twin"));
+      break;
+    case "grok":
+      bossFight("grok_elite", 4);
+      break;
+    case "gemini":
+      bossFight("gemini_twin", 5);
+      break;
     case "stress": {
       battle.mode = "stress";
-      state.weapons = slots(...Array.from({ length: 6 }, (_, i): [WeaponId, Tier] =>
-        ["whale_gun", (i % 4 + 1) as Tier]));
-      crowd(60, 100);
-      for (let i = 0; i < 150; i++) {
-        const p = {
-          x: WALKABLE.minX + battle.random() * (WALKABLE.maxX - WALKABLE.minX),
-          y: WALKABLE.minY + battle.random() * (WALKABLE.maxY - WALKABLE.minY),
-        };
-        addProjectile(battle, p, battle.random() * Math.PI * 2, i % 5 === 0, (i % 4 + 1) as Tier);
+      state.wave.wave = 5;
+      state.weapons = slots(...RED);
+      crowd(MOBS, STRESS.mobs, STRESS.pickups);
+      state.wave.bossesExpected = STRESS.bosses;
+      for (let i = 0; i < STRESS.bosses; i++) addEnemy(battle, "gemini_twin", farPoint(battle, 300));
+      for (let i = 0; i < STRESS.turrets; i++) {
+        state.turrets.push({
+          ...body(state, randomPoint(battle), 14), slot: 3, tier: (i % 4 + 1) as Tier, ticksLeft: 720,
+          cooldownTicks: 0, aimX: 1, aimY: 0,
+        });
+      }
+      const kinds = ["whale", "enemy_orb", "boomerang", "enemy_star", "turret_shot"] as const;
+      for (let i = 0; i < STRESS.projectiles; i++) {
+        addShot(battle, kinds[i % 5]!, randomPoint(battle), battle.random() * Math.PI * 2, (i % 4 + 1) as Tier);
       }
       break;
     }
     case "sweep":
-      // 留 5 秒战斗：声音要先点一下页面才能解锁
+      // 留 5 秒战斗：声音要先点一下页面才能解锁。Grok 活到最后，用来看波末淡出。
+      state.wave.wave = 4;
+      state.weapons = slots(["whale_gun", 2], ["boom_whale", 1]);
       state.wave.ticksLeft = 300;
-      crowd(12, 60);
+      battle.hpMul = 10;
+      state.wave.bossesExpected = 1;
+      addEnemy(battle, "grok_elite", { x: 160, y: 160 });
+      crowd(MOBS, 12, 60);
+      break;
+    case "levelup":
+      progress(3);
+      state.pendingLevelUps = 3;
+      goTo(["wave_sweep", "levelup"]);
+      state.upgradeOptions = [
+        upgradeOption("maxHp", 1), upgradeOption("attackSpeedPct", 2), upgradeOption("pickupRadius", 3),
+      ];
       break;
     case "shop":
-      shop(94, slots(["whale_gun", 1], ["whale_gun", 1], ["boom_whale", 2]), [
+      shop(2, 94, [["whale_gun", 1], ["whale_gun", 1], ["boom_whale", 2]], [
         weapon("whale_gun", 1), weapon("mini_turret", 2), { kind: "item", itemId: "token_hp", sold: false },
       ]);
       break;
     case "shop-full":
       // 三张卡依次是：满槽买不了、满槽直购升阶、可以买
-      shop(400, slots(
+      shop(4, 400, [
         ["whale_gun", 1], ["whale_gun", 1], ["think_ray", 4], ["boom_whale", 2], ["mini_turret", 1],
         ["boom_whale", 3],
-      ), [
+      ], [
         weapon("think_ray", 4), weapon("mini_turret", 1), { kind: "item", itemId: "big_magnet", sold: false },
       ]);
       break;
     case "shop-poor":
-      shop(5, slots(["whale_gun", 1]), [
+      shop(1, 5, [["whale_gun", 1]], [
         weapon("whale_gun", 1, true), weapon("boom_whale", 2), { kind: "item", itemId: "light_shoes", sold: false },
       ]);
       break;
     case "victory":
-      progress();
-      goTo("wave_sweep", "shop", "victory");
+    case "victory-timeout":
+      progress(5);
+      goTo(["wave_sweep", "victory"], scene === "victory" ? "bosses_dead" : "timeout");
       break;
-    case "gameover": {
-      crowd(9, 12);
-      progress();
-      state.wave.ticksLeft = 420;
-      state.stats.ticksPlayed = 1080;
-      state.player.hp = 0;
-      const { x, y } = state.player;
-      events.push({ type: "player_hit", damage: 8, hp: 0, x, y }, { type: "player_died", x, y });
-      goTo("gameover");
+    case "gameover":
+      crowd(MOBS, 9, 12);
+      die(3, "popup_bug");
       break;
-    }
+    case "gameover-boss":
+      state.wave.bossesExpected = 2;
+      addEnemy(battle, "gemini_twin", { x: 330, y: 250 });
+      addEnemy(battle, "gemini_twin", { x: 880, y: 520 });
+      crowd(MOBS, 6, 8);
+      for (let i = 0; i < 5; i++) addShot(battle, "enemy_star", { x: 500, y: 330 }, 0.4 + (i - 2) * Math.PI / 12);
+      die(5, "gemini_twin");
+      break;
   }
   return events;
 }

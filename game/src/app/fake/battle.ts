@@ -1,100 +1,94 @@
-/** 第 1 波的简化战斗：只求画面和声音的素材齐全、像真的，不保证数值和规则与真引擎一致。 */
+/** 简化战斗的主循环：只求画面和声音的素材齐全、像真的，不保证数值和规则与真引擎一致。 */
 import type {
-  EnemyState, GameEvent, GameState, InputFrame, PickupState, ProjectileState, SlotIndex, WeaponId,
+  BossId, EnemyId, GameEvent, GameState, InputFrame, WaveClearReason,
 } from "../../contract/types";
-import { ARENA_HEIGHT, ARENA_WIDTH, WALKABLE } from "../../contract/types";
-import { GUN_COOLDOWN, GUN_HITS, GUN_RADIUS, WEAPONS } from "./catalog";
+import { WALKABLE } from "../../contract/types";
+import { addEnemy, cleanTelegraphs, stepEnemies } from "./enemies";
+import { addPickup, clamp, dist, DT, farPoint } from "./geometry";
+import { hurtPlayer, moveProjectiles, stepStress } from "./projectiles";
 import { DASH_COOLDOWN_TICKS } from "./snapshot";
+import { fireWeapons, stepTurrets } from "./weapons";
 
-const DT = 1 / 60;
 const MARKER_TICKS = 48;
 const DASH_TICKS = 11;
-const KNOCKBACK_TICKS = 7;
+export const KNOCKBACK_TICKS = 7;
+const BOSS_RETURN_TICKS = 180;
 export const SWEEP_TICKS = 54;
-export const WAVE_TICKS = 1500;
+/** 每波只打 15 秒，方便很快走完五波 */
+export const WAVE_TICKS = 900;
 
-/** normal 正常打完一波；battle 不会死也不结束；stress 另外保持 60 怪 150 弹 100 掉落 */
+/** normal 正常打完一波；battle 不会死也不结束；stress 另外把同屏数量钉在上限 */
 export type BattleMode = "normal" | "battle" | "stress";
+/** stress 场景钉住的同屏数量，也是性能验收的口径 */
+export const STRESS = { mobs: 60, bosses: 2, turrets: 10, projectiles: 150, pickups: 200 };
 export interface Battle {
   state: GameState;
   mode: BattleMode;
   random: () => number;
   /** battle 场景里贴着玩家来回晃的示范弹丸，不造成伤害，只供检查层级 */
   demoOrbId: number | null;
+  /** 杂兵血量倍数。故意比 Spec 厚：站着不动也会受伤、阵亡，不用操作就能看到这两段表现 */
+  hpMul: number;
+  /** 场上杂兵上限，单看 Boss 的场景调低 */
+  maxMobs: number;
+  /** 只刷这些杂兵；null = 按波次配比 */
+  mobs: readonly EnemyId[] | null;
+  /** Boss 场景：被打死后过 3 秒重新出场 */
+  bossLoop: BossId | null;
+  bossReturnTicks: number;
 }
 
-const clamp = (v: number, min: number, max: number) => Math.min(max, Math.max(min, v));
-const dist = (a: { x: number; y: number }, b: { x: number; y: number }) =>
-  Math.hypot(a.x - b.x, a.y - b.y);
 export const xpNeed = (level: number) =>
   Math.round(14 + (level - 1) * 10 + (level - 1) ** 1.45 * 4);
 
-function randomPoint({ random }: Battle) {
-  return {
-    x: WALKABLE.minX + random() * (WALKABLE.maxX - WALKABLE.minX),
-    y: WALKABLE.minY + random() * (WALKABLE.maxY - WALKABLE.minY),
-  };
-}
-/** 离玩家够远的随机点 */
-export function farPoint(battle: Battle, min = 200) {
-  let best = randomPoint(battle);
-  for (let i = 0; i < 8 && dist(best, battle.state.player) < min; i++) {
-    const next = randomPoint(battle);
-    if (dist(next, battle.state.player) > dist(best, battle.state.player)) best = next;
-  }
-  return best;
-}
-const body = (state: GameState, p: { x: number; y: number }, radius: number) => ({
-  id: state.nextEntityId++, x: p.x, y: p.y, prevX: p.x, prevY: p.y, radius,
-});
+/** 每波的刷怪间隔（tick）与三种杂兵权重 */
+const WAVES: readonly { interval: number; weights: readonly [number, number, number] }[] = [
+  { interval: 60, weights: [100, 0, 0] },
+  { interval: 57, weights: [70, 30, 0] },
+  { interval: 50, weights: [55, 25, 20] },
+  { interval: 45, weights: [50, 30, 20] },
+  { interval: 40, weights: [45, 30, 25] },
+];
+export const waveBoss = (wave: number): BossId | null =>
+  wave === 4 ? "grok_elite" : wave === 5 ? "gemini_twin" : null;
 
-export function addBug(battle: Battle, p: { x: number; y: number }): EnemyState {
-  const { state } = battle;
-  // 故意比 Spec 的 24 血厚：站着不动也会受伤、阵亡，不用操作就能看到这两段表现
-  const hp = battle.mode === "battle" ? 240 : 72;
-  const enemy: EnemyState = {
-    ...body(state, p, 15), enemyId: "popup_bug", hp, maxHp: hp, action: "move", actionTicks: 0,
-    shotCooldownTicks: 0, dirX: 0, dirY: 0, dashSpeed: 0, swapCooldownTicks: 0,
-  };
-  state.enemies.push(enemy);
-  state.stats.spawnedByEnemy.popup_bug++;
-  return enemy;
+function rollMob({ state, mobs, random }: Battle): EnemyId {
+  if (mobs) return mobs[Math.floor(random() * mobs.length)]!;
+  const [bug, turret] = WAVES[state.wave.wave - 1]!.weights;
+  const roll = random() * 100;
+  return roll < bug ? "popup_bug" : roll < bug + turret ? "ad_turret" : "fat_slime";
 }
-export function addPickup(battle: Battle, p: { x: number; y: number }, kind: PickupState["kind"]) {
-  battle.state.pickups.push({
-    ...body(battle.state, p, 0), kind, value: kind === "xp" ? 2 : 3, attracted: false,
-  });
-}
-export function addMarker(battle: Battle, ticksLeft = MARKER_TICKS): GameEvent {
+
+export function addMarker(battle: Battle, enemyId: EnemyId, ticksLeft = MARKER_TICKS): GameEvent {
   const { state } = battle;
-  const p = farPoint(battle);
+  const p = farPoint(battle, 240);
   const id = state.nextEntityId++;
-  state.spawnMarkers.push({
-    id, enemyId: "popup_bug", ...p, ticksLeft, ticksTotal: MARKER_TICKS,
-  });
-  return { type: "spawn_warned", markerId: id, enemyId: "popup_bug", ...p };
+  state.spawnMarkers.push({ id, enemyId, ...p, ticksLeft, ticksTotal: MARKER_TICKS });
+  return { type: "spawn_warned", markerId: id, enemyId, ...p };
 }
-export function addProjectile(
-  battle: Battle, p: { x: number; y: number }, angle: number, enemy: boolean, tier: 1 | 2 | 3 | 4 = 1,
-): ProjectileState {
-  const speed = enemy ? 190 : 430;
-  const projectile: ProjectileState = {
-    ...body(battle.state, p, enemy ? 7 : GUN_RADIUS[tier - 1]!),
-    kind: enemy ? "enemy_orb" : "whale",
-    faction: enemy ? "enemy" : "player",
-    vx: Math.cos(angle) * speed,
-    vy: Math.sin(angle) * speed,
-    damage: enemy ? 10 : WEAPONS.whale_gun.damage[tier - 1]!,
-    crit: false,
-    tier: enemy ? null : tier,
-    sourceWeapon: enemy ? null : "whale_gun",
-    ticksLeft: enemy ? 6000 : 59,
-    hitsLeft: enemy ? 1 : GUN_HITS[tier - 1]!,
-    hitIds: [],
-    returning: false,
-  };
-  battle.state.projectiles.push(projectile);
-  return projectile;
+export function warnBoss(battle: Battle, enemyId: BossId): GameEvent[] {
+  const { wave } = battle.state;
+  wave.bossesExpected = enemyId === "gemini_twin" ? 2 : 1;
+  wave.bossesSpawned = 0;
+  return Array.from({ length: wave.bossesExpected }, () => addMarker(battle, enemyId));
+}
+
+/** 进入吸豆：与契约第 2 节一致，清空一切敌方与友方的战斗实体 */
+export function beginSweep({ state }: Battle, reason: WaveClearReason): GameEvent[] {
+  state.player.hp = Math.max(1, state.player.hp);
+  state.phase = "wave_sweep";
+  state.wave.sweepTicksLeft = SWEEP_TICKS;
+  state.wave.clearReason = reason;
+  state.enemies = [];
+  state.projectiles = [];
+  state.turrets = [];
+  state.spawnMarkers = [];
+  state.telegraphs = [];
+  for (const pickup of state.pickups) pickup.attracted = true;
+  return [
+    { type: "wave_cleared", wave: state.wave.wave, reason },
+    { type: "phase_changed", from: "playing", to: "wave_sweep" },
+  ];
 }
 
 export function stepPlaying(battle: Battle, input: InputFrame): GameEvent[] {
@@ -105,32 +99,37 @@ export function stepPlaying(battle: Battle, input: InputFrame): GameEvent[] {
   state.wave.ticksLeft--;
   movePlayer(state, input, events);
   stepMarkers(battle, events);
-  moveEnemies(state);
+  stepEnemies(battle, events);
   if (mode === "stress") {
     stepStress(battle, events);
   } else {
-    fireGuns(battle, events);
+    fireWeapons(battle, events);
+    stepTurrets(battle, events);
     moveProjectiles(battle, events);
   }
   hurtPlayer(battle, events);
+  state.enemies = state.enemies.filter((e) => e.hp > 0);
+  cleanTelegraphs(state);
   stepPickups(state, events, false);
-  if (mode === "stress") {
-    while (state.pickups.length < 100) {
-      addPickup(battle, farPoint(battle), state.pickups.length % 2 ? "xp" : "gold");
-    }
+  while (mode === "stress" && state.pickups.length < STRESS.pickups) {
+    addPickup(battle, farPoint(battle, 200), state.pickups.length % 2 ? "xp" : "gold", 1);
   }
 
-  if (state.wave.ticksLeft <= 0 && mode !== "normal") state.wave.ticksLeft = state.wave.ticksTotal;
-  if (state.wave.ticksLeft <= 0) {
-    state.player.hp = Math.max(1, state.player.hp);
-    state.phase = "wave_sweep";
-    state.wave.sweepTicksLeft = SWEEP_TICKS;
-    state.enemies = [];
-    state.projectiles = [];
-    state.spawnMarkers = [];
-    for (const pickup of state.pickups) pickup.attracted = true;
-    events.push({ type: "wave_cleared", wave: 1, reason: "timeout" });
-    events.push({ type: "phase_changed", from: "playing", to: "wave_sweep" });
+  const { wave } = state;
+  const bossesDead = wave.bossesExpected > 0 && wave.bossesSpawned === wave.bossesExpected &&
+    !state.enemies.some((e) => e.enemyId === "grok_elite" || e.enemyId === "gemini_twin");
+  if (mode !== "normal") {
+    if (wave.ticksLeft <= 0) wave.ticksLeft = wave.ticksTotal;
+    if (battle.bossLoop && bossesDead) {
+      wave.bossesExpected = 0;
+      battle.bossReturnTicks = BOSS_RETURN_TICKS;
+    } else if (battle.bossReturnTicks > 0 && --battle.bossReturnTicks === 0) {
+      events.push(...warnBoss(battle, battle.bossLoop!));
+    }
+  } else if (bossesDead && wave.wave === 5) {
+    events.push(...beginSweep(battle, "bosses_dead"));
+  } else if (wave.ticksLeft <= 0) {
+    events.push(...beginSweep(battle, "timeout"));
   } else if (state.player.hp <= 0) {
     state.phase = "gameover";
     events.push({ type: "player_died", x: state.player.x, y: state.player.y });
@@ -139,7 +138,7 @@ export function stepPlaying(battle: Battle, input: InputFrame): GameEvent[] {
   return events;
 }
 
-/** 返回 true 表示吸豆结束，由外层进商店 */
+/** 返回 true 表示吸豆结束，由外层决定去升级、商店还是通关 */
 export function stepSweep(battle: Battle, input: InputFrame, events: GameEvent[]): boolean {
   const { state } = battle;
   state.tick++;
@@ -199,175 +198,29 @@ function movePlayer(state: GameState, input: InputFrame, events: GameEvent[]) {
 function stepMarkers(battle: Battle, events: GameEvent[]) {
   const { state } = battle;
   const { wave } = state;
-  if (--wave.nextSpawnTicks <= 0) {
-    wave.nextSpawnTicks = 69;
+  const boss = battle.mode === "normal" ? waveBoss(wave.wave) : null;
+  if (boss && wave.ticksTotal - wave.ticksLeft === 60) events.push(...warnBoss(battle, boss));
+  if (battle.mode !== "stress" && --wave.nextSpawnTicks <= 0) {
+    wave.nextSpawnTicks = WAVES[wave.wave - 1]!.interval;
     const lastsLongEnough = battle.mode !== "normal" || wave.ticksLeft > MARKER_TICKS;
     const count = 1 + Math.floor(battle.random() * 2);
     for (let i = 0; i < count && lastsLongEnough &&
-      state.enemies.length + state.spawnMarkers.length < 60; i++) {
-      events.push(addMarker(battle));
+      state.enemies.length + state.spawnMarkers.length < battle.maxMobs; i++) {
+      events.push(addMarker(battle, rollMob(battle)));
     }
   }
   state.spawnMarkers = state.spawnMarkers.filter((marker) => {
     if (--marker.ticksLeft > 0) return true;
     if (dist(marker, state.player) < 180) {
-      const p = farPoint(battle);
+      const p = farPoint(battle, 240);
       Object.assign(marker, p, { ticksLeft: MARKER_TICKS });
       events.push({ type: "spawn_relocated", markerId: marker.id, ...p });
       return true;
     }
-    const enemy = addBug(battle, marker);
+    const enemy = addEnemy(battle, marker.enemyId, marker);
     events.push({ type: "enemy_spawned", id: enemy.id, enemyId: enemy.enemyId, x: enemy.x, y: enemy.y });
     return false;
   });
-}
-
-function moveEnemies(state: GameState) {
-  for (const e of state.enemies) {
-    const d = dist(e, state.player);
-    e.prevX = e.x;
-    e.prevY = e.y;
-    if (d > 1) {
-      e.x += (state.player.x - e.x) / d * 96 * DT;
-      e.y += (state.player.y - e.y) / d * 96 * DT;
-    }
-  }
-  for (let i = 0; i < state.enemies.length; i++) {
-    for (let j = i + 1; j < state.enemies.length; j++) {
-      const a = state.enemies[i]!;
-      const b = state.enemies[j]!;
-      const d = dist(a, b);
-      const push = (a.radius + b.radius - d) / 2;
-      if (push <= 0) continue;
-      const nx = d > 0 ? (a.x - b.x) / d : 1;
-      const ny = d > 0 ? (a.y - b.y) / d : 0;
-      a.x += nx * push;
-      a.y += ny * push;
-      b.x -= nx * push;
-      b.y -= ny * push;
-    }
-  }
-}
-
-function fireGuns(battle: Battle, events: GameEvent[]) {
-  const { state } = battle;
-  const p = state.player;
-  state.weapons.forEach((weapon, i) => {
-    if (!weapon) return;
-    if (weapon.cooldownTicks > 0) weapon.cooldownTicks--;
-    if (weapon.cooldownTicks > 0 || weapon.weaponId !== "whale_gun") return;
-    let target: EnemyState | null = null;
-    for (const e of state.enemies) if (!target || dist(e, p) < dist(target, p)) target = e;
-    if (!target || dist(target, p) > 420) return;
-    const crit = battle.random() * 100 < p.stats.critChance;
-    const shot = addProjectile(
-      battle, p, Math.atan2(target.y - p.y, target.x - p.x), false, weapon.tier,
-    );
-    shot.crit = crit;
-    shot.damage = Math.round(shot.damage * (1 + p.stats.damagePct / 100) * (crit ? 1.7 : 1));
-    weapon.cooldownTicks = Math.round(
-      GUN_COOLDOWN[weapon.tier - 1]! / (1 + p.stats.attackSpeedPct / 100) * 60,
-    );
-    events.push({
-      type: "weapon_fired", weaponId: "whale_gun", tier: weapon.tier, slot: i as SlotIndex,
-      x: p.x, y: p.y, targetX: target.x, targetY: target.y,
-    });
-  });
-}
-
-function hitEnemy(
-  battle: Battle, e: EnemyState, damage: number, crit: boolean, weaponId: WeaponId, events: GameEvent[],
-) {
-  const { state } = battle;
-  e.hp = Math.max(0, e.hp - damage);
-  state.stats.damageByWeapon[weaponId] += damage;
-  events.push({
-    type: "enemy_hit", id: e.id, enemyId: e.enemyId, x: e.x, y: e.y, damage, crit, weaponId,
-  });
-  if (e.hp > 0) return;
-  state.stats.kills++;
-  state.stats.killsByEnemy[e.enemyId]++;
-  events.push({ type: "enemy_killed", id: e.id, enemyId: e.enemyId, x: e.x, y: e.y });
-  for (const kind of ["xp", "gold"] as const) {
-    addPickup(battle, {
-      x: clamp(e.x + (battle.random() - 0.5) * 30, WALKABLE.minX, WALKABLE.maxX),
-      y: clamp(e.y + (battle.random() - 0.5) * 30, WALKABLE.minY, WALKABLE.maxY),
-    }, kind);
-  }
-}
-
-function moveProjectiles(battle: Battle, events: GameEvent[]) {
-  const { state } = battle;
-  state.projectiles = state.projectiles.filter((shot) => {
-    shot.prevX = shot.x;
-    shot.prevY = shot.y;
-    if (shot.id === battle.demoOrbId) {
-      shot.x = state.player.x + 26 * Math.sin(state.tick / 40);
-      shot.y = state.player.y;
-      return true;
-    }
-    shot.x += shot.vx * DT;
-    shot.y += shot.vy * DT;
-    for (const e of state.enemies) {
-      if (shot.hitsLeft === 0) break;
-      if (e.hp <= 0 || shot.hitIds.includes(e.id) || dist(shot, e) > shot.radius + e.radius) continue;
-      shot.hitIds.push(e.id);
-      if (shot.hitsLeft !== null) shot.hitsLeft--;
-      hitEnemy(battle, e, shot.damage, shot.crit, "whale_gun", events);
-    }
-    return shot.hitsLeft !== 0 && --shot.ticksLeft > 0;
-  });
-  state.enemies = state.enemies.filter((e) => e.hp > 0);
-}
-
-/** 弹丸穿来穿去不消失；命中只出事件不扣血，数量因此保持恒定 */
-function stepStress(battle: Battle, events: GameEvent[]) {
-  const { state, random } = battle;
-  for (const shot of state.projectiles) {
-    shot.prevX = shot.x;
-    shot.prevY = shot.y;
-    shot.x += shot.vx * DT;
-    shot.y += shot.vy * DT;
-    if (shot.x < 0 || shot.x > ARENA_WIDTH || shot.y < 0 || shot.y > ARENA_HEIGHT) {
-      shot.x = shot.prevX = (shot.x + ARENA_WIDTH) % ARENA_WIDTH;
-      shot.y = shot.prevY = (shot.y + ARENA_HEIGHT) % ARENA_HEIGHT;
-    }
-  }
-  if (state.tick % 4 === 0) {
-    const e = state.enemies[Math.floor(random() * state.enemies.length)]!;
-    const crit = random() < 0.2;
-    events.push({
-      type: "enemy_hit", id: e.id, enemyId: e.enemyId, x: e.x, y: e.y,
-      damage: crit ? 31 : 18, crit, weaponId: "whale_gun",
-    });
-  }
-  if (state.tick % 8 === 0) {
-    const { x, y } = state.player;
-    const target = state.enemies[0]!;
-    events.push({
-      type: "weapon_fired", weaponId: "whale_gun", tier: 1, slot: 0, x, y,
-      targetX: target.x, targetY: target.y,
-    });
-  }
-}
-
-function hurtPlayer(battle: Battle, events: GameEvent[]) {
-  const { state, mode } = battle;
-  const p = state.player;
-  if (p.invulnTicks > 0 || p.dashTicks > 0) return;
-  const source = state.enemies.find((e) => dist(e, p) < e.radius + p.radius);
-  if (!source) return;
-  const d = dist(source, p);
-  p.hp = Math.max(0, p.hp - 8);
-  if (p.hp === 0 && mode !== "normal") p.hp = p.stats.maxHp;
-  p.invulnTicks = 39;
-  p.knockbackTicks = KNOCKBACK_TICKS;
-  p.knockbackDirX = d > 0 ? (p.x - source.x) / d : 1;
-  p.knockbackDirY = d > 0 ? (p.y - source.y) / d : 0;
-  state.stats.damageTaken += 8;
-  // 与契约一致：同 tick 过波时保底 1 血
-  const hp = state.wave.ticksLeft <= 0 ? Math.max(1, p.hp) : p.hp;
-  events.push({ type: "player_hit", damage: 8, hp, x: p.x, y: p.y });
 }
 
 function stepPickups(state: GameState, events: GameEvent[], sweeping: boolean) {
@@ -397,6 +250,7 @@ function stepPickups(state: GameState, events: GameEvent[], sweeping: boolean) {
         state.xp -= state.xpNeed;
         state.level++;
         state.xpNeed = xpNeed(state.level);
+        if (state.config?.levelUpEnabled) state.pendingLevelUps++;
         events.push({ type: "level_gained", level: state.level });
       }
     }
