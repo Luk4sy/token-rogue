@@ -88,7 +88,7 @@ class FakeOscillatorNode extends FakeAudioNode {
 
 class FakeAudioContext {
   currentTime = 0;
-  state: AudioContextState = "suspended";
+  state: AudioContextState | "interrupted" = "suspended";
   readonly destination = new FakeAudioNode();
   readonly gains: FakeGainNode[] = [];
   readonly compressors: FakeCompressorNode[] = [];
@@ -239,6 +239,33 @@ describe("SoundPlayer（灰盒合成音效）", () => {
     expect(ctx.resumeCalls).toBe(1);
     expect(ctx.compressors.length).toBeGreaterThanOrEqual(1);
     expect(ctx.hasPathToDestination(ctx.compressors[0]!)).toBe(true);
+
+    player.destroy();
+  });
+
+  test("unlock 在 Safari interrupted 状态也会调用 resume 恢复，running 与 closed 不重复恢复", () => {
+    const mock = installFakeAudioContext();
+    const player = createSoundPlayer();
+
+    player.unlock();
+    const ctx = mock.latest();
+    expect(ctx.state).toBe("running");
+    expect(ctx.resumeCalls).toBe(1);
+
+    // 模拟 Safari 被来电/系统打断进入 interrupted
+    ctx.state = "interrupted";
+    player.unlock();
+    expect(ctx.resumeCalls).toBe(2);
+    expect(ctx.state).toBe("running");
+
+    // 已在 running 状态时不重复调用 resume
+    player.unlock();
+    expect(ctx.resumeCalls).toBe(2);
+
+    // 外部已关闭时也不调用 resume
+    ctx.state = "closed";
+    player.unlock();
+    expect(ctx.resumeCalls).toBe(2);
 
     player.destroy();
   });

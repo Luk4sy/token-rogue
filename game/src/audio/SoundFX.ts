@@ -339,7 +339,8 @@ export function createWebAudioSoundPlayer(): SoundPlayer {
       unlocked = true;
       if (!ensureContext() || !ctx) return;
       applyMasterGain();
-      if (ctx.state === "suspended") {
+      // 除 suspended 外，Safari 来电等打断后的 interrupted 状态也需要 resume 恢复
+      if (ctx.state !== "running" && ctx.state !== "closed") {
         void Promise.resolve(ctx.resume()).catch(() => {});
       }
     },
