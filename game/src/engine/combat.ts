@@ -59,6 +59,8 @@ function hit(
   events.push({ type: "enemy_hit", ...info, damage, crit, weaponId });
   if (e.hp === 0) {
     events.push({ type: "enemy_killed", ...info });
+    if (e.enemyId === "grok_elite")
+      s.telegraphs = s.telegraphs.filter((t) => t.ownerId !== e.id);
     s.stats.kills++;
     s.stats.killsByEnemy[e.enemyId]++;
     drop(f, e);
