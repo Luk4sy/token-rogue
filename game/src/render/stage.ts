@@ -6,6 +6,7 @@ import { isMob } from "./mobAtlas";
 import { Mobs } from "./mobs";
 import { type Hero, PlainHero } from "./plainHero";
 import { Ball, Dart, Shots } from "./shots";
+import { Spirit } from "./spirit";
 import { WaterFx } from "./waterFx";
 import { Application, BitmapText, Container, Graphics, Sprite, type Texture } from "pixi.js";
 import type {
@@ -176,6 +177,7 @@ export function createPixiStage(options: PixiStageOptions = {}): StageRenderer {
   let mobs: Mobs | null = null;
   let shots: Shots | null = null;
   let water: WaterFx | null = null;
+  let spirit: Spirit | null = null;
   let enemyPool: SpritePool | null = null;
   let enemyOverlayPool: SpritePool | null = null;
   let weaponSprites: Sprite[] = [];
@@ -975,6 +977,7 @@ export function createPixiStage(options: PixiStageOptions = {}): StageRenderer {
       if (textures.whales) {
         shots = new Shots(textures.whales, { whale: (atlas) => new Dart(atlas), boomerang: (atlas) => new Ball(atlas) });
         water = new WaterFx(textures.whales, shots);
+        spirit = new Spirit(textures.whales);
         fx.wetHits.add("whale_gun").add("boom_whale");
         playerProjLayer.addChild(shots.view);
       }
@@ -1044,6 +1047,7 @@ export function createPixiStage(options: PixiStageOptions = {}): StageRenderer {
 
       arenaRoot.addChild(
         floorLayer,
+        ...(spirit ? [spirit.view] : []),
         telegraphLayer,
         pickupLayer,
         turretLayer,
@@ -1097,6 +1101,7 @@ export function createPixiStage(options: PixiStageOptions = {}): StageRenderer {
       if (hero) leanBody(hero.motion.lean.value);
       shots?.update(frame, playerX, playerY);
       water?.play(frame, playerX, playerY);
+      spirit?.update(frame, playerX, playerY);
       renderBeamsAndExplosions();
       mobs?.update(frame, playerX, playerY);
       renderEnemies(state, alpha, playerX, playerY);
@@ -1120,6 +1125,7 @@ export function createPixiStage(options: PixiStageOptions = {}): StageRenderer {
       fx.reset();
       hero?.destroy();
       mobs?.destroy();
+      spirit?.destroy();
       if (textures) {
         textures.destroy();
         textures = null;
@@ -1147,6 +1153,7 @@ export function createPixiStage(options: PixiStageOptions = {}): StageRenderer {
       mobs = null;
       shots = null;
       water = null;
+      spirit = null;
       enemyPool = null;
       enemyOverlayPool = null;
       weaponSprites = [];
