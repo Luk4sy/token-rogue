@@ -96,6 +96,8 @@ export class HeroMotion {
   private turnTarget = -1;
   private initialized = false;
   private runId = -1;
+  /** 本帧刚换了新一局，外层据此丢掉自己记的上一帧位置。 */
+  fresh = false;
   /** 待播庆祝剩余的等待时间。商店期间不流逝，开波后再播。 */
   private celebrate = 0;
   private lastX = 0;
@@ -119,10 +121,11 @@ export class HeroMotion {
     while (start >= 0 && events[start]?.type !== "run_started") start--;
     if (this.runId !== state.runId || start >= 0) {
       Object.assign(this, new HeroMotion());
+      this.fresh = true;
       this.runId = state.runId;
       this.lastX = x;
       this.lastY = y;
-    }
+    } else this.fresh = false;
     if (state.phase === "paused") return;
     const dt = Math.max(0, Math.min(deltaMs, 50));
     this.clock += dt;

@@ -179,9 +179,19 @@ export class HeroRig {
     this.rim.destroy();
   }
 
+  private reset() {
+    this.running.reset();
+    this.wasProne = false;
+    this.carry.set(0, 0);
+    this.lastHead.set(0, 0);
+    this.rise = 1;
+    this.shown = this.trail = this.headCarry = this.headX = this.flip = this.clock = 0;
+  }
+
   update(frame: RenderFrame, x: number, y: number) {
     const m = this.motion;
     m.update(frame, x, y);
+    if (m.fresh) this.reset();
     this.view.position.set(x, y);
     this.rim.resources.flashUniforms.uniforms.uFlash = hurtFlash(frame);
     const tilt = -0.6 * m.dashY * m.dashFacing;

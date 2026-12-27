@@ -83,6 +83,14 @@ export class Running {
   private moving = false;
   private clock = 0;
 
+  /** 新一局从头站好，不从上一局的手脚位置滑过来。 */
+  reset() {
+    this.flip = this.clock = 0;
+    this.moving = false;
+    for (const limb of this.limbs) Object.assign(limb, { x: 0, y: 29, foot: 0, upper: 0, lower: 0 });
+    for (const gap of this.carry) Object.assign(gap, { x: 0, y: 0, foot: 0, upper: 0, lower: 0 });
+  }
+
   draw(m: HeroMotion, weight: number) {
     const near = sampleStep(m.stride),
       far = sampleStep(m.stride + 0.5);

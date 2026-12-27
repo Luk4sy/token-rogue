@@ -1,9 +1,10 @@
-import { describe, expect, it } from "vitest";
-import { Texture } from "pixi.js";
+import { beforeAll, describe, expect, it } from "vitest";
+import { type Container, DOMAdapter, MeshPlane, Texture } from "pixi.js";
 import type { GameEvent, GameState, RenderFrame } from "../contract/types";
 import { Danger } from "./danger";
 import { mirrorStep, sampleStep } from "./gait";
 import { HeroMotion } from "./heroMotion";
+import { HeroRig } from "./heroRig";
 import { hurtFlash } from "./hurtFlash";
 import { Running } from "./running";
 import { Spring } from "./spring";
@@ -328,5 +329,59 @@ describe("受击无敌闪白", () => {
     expect(at(39, {}, "paused", 0.4)).toBe(at(39, {}, "playing", 0.4));
     expect(at(39, { dashTicks: 5 })).toBe(0);
     expect(at(39, {}, "gameover")).toBe(0);
+  });
+});
+
+describe("重开一局", () => {
+  // 描边滤镜只为查显卡精度建一次画布，单测不画图。
+  beforeAll(() =>
+    DOMAdapter.set({ ...DOMAdapter.get(), createCanvas: () => ({ getContext: () => null }) as never }),
+  );
+  const region = { x: 0, y: 0, w: 10, h: 10, left: 0, top: 0, pivot: [0, 0] };
+  const every = new Proxy({}, { get: () => Texture.WHITE });
+  const rig = () =>
+    new HeroRig({
+      parts: every,
+      atlas: new Proxy({}, { get: () => region }),
+      front: { parts: {}, poses: { celebrate: [], death: [], victory: [] } },
+      frontParts: {},
+      wave: Texture.WHITE,
+      wake: Texture.WHITE,
+    } as unknown as ConstructorParameters<typeof HeroRig>[0]);
+  /** 每个节点的位置、角度、缩放、显隐和网格顶点。 */
+  const shape = (r: HeroRig) => {
+    const out: unknown[] = [];
+    const walk = (n: Container) => {
+      out.push(n.visible);
+      if (!n.visible) return;
+      out.push(n.x, n.y, n.rotation, n.scale.x, n.scale.y);
+      if (n instanceof MeshPlane) out.push(...n.geometry.positions);
+      n.children.forEach(walk);
+    };
+    r.view.children.forEach(walk);
+    return JSON.stringify(out);
+  };
+  const feed = (r: HeroRig, script: Script, runId: number, frames: number, each?: () => void) => {
+    const { state, player, step } = stage(script);
+    (state as { runId: number }).runId = runId;
+    for (let i = 0; i < frames; i++) {
+      const events = step();
+      r.update({ state, events, alpha: 1, deltaMs: 1000 / 60 }, player.x, player.y);
+      each?.();
+    }
+  };
+  it.each([
+    ["跑步", { vx: 220 }, []],
+    ["冲刺", { vx: -570, dash: true }, []],
+    ["受击", { vx: 0 }, [hurt]],
+  ] as const)("%s途中暂停再重开，每一帧都和全新开局一样", (_name, move, events) => {
+    const used = rig(),
+      clean = rig();
+    feed(used, (t) => ({ ...move, phase: t > 20 ? "paused" : "playing", events: t === 14 ? [...events] : [] }), 1, 24);
+    const next: Script = (t) => ({ vx: t > 6 ? -220 : 0 });
+    const wanted: string[] = [];
+    feed(clean, next, 2, 60, () => wanted.push(shape(clean)));
+    let i = 0;
+    feed(used, next, 2, 60, () => expect(shape(used) === wanted[i++], `第 ${i} 帧`).toBe(true));
   });
 });
