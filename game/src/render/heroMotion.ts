@@ -99,6 +99,9 @@ export class HeroMotion {
   private lastX = 0;
   private lastY = 0;
 
+  /** 这次庆祝没播完又升级的次数，外层据此从当前姿势接着跳。 */
+  encore = 0;
+
   /** 正面整套零件在场。 */
   frontal = false;
 
@@ -267,7 +270,11 @@ export class HeroMotion {
       if (hit || (this.pose === "hit" && this.age < HIT)) return "hit";
       if (state.phase === "playing" && this.celebrate > 0 && !running) {
         this.celebrate = 0;
-        this.age = 0;
+        // 已经换成正面就不再下蹲换图，直接接下一跳。
+        if (this.pose === "celebrate" && this.frontal) {
+          this.encore++;
+          this.age = FACE_FRONT;
+        } else this.encore = 0;
         return "celebrate";
       }
       if (this.pose === "celebrate" && this.age < CHEER && !running) return "celebrate";

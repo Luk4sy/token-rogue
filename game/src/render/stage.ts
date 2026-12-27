@@ -1039,15 +1039,17 @@ export function createPixiStage(options: PixiStageOptions = {}): StageRenderer {
         return s;
       });
 
-      // 6. DeepSeek 主角精灵与脚底微光圈
-
+      // 6. DeepSeek 主角精灵
+      // 脚下的影子和水环贴地，垫在预警和怪下面，怪走到脚边不会被盖住。
+      const footLayer = new Container();
       const playerLayer = new Container();
       footAuraSprite = new Sprite(textures.floorAura);
       footAuraSprite.anchor.set(0.5);
       hero = textures.hero ? new HeroRig(textures.hero) : new PlainHero();
-      playerLayer.addChild(footAuraSprite, hero.view);
+      footLayer.addChild(footAuraSprite);
+      playerLayer.addChild(hero.view);
       if (fountain) {
-        playerLayer.addChildAt(fountain.back, 1);
+        playerLayer.addChildAt(fountain.back, 0);
         playerLayer.addChild(fountain.front);
       }
 
@@ -1084,6 +1086,7 @@ export function createPixiStage(options: PixiStageOptions = {}): StageRenderer {
       arenaRoot.addChild(
         floorLayer,
         ...(spirit ? [spirit.view] : []),
+        footLayer,
         telegraphLayer,
         pickupLayer,
         turretLayer,
@@ -1167,6 +1170,7 @@ export function createPixiStage(options: PixiStageOptions = {}): StageRenderer {
       hero?.destroy();
       mobs?.destroy();
       spirit?.destroy();
+      shots?.destroy();
       if (textures) {
         textures.destroy();
         textures = null;

@@ -6,6 +6,7 @@ import { mirrorStep, sampleStep } from "./gait";
 import { HeroMotion } from "./heroMotion";
 import { HeroRig } from "./heroRig";
 import { hurtFlash } from "./hurtFlash";
+import { Reactions } from "./reactions";
 import { Running } from "./running";
 import { Spring } from "./spring";
 
@@ -231,6 +232,33 @@ describe("优先级", () => {
   it("庆祝中一动就回到跑步", () => {
     expect(at((t) => ({ events: t === 5 ? [level] : [] }), 0.2).pose).toBe("celebrate");
     expect(at((t) => ({ events: t === 5 ? [level] : [], vx: t >= 11 ? -220 : 0 }), 0.2).pose).toBe("run");
+  });
+  it.each([60, 120, 180])("%iHz：跳到任何高度又升级，都从当前高度接着跳，不落地也不换回侧身", (hz) => {
+    const body = () => new Reactions({ parts: {}, poses: { celebrate: [], death: [], victory: [] } }, {});
+    // 第三次紧跟第二次，衔接途中再接一次也不能跳。
+    for (const gap of [6, 11, 16, 20, 24]) {
+      const r = body();
+      let was: number[] | null = null,
+        landed = 0;
+      play(
+        (t) => ({ events: t === 5 || t === 5 + gap || t === 9 + gap ? [level] : [] }),
+        hz,
+        1.2,
+        (m, _x, ms) => {
+          if (m.pose !== "celebrate" || !m.frontal) {
+            if (was && !landed) landed = ms;
+            return;
+          }
+          expect(landed).toBe(0);
+          r.update(m);
+          const now = [r.lift / 180, r.scaleY, r.tilt * 2];
+          // 正常起跳最快一帧升 0.2，超过就是瞬移。
+          if (was) now.forEach((v, i) => expect(Math.abs(v - was![i]!), `间隔 ${gap}，${ms} 毫秒，第 ${i} 项`).toBeLessThan((0.27 * 60) / hz));
+          was = now;
+        },
+      );
+      expect(landed).toBeGreaterThan(((9 + gap) * 1000) / 60 + 400);
+    }
   });
   it("商店里多次合成，开波后只庆祝一次", () => {
     let cheers = 0,

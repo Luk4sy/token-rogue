@@ -1,11 +1,14 @@
-import { type Container, Texture } from "pixi.js";
+import { type Container, DOMAdapter, Texture } from "pixi.js";
 import { readFileSync } from "node:fs";
-import { describe, expect, it } from "vitest";
+import { beforeAll, describe, expect, it } from "vitest";
 import type { GameEvent, GameState, ProjectileState, RenderFrame } from "../contract/types";
 import { bodyEdge, Launch } from "./launch";
 import { PartAtlas } from "./partAtlas";
 import { Ball, Dart, Shots } from "./shots";
 import { MAX_WATER, WaterFx } from "./waterFx";
+
+// 滤镜只为查显卡精度建一次画布，单测不画图。
+beforeAll(() => DOMAdapter.set({ ...DOMAdapter.get(), createCanvas: () => ({ getContext: () => null }) as never }));
 
 const data = JSON.parse(readFileSync("public/assets/whales/whales.json", "utf8"));
 const atlas = new PartAtlas(data, Texture.WHITE.source);
@@ -126,6 +129,42 @@ describe("小鲸鱼", () => {
       expect(shots.view.children.length).toBe(40);
     }
     expect(fx.view.children.length).toBe(MAX_WATER);
+  });
+});
+
+describe("同屏子弹多时友方弹丸变淡", () => {
+  const crowd = (n: number) => [flying(1, 430, 0, { tier: 4 }), flying(2, 430, 0, { kind: "boomerang", tier: 4 }), ...Array.from({ length: n - 2 }, (_, i) => flying(100 + i, 1, 0, { faction: "enemy", kind: "enemy_orb" }))];
+  const settle = (show: (ms: number) => void) => {
+    for (let i = 0; i < 20; i++) show(16);
+  };
+
+  it("25 颗不变，超过 25 颗降到 0.72，降回来后恢复", () => {
+    const { shots, state, show } = world(crowd(25));
+    settle(show);
+    expect(shots.opacity).toBe(1);
+    state.projectiles = crowd(26);
+    settle(show);
+    expect(shots.opacity).toBeCloseTo(0.72, 5);
+    state.projectiles = crowd(25);
+    settle(show);
+    expect(shots.opacity).toBe(1);
+  });
+
+  it("整只先合成再变淡，里面的零件都不透明；重开立刻恢复", () => {
+    const { shots, state, show } = world(crowd(40));
+    settle(show);
+    const solid = (n: Container) => {
+      expect(n.alpha).toBe(1);
+      n.children.forEach(solid);
+    };
+    solid(shots.view);
+    expect(shots.view.filters).toHaveLength(1);
+    expect(shots.view.filters![0]!.enabled).toBe(true);
+    state.runId = 2;
+    state.projectiles = [];
+    show(0, [{ type: "run_started", runId: 2 }]);
+    expect(shots.opacity).toBe(1);
+    expect(shots.view.filters![0]!.enabled).toBe(false);
   });
 });
 

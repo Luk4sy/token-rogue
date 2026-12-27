@@ -59,6 +59,27 @@ class Front extends Container {
   }
 }
 
+const CHEER_AIR = 330;
+/** 庆祝跳跃在 t 毫秒时的高度和各处姿势。 */
+function cheerAt(t: number) {
+  const land = t - CHEER_AIR;
+  const q = clamp(t / CHEER_AIR);
+  const hop = 4 * q * (1 - q);
+  const up = smooth(t / 120);
+  return {
+    hop,
+    tilt: 0.05 * Math.sin(q * Math.PI * 2),
+    // 换图那一帧正压到最低，随后拉长起跳，落地再压一次。
+    squash: land < 0 ? 0.13 * ring(t, 250, 70) - 0.05 * hop : 0.13 * Math.sin(clamp(land / (CHEER - FACE_FRONT - CHEER_AIR)) * Math.PI * 0.75),
+    up,
+    pump: 0.2 * Math.sin((t / 1000) * 34) * up,
+    late: 1 - 2 * clamp((t - 40) / CHEER_AIR),
+    head: 0.07 * Math.sin(t * 0.02) - 0.03,
+    tail: 0.35 * Math.sin(t * 0.022),
+  };
+}
+const CHEER_KEYS = Object.keys(cheerAt(0)) as (keyof ReturnType<typeof cheerAt>)[];
+
 /** 庆祝、阵亡、通关。全部由动作年龄算出，不积分，任何刷新率结果相同。 */
 export class Reactions {
   readonly view = new Container();
@@ -68,6 +89,9 @@ export class Reactions {
   scaleY = 1;
   lift = 0;
   tilt = 0;
+  private encore = 0;
+  private readonly shown = cheerAt(0);
+  private readonly carry = cheerAt(0);
 
   constructor(atlas: ReactionAtlas, textures: Record<string, Texture>) {
     this.poses = {} as Record<FrontPose, Front>;
@@ -80,7 +104,7 @@ export class Reactions {
   update(m: HeroMotion) {
     for (const name of FRONT_POSES) this.poses[name].visible = name === m.pose;
     const t = m.age - FACE_FRONT;
-    if (m.pose === "celebrate") this.cheer(t);
+    if (m.pose === "celebrate") this.cheer(t, m.encore);
     else if (m.pose === "death") this.fall(t);
     else this.win(t, m.clock);
   }
@@ -90,30 +114,32 @@ export class Reactions {
     this.scaleY = 1 - amount;
   }
 
-  private cheer(t: number) {
+  private cheer(t: number, encore: number) {
     const f = this.poses.celebrate;
-    const air = 330;
-    const land = t - air;
-    const q = clamp(t / air);
-    const hop = 4 * q * (1 - q);
+    const now = cheerAt(t);
+    // 半空又升一级：留住此刻的高度和姿势，边起跳边化掉这段差。
+    if (encore > this.encore) {
+      const from = cheerAt(0);
+      for (const key of CHEER_KEYS) this.carry[key] = this.shown[key] - from[key];
+    }
+    this.encore = encore;
+    if (encore) for (const key of CHEER_KEYS) now[key] += this.carry[key] * (1 - smooth(t / 140));
+    Object.assign(this.shown, now);
+    const { hop, squash, up, pump, late, head, tail } = now;
     this.lift = -180 * hop;
-    this.tilt = 0.05 * Math.sin(q * Math.PI * 2);
-    // 换图那一帧正压到最低，随后拉长起跳，落地再压一次。
-    this.squash(land < 0 ? 0.13 * ring(t, 250, 70) - 0.05 * hop : 0.13 * Math.sin(clamp(land / (CHEER - FACE_FRONT - air)) * Math.PI * 0.75));
-    const up = smooth(t / 120);
-    const pump = 0.2 * Math.sin((t / 1000) * 34) * up;
-    const late = 1 - 2 * clamp((t - 40) / air);
+    this.tilt = now.tilt;
+    this.squash(squash);
     f.place("arm_l_fist", 0, 14 * (1 - up), -1.45 * (1 - up) + pump);
     f.place("leg_l", 0, 0, 0.12 * hop - 0.36 * (1 - Math.min(1, hop * 1.6)));
     f.place("torso");
     f.place("skirt", 0, 0, 0, 1 + 0.03 * hop);
     f.sway("skirt", 0, 26 * late, 6, t * 0.025);
-    f.place("head_happy", 0, 16 * late * (1 - hop), 0.07 * Math.sin(t * 0.02) - 0.03);
+    f.place("head_happy", 0, 16 * late * (1 - hop), head);
     f.place("ahoge", 0, 16 * late * (1 - hop), 0.18 * late);
     f.sway("ahoge", 0, 34 * late, 6, t * 0.03);
     f.place("hair_back", 0, 0, 0.13 * late);
     f.sway("hair_back", 10, 46 * late, 14, t * 0.026);
-    f.place("tail", 0, 0, 0.35 * Math.sin(t * 0.022));
+    f.place("tail", 0, 0, tail);
     f.sway("tail", 0, 30 * late, 14, t * 0.025);
   }
 

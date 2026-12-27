@@ -1,8 +1,9 @@
-import { Container, type Sprite } from "pixi.js";
+import { AlphaFilter, Container, type Sprite } from "pixi.js";
 import type { DeepReadonly, EntityId, ProjectileKind, ProjectileState, RenderFrame, Tier } from "../contract/types";
 import { bodyEdge, Launch } from "./launch";
 import type { PartAtlas } from "./partAtlas";
 import { Trim } from "./trim";
+import { CROWDED_PLAYER_SHOT_ALPHA, CROWDED_PROJECTILE_THRESHOLD } from "./visualModel";
 
 type Flying = DeepReadonly<ProjectileState>;
 
@@ -209,6 +210,8 @@ export class Ball extends Shot {
 }
 
 type Maker = (atlas: PartAtlas) => Shot;
+/** 变淡和恢复走完全程的时间，子弹数在界线上下跳时不闪。 */
+const FADE_MS = 120;
 
 /** 场上的友方弹丸：按编号认领，离场归还复用。 */
 export class Shots {
@@ -217,12 +220,34 @@ export class Shots {
   /** 本帧刚消失的，命中事件要用它们的方向。 */
   readonly gone: Shot[] = [];
   private readonly spare = new Map<ProjectileKind, Shot[]>();
+  /** 弹丸先整只合成再变淡，叠在一起的零件和描边不会透出来。 */
+  private readonly fade = new AlphaFilter({ alpha: 1, resolution: "inherit", antialias: "inherit" });
   private runId = -1;
 
   constructor(
     private readonly atlas: PartAtlas,
     private readonly makers: Partial<Record<ProjectileKind, Maker>>,
-  ) {}
+  ) {
+    this.fade.enabled = false;
+    this.view.filters = [this.fade];
+  }
+
+  get opacity() {
+    return this.fade.alpha;
+  }
+
+  /** 同屏子弹多时让出画面给敌弹。不拥挤时关掉滤镜，不多花一遍绘制。 */
+  private thin(crowded: boolean, dt: number) {
+    const step = ((1 - CROWDED_PLAYER_SHOT_ALPHA) * dt) / FADE_MS;
+    this.fade.alpha = crowded
+      ? Math.max(CROWDED_PLAYER_SHOT_ALPHA, this.fade.alpha - step)
+      : Math.min(1, this.fade.alpha + step);
+    this.fade.enabled = this.fade.alpha < 1;
+  }
+
+  destroy() {
+    this.fade.destroy();
+  }
 
   handles(kind: ProjectileKind) {
     return kind in this.makers;
@@ -245,9 +270,11 @@ export class Shots {
     if (state.runId !== this.runId || events.some((e) => e.type === "run_started")) {
       for (const shot of this.live.values()) this.release(shot);
       this.live.clear();
+      this.fade.alpha = 1;
       this.runId = state.runId;
     }
     const dt = state.phase === "paused" ? 0 : Math.min(50, Math.max(0, deltaMs));
+    this.thin(state.projectiles.length > CROWDED_PROJECTILE_THRESHOLD, dt);
     const present = new Set<EntityId>();
     for (const p of state.projectiles) {
       const make = this.makers[p.kind];
