@@ -20,6 +20,7 @@
 | --- | --- |
 | 三种杂兵 / 新武器 / 六把红武 / 弹幕密集 | `?scene=mobs` / `weapons` / `weapons-red` / `bullets` |
 | Grok / 双子（打死 3 秒后重来） | `?scene=grok` / `gemini` |
+| 双子每 8 秒被放到地图另一头再追回来，看屏幕外箭头 | `?scene=boss-away` |
 | 波末撤走 / 升级三选一 / 满槽商店 | `?scene=sweep` / `levelup` / `shop-full` |
 | 通关：双子全灭 / 撑满时间 | `?scene=victory` / `victory-timeout` |
 | 阵亡：死于弹窗虫 / 死于双子弹丸 | `?scene=gameover` / `gameover-boss` |
