@@ -1,5 +1,6 @@
 import { loadAquarium, ORB_RADIUS } from "./aquarium";
 import { loadHero } from "./heroRig";
+import { loadMobs } from "./mobAtlas";
 import { Assets, BitmapFont, Graphics, type Renderer, type Texture } from "pixi.js";
 import type { WeaponId } from "../contract/types";
 import { TIER_COLORS, TIER_GLOWS, TWIN_COLORS } from "./visualModel";
@@ -11,6 +12,9 @@ type PerTierTextures = readonly [Texture, Texture, Texture, Texture];
 export interface StageTextures {
   aquarium: Awaited<ReturnType<typeof loadAquarium>>;
   hero: Awaited<ReturnType<typeof loadHero>>;
+
+  /** 杂兵图集，缺图时为 null，退回下面的矢量图。 */
+  mobs: Awaited<ReturnType<typeof loadMobs>>;
 
   // 五种敌人（含受击白闪与 Grok 硬直态、双子 0/1 固定配色）
   popupBug: Texture;
@@ -468,8 +472,8 @@ export async function createStageTextures(renderer: Renderer): Promise<StageText
 
   const base = import.meta.env.BASE_URL || "/";
   const root = base.replace(/\/?$/, "/") + "assets/";
-  const [aquarium, hero, whale_gun, think_ray, boom_whale, mini_turret] = await Promise.all([
-    loadAquarium(root), loadHero(root), loadOrbit(root+"orbit/", "whale_gun"), loadOrbit(root+"orbit/", "think_ray"),
+  const [aquarium, hero, mobs, whale_gun, think_ray, boom_whale, mini_turret] = await Promise.all([
+    loadAquarium(root), loadHero(root), loadMobs(root), loadOrbit(root+"orbit/", "whale_gun"), loadOrbit(root+"orbit/", "think_ray"),
     loadOrbit(root+"orbit/", "boom_whale"), loadOrbit(root+"orbit/", "mini_turret"),
   ]);
   const weapons = { whale_gun, think_ray, boom_whale, mini_turret };
@@ -543,6 +547,7 @@ export async function createStageTextures(renderer: Renderer): Promise<StageText
   return {
     aquarium,
     hero,
+    mobs,
 
     popupBug,
     popupBugFlash,
@@ -576,6 +581,7 @@ export async function createStageTextures(renderer: Renderer): Promise<StageText
     chargeAura,
     destroy() {
       hero.destroy();
+      mobs?.destroy();
       for (const tex of generated) tex.destroy(true);
     },
   };

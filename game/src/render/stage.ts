@@ -1,6 +1,8 @@
 import { Aquarium, orbScale } from "./aquarium";
 import { Danger } from "./danger";
 import { HeroRig } from "./heroRig";
+import { isMob } from "./mobAtlas";
+import { Mobs } from "./mobs";
 import { Application, BitmapText, Container, Graphics, Sprite, type Texture } from "pixi.js";
 import type {
   DeepReadonly,
@@ -167,6 +169,7 @@ export function createPixiStage(options: PixiStageOptions = {}): StageRenderer {
   let turretRingGraphic: Graphics | null = null;
   let playerProjPool: SpritePool | null = null;
   let beamGraphic: Graphics | null = null;
+  let mobs: Mobs | null = null;
   let enemyPool: SpritePool | null = null;
   let enemyOverlayPool: SpritePool | null = null;
   let weaponSprites: Sprite[] = [];
@@ -590,7 +593,7 @@ export function createPixiStage(options: PixiStageOptions = {}): StageRenderer {
 
     // 1. 波末撤走的敌人原地单个淡出（保留真实剪影，向天空淡青漂浮收缩，与爆散击杀截然不同）
     for (const ghost of fx.fadeGhosts) {
-      if (!ghost.active) continue;
+      if (!ghost.active || (mobs && isMob(ghost.enemyId))) continue;
       const t = ghost.ageMs / ghost.lifeMs;
       const tex = enemyTextureOf(textures, ghost.enemyId, ghost.bossIndex, false, false);
       const sprite = enemyPool.acquire(tex);
@@ -604,6 +607,7 @@ export function createPixiStage(options: PixiStageOptions = {}): StageRenderer {
 
     // 2. 存活敌人（弹窗虫 / 广告炮台 / 胖史莱姆 / Grok 4 态 / Gemini 双子 0金1紫粉）
     for (const e of state.enemies) {
+      if (mobs && isMob(e.enemyId)) continue;
       const x = lerp(e.prevX, e.x, alpha);
       const y = lerp(e.prevY, e.y, alpha);
       const flashing = (fx.enemyFlashMs.get(e.id) ?? 0) > 0;
@@ -992,6 +996,10 @@ export function createPixiStage(options: PixiStageOptions = {}): StageRenderer {
 
       // 5. 普通怪与精英/Boss、状态叠加、6 槽环绕武器
       const enemyLayer = new Container();
+      if (textures.mobs) {
+        mobs = new Mobs(textures.mobs);
+        enemyLayer.addChild(mobs.view);
+      }
       enemyPool = new SpritePool(enemyLayer, textures.popupBug, 72);
       enemyOverlayPool = new SpritePool(enemyLayer, textures.muzzleFlare, 32);
 
@@ -1018,6 +1026,7 @@ export function createPixiStage(options: PixiStageOptions = {}): StageRenderer {
 
       // 战斗粒子与冲击波（含 Boss 击杀特效：严格置于判定点与敌弹之下，绝不挡弹幕）
       const fxParticleLayer = new Container();
+      if (mobs) fxParticleLayer.addChild(mobs.fx.view);
       shockwavePool = new SpritePool(fxParticleLayer, textures.shockwaveRing, MAX_SHOCKWAVES);
       particlePool = new SpritePool(fxParticleLayer, textures.particleDot, MAX_PARTICLES);
 
@@ -1095,6 +1104,7 @@ export function createPixiStage(options: PixiStageOptions = {}): StageRenderer {
       renderPlayer(frame, playerX, playerY);
       renderProjectiles(state, alpha);
       renderBeamsAndExplosions();
+      mobs?.update(frame, playerX, playerY);
       renderEnemies(state, alpha, playerX, playerY);
       renderOrbitWeapons(state, playerX, playerY);
       renderFxVisuals();
@@ -1115,6 +1125,7 @@ export function createPixiStage(options: PixiStageOptions = {}): StageRenderer {
       resizeObserver = null;
       fx.reset();
       hero?.destroy();
+      mobs?.destroy();
       if (textures) {
         textures.destroy();
         textures = null;
@@ -1139,6 +1150,7 @@ export function createPixiStage(options: PixiStageOptions = {}): StageRenderer {
       turretRingGraphic = null;
       playerProjPool = null;
       beamGraphic = null;
+      mobs = null;
       enemyPool = null;
       enemyOverlayPool = null;
       weaponSprites = [];
