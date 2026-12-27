@@ -1,4 +1,4 @@
-import type { BossId, EnemyId, GameEvent, SoundPlayer, Tier, UiCue, WeaponId } from "../contract/types";
+import type { BossId, EnemyId, GameEvent, MobId, SoundPlayer, Tier, UiCue, WeaponId } from "../contract/types";
 
 /** 12 阶大调五声音阶（C5 ~ D7），用于 200ms 内连续吃豆升调 */
 const PICKUP_PENTATONIC_HZ = [
@@ -13,13 +13,19 @@ const OLD_BUS_DISCONNECT_DELAY_MS = 40;
 
 const PICKUP_CHAIN_WINDOW_SEC = 0.2;
 const PICKUP_MIN_GAP_SEC = 0.035;
-const FIRE_MIN_GAP_SEC = 0.05;
+const FIRE_MIN_GAP_SEC = 0.06;
 const TURRET_MIN_GAP_SEC = 0.095;
 const HIT_MIN_GAP_SEC = 0.045;
+const MOB_KILL_MIN_GAP_SEC = 0.095;
 const EXPLOSION_MIN_GAP_SEC = 0.08;
 const AD_FIRE_MIN_GAP_SEC = 0.14;
 const TWIN_FIRE_MIN_GAP_SEC = 0.12;
 const BOSS_SPAWN_MIN_GAP_SEC = 0.25;
+/** 对齐 render/spirit.ts：红阶水炮大鲸影整场共享冷却 4000ms，Boss 预警期间抑制 */
+const SPIRIT_GAP_SEC = 4.0;
+const SPIRIT_WARN_SUPPRESS_SEC = 0.9;
+/** 对齐 render/confluence.ts：开波合流动画 460ms 在 MEET = 0.56（~258ms）汇合点亮 */
+const CONFLUENCE_MEET_DELAY_SEC = 0.25;
 
 /** 声部优先级：警报 > 受伤、阵亡 > Boss 出场、击杀 > 常规事件/UI > 普通战斗高频声 */
 const PRIORITY_COMBAT = 1;
@@ -41,6 +47,12 @@ const MAX_TOTAL_VOICES = 14;
 const MAX_PICKUPS_PER_BATCH = 4;
 const MAX_FIRES_PER_BATCH = 2;
 const MAX_HITS_PER_BATCH = 2;
+
+const MOB_KILL_WEIGHT: Record<MobId, number> = {
+  popup_bug: 1,
+  ad_turret: 2,
+  fat_slime: 3,
+};
 
 type VoiceChannel = "run" | "ui";
 
@@ -89,7 +101,7 @@ export function createWebAudioSoundPlayer(): SoundPlayer {
   let muted = false;
   let destroyed = false;
 
-  /** 追踪活跃振荡器，用于优先级抢占、并发上限控制与重开/切波清场 */
+  /** 追踪活跃振荡器，用于优先级抢占、并发上限控制与重开/切波/暂停清场 */
   let activeVoices: ActiveVoice[] = [];
   const fadingRunBuses = new Set<GainNode>();
   const pendingCleanups = new Set<ReturnType<typeof setTimeout>>();
@@ -99,13 +111,20 @@ export function createWebAudioSoundPlayer(): SoundPlayer {
   let lastFireTime = -Infinity;
   let lastTurretTime = -Infinity;
   let lastHitTime = -Infinity;
+  let lastMobKillTime = -Infinity;
   let lastExplosionTime = -Infinity;
   let lastAdFireTime = -Infinity;
   let lastTwinFireTime = -Infinity;
+  let lastSpiritTime = -Infinity;
+  let lastDashWarnTime = -Infinity;
   let lastBossSpawnTime: Record<BossId, number> = {
     grok_elite: -Infinity,
     gemini_twin: -Infinity,
   };
+  /** 商店合成记录最高阶，下一波 wave_started 时仅在 250ms 汇合点轻点呼应，不重播整段 */
+  let pendingConfluenceTier: Tier | null = null;
+  /** 本波双子击杀数，对齐 Twins 首杀六成规模、终杀整套 */
+  let twinsKilledInWave = 0;
 
   function applyMasterGain() {
     if (!ctx || !masterGain) return;
@@ -253,7 +272,7 @@ export function createWebAudioSoundPlayer(): SoundPlayer {
     activeVoices.push(voice);
   }
 
-  /** 重开或切波时停止未开始的旧单局声部并快速淡出正在播放的旧单局声部，同时保留 UI 按钮声与静音设置 */
+  /** 重开、切波或暂停时停止未开始的旧单局声部并快速淡出正在播放的旧单局声部，保留 UI 按钮声与静音设置 */
   function stopRunVoices() {
     if (!ctx || !sfxBus) {
       activeVoices = activeVoices.filter((voice) => voice.channel !== "run");
@@ -297,47 +316,70 @@ export function createWebAudioSoundPlayer(): SoundPlayer {
 
   // ───────────── 武器与战斗音效 ─────────────
 
-  function playWeaponFire(weaponId: WeaponId, tier: Tier, delay = 0) {
+  function playWeaponFire(weaponId: WeaponId, tier: Tier, delay = 0, allowSpirit = false) {
     switch (weaponId) {
       case "think_ray": {
-        // 深度思考射线：清脆高频下行激光
+        // 深度思考射线：对齐 Ray.ts（RAY_MS = 180ms，前 32ms 射到头 + 额前宝石闪光）
         const startHz = 1180 + (tier - 1) * 60;
-        playTone({ freqStart: startHz, freqEnd: 320, duration: 0.12, type: "triangle", volume: 0.085, delay });
+        playTone({ freqStart: startHz, freqEnd: 320, duration: 0.15, type: "triangle", volume: 0.08, delay });
+        playTone({
+          freqStart: 1640 + (tier - 1) * 50,
+          freqEnd: 1320,
+          duration: 0.032,
+          type: "sine",
+          volume: 0.038,
+          delay,
+        });
         return;
       }
       case "boom_whale": {
-        // 回旋大肥鱼：低中频宽厚回旋呼啸
+        // 回旋大肥鱼：对齐 WaterFx.jet（170ms 掌心水柱），低中频双层宽厚回旋呼啸
         const startHz = 210 + (tier - 1) * 14;
-        playTone({ freqStart: startHz, freqEnd: startHz * 2, duration: 0.12, type: "triangle", volume: 0.075, delay });
+        playTone({ freqStart: startHz, freqEnd: startHz * 2, duration: 0.135, type: "triangle", volume: 0.072, delay });
         playTone({
           freqStart: 135,
           freqEnd: 215,
-          duration: 0.11,
+          duration: 0.12,
           type: "sine",
-          volume: 0.055,
-          delay: delay + 0.015,
+          volume: 0.052,
+          delay: delay + 0.018,
         });
         return;
       }
       case "mini_turret": {
         // 迷你分身炮台放置：清脆机械双短咔嗒落位
-        playTone({ freqStart: 460, freqEnd: 460, duration: 0.032, type: "square", volume: 0.045, delay });
+        playTone({ freqStart: 460, freqEnd: 460, duration: 0.032, type: "square", volume: 0.042, delay });
         playTone({
           freqStart: 690,
           freqEnd: 740,
           duration: 0.052,
           type: "triangle",
-          volume: 0.065,
+          volume: 0.062,
           delay: delay + 0.032,
         });
         return;
       }
       case "whale_gun":
       default: {
-        // 小鲸鱼水炮：短促上滑水泡正弦波
+        // 小鲸鱼水炮：短促上滑水泡正弦波；红阶每 4s 随 Spirit 大鲸影叠一层柔和鲸吟
         const startHz = 360 - (tier - 1) * 18;
         const endHz = 740 + (tier - 1) * 32;
-        playTone({ freqStart: startHz, freqEnd: endHz, duration: 0.08, type: "sine", volume: 0.085, delay });
+        playTone({ freqStart: startHz, freqEnd: endHz, duration: 0.085, type: "sine", volume: 0.082, delay });
+        if (tier === 4 && allowSpirit && ctx) {
+          const now = ctx.currentTime;
+          if (now - lastSpiritTime >= SPIRIT_GAP_SEC && now - lastDashWarnTime >= SPIRIT_WARN_SUPPRESS_SEC) {
+            lastSpiritTime = now;
+            playTone({
+              freqStart: 195,
+              freqEnd: 310,
+              duration: 0.24,
+              type: "sine",
+              volume: 0.055,
+              delay: delay + 0.02,
+              attack: 0.025,
+            });
+          }
+        }
       }
     }
   }
@@ -349,34 +391,50 @@ export function createWebAudioSoundPlayer(): SoundPlayer {
 
   function playExplosion() {
     // 红阶射线小爆破：低而短，音量刻意低于玩家受伤声
-    playTone({ freqStart: 135, freqEnd: 48, duration: 0.09, type: "triangle", volume: 0.095 });
+    playTone({ freqStart: 135, freqEnd: 48, duration: 0.09, type: "triangle", volume: 0.092 });
   }
 
   function playEnemyFire(enemyId: EnemyId) {
     if (enemyId === "gemini_twin") {
       // 双子扇形星弹（五颗只响一次）：科技闪烁双音
-      playTone({ freqStart: 760, freqEnd: 410, duration: 0.095, type: "sawtooth", volume: 0.06 });
-      playTone({ freqStart: 1120, freqEnd: 640, duration: 0.08, type: "sine", volume: 0.055, delay: 0.025 });
+      playTone({ freqStart: 760, freqEnd: 410, duration: 0.095, type: "sawtooth", volume: 0.058 });
+      playTone({ freqStart: 1120, freqEnd: 640, duration: 0.08, type: "sine", volume: 0.052, delay: 0.025 });
       return;
     }
     // 广告炮台：偏鼻音下行锯齿，明显不同于玩家水泡与激光
-    playTone({ freqStart: 310, freqEnd: 195, duration: 0.07, type: "sawtooth", volume: 0.048 });
+    playTone({ freqStart: 310, freqEnd: 195, duration: 0.07, type: "sawtooth", volume: 0.046 });
   }
 
-  function playEnemyHit(crit: boolean, delay = 0) {
+  function playEnemyHit(crit: boolean, tier: Tier, delay = 0) {
     if (crit) {
-      playTone({ freqStart: 620, freqEnd: 1240, duration: 0.058, type: "square", volume: 0.05, delay });
+      playTone({ freqStart: 620, freqEnd: 1240, duration: 0.058, type: "square", volume: 0.048, delay });
       playTone({
         freqStart: 930,
         freqEnd: 1560,
         duration: 0.09,
         type: "sine",
-        volume: 0.085,
+        volume: 0.082,
         delay: delay + 0.03,
       });
       return;
     }
-    playTone({ freqStart: 520, freqEnd: 230, duration: 0.042, type: "triangle", volume: 0.06, delay });
+    // 高阶武器命中略微增厚基频但不提高音量，避免高频红武刺耳
+    const startHz = 520 - (tier - 1) * 26;
+    const endHz = 230 - (tier - 1) * 14;
+    playTone({ freqStart: startHz, freqEnd: endHz, duration: 0.042, type: "triangle", volume: 0.058, delay });
+  }
+
+  function playMobKilled(mobId: MobId) {
+    // 对齐 MobFx.kill（弹窗碎裂 + 50~85ms 胀破）：极轻短促，强节流不抢战斗主频
+    if (mobId === "fat_slime") {
+      playTone({ freqStart: 240, freqEnd: 115, duration: 0.072, type: "sine", volume: 0.054 });
+      return;
+    }
+    if (mobId === "ad_turret") {
+      playTone({ freqStart: 480, freqEnd: 220, duration: 0.058, type: "triangle", volume: 0.048 });
+      return;
+    }
+    playTone({ freqStart: 680, freqEnd: 380, duration: 0.048, type: "sine", volume: 0.042 });
   }
 
   function playPickup(kind: "xp" | "gold", delay = 0) {
@@ -395,16 +453,16 @@ export function createWebAudioSoundPlayer(): SoundPlayer {
       freqEnd: baseHz * (kind === "gold" ? 1.07 : 1.05),
       duration: kind === "gold" ? 0.075 : 0.07,
       type: kind === "gold" ? "triangle" : "sine",
-      volume: kind === "gold" ? 0.082 : 0.085,
+      volume: kind === "gold" ? 0.08 : 0.082,
       delay,
     });
   }
 
-  // ───────────── Boss 警报、出场与击杀 ─────────────
+  // ───────────── Boss 警报、出场与击杀（含沉水） ─────────────
 
   function playBossSpawn(enemyId: BossId) {
     if (enemyId === "grok_elite") {
-      // Grok 精英出场：低沉威压号角上扬
+      // Grok 女王出水落地（RISE_MS = 250ms）：低沉威压号角上扬
       playTone({
         freqStart: 130,
         freqEnd: 195,
@@ -424,7 +482,7 @@ export function createWebAudioSoundPlayer(): SoundPlayer {
       });
       return;
     }
-    // Gemini 双子出场（同 tick 两条只响一次）：空灵双声部共振上扬
+    // 黑心双子出水（TWIN_RISE_MS = 250ms，同 tick 两条只响一次）：空灵双声部共振上扬
     playTone({
       freqStart: 293.66,
       freqEnd: 440,
@@ -467,7 +525,7 @@ export function createWebAudioSoundPlayer(): SoundPlayer {
       });
       return;
     }
-    // Gemini 双子换位预警：高频三音交叉科技锁定，与 Grok 鲜明区分
+    // 黑心双子换位预警：高频三音交叉科技锁定，与 Grok 鲜明区分
     playTone({
       freqStart: 880,
       freqEnd: 1320,
@@ -499,48 +557,48 @@ export function createWebAudioSoundPlayer(): SoundPlayer {
 
   function playBossDashed(enemyId: BossId) {
     if (enemyId === "grok_elite") {
-      // Grok 冲锋破风低吼
+      // Grok 冲锋破风低吼（贴合 420ms 冲锋水墙）
       playTone({
         freqStart: 320,
-        freqEnd: 85,
-        duration: 0.18,
+        freqEnd: 82,
+        duration: 0.25,
         type: "sawtooth",
         volume: 0.125,
         priority: PRIORITY_ALARM,
       });
       playTone({
         freqStart: 160,
-        freqEnd: 58,
-        duration: 0.18,
+        freqEnd: 56,
+        duration: 0.25,
         type: "triangle",
         volume: 0.12,
         priority: PRIORITY_ALARM,
       });
       return;
     }
-    // Gemini 双子换位突进（同 tick 两条只响一次）：高速交叉闪现扫频
+    // 黑心双子换位突进（同 tick 两条只响一次，贴合 350ms 换位水痕）
     playTone({
       freqStart: 960,
-      freqEnd: 280,
-      duration: 0.15,
+      freqEnd: 260,
+      duration: 0.21,
       type: "triangle",
       volume: 0.11,
       priority: PRIORITY_ALARM,
     });
     playTone({
       freqStart: 540,
-      freqEnd: 1180,
-      duration: 0.13,
+      freqEnd: 1200,
+      duration: 0.19,
       type: "sine",
       volume: 0.095,
-      delay: 0.025,
+      delay: 0.03,
       priority: PRIORITY_ALARM,
     });
   }
 
   function playBossKilled(enemyId: BossId, delay = 0) {
     if (enemyId === "grok_elite") {
-      // Grok 击杀：重磅崩解 + 胜利号角回响
+      // 暴走女王击杀：0ms 裂框爆水 + 90/180ms 崩解号角 + 500ms 精准对齐 MELT_AT 化泡沉水（收在 DEATH_MS 830ms 内）
       playTone({
         freqStart: 260,
         freqEnd: 65,
@@ -556,7 +614,7 @@ export function createWebAudioSoundPlayer(): SoundPlayer {
         duration: 0.16,
         type: "triangle",
         volume: 0.11,
-        delay: delay + 0.08,
+        delay: delay + 0.09,
         priority: PRIORITY_BOSS,
       });
       playTone({
@@ -565,18 +623,33 @@ export function createWebAudioSoundPlayer(): SoundPlayer {
         duration: 0.24,
         type: "triangle",
         volume: 0.12,
-        delay: delay + 0.16,
+        delay: delay + 0.18,
+        priority: PRIORITY_BOSS,
+      });
+      playTone({
+        freqStart: 300,
+        freqEnd: 155,
+        duration: 0.24,
+        type: "sine",
+        volume: 0.075,
+        delay: delay + 0.5,
+        attack: 0.02,
         priority: PRIORITY_BOSS,
       });
       return;
     }
-    // Gemini 双子击杀（每只各响一次，同批同时死亡时错开起音）：高能晶碎消散和弦
+    // 黑心双子击杀：对齐 Twins 首杀六成规模（FIRST_FALL = 0.6）、终杀整套，200ms 精准对齐 SINK_AT 沉水白沫
+    const isFinalTwin = twinsKilledInWave >= 1;
+    twinsKilledInWave++;
+    const volMul = isFinalTwin ? 1.0 : 0.76;
+    const tailDur = isFinalTwin ? 0.25 : 0.18;
+
     playTone({
       freqStart: 440,
       freqEnd: 140,
-      duration: 0.2,
+      duration: 0.19,
       type: "triangle",
-      volume: 0.11,
+      volume: 0.115 * volMul,
       delay,
       priority: PRIORITY_BOSS,
     });
@@ -585,33 +658,54 @@ export function createWebAudioSoundPlayer(): SoundPlayer {
       freqEnd: 680,
       duration: 0.16,
       type: "sine",
-      volume: 0.11,
+      volume: 0.115 * volMul,
       delay: delay + 0.07,
       priority: PRIORITY_BOSS,
     });
     playTone({
       freqStart: 880,
       freqEnd: 910,
-      duration: 0.24,
+      duration: tailDur,
       type: "sine",
-      volume: 0.12,
+      volume: 0.125 * volMul,
       delay: delay + 0.14,
+      priority: PRIORITY_BOSS,
+    });
+    playTone({
+      freqStart: 370,
+      freqEnd: 170,
+      duration: 0.22,
+      type: "sine",
+      volume: 0.075 * volMul,
+      delay: delay + 0.2,
+      attack: 0.02,
       priority: PRIORITY_BOSS,
     });
   }
 
-  // ───────────── 升级、商店、受伤与结算 ─────────────
+  // ───────────── 升级、商店、合成红武合流、受伤与结算 ─────────────
 
   function playLevelGained() {
+    // 对齐 HeroMotion / Reactions 庆祝动作：50ms 换正面起跳，总长 ~470ms 贴合 CHEER = 480ms 落地压弹
+    playTone({
+      freqStart: 440,
+      freqEnd: 494,
+      duration: 0.05,
+      type: "sine",
+      volume: 0.06,
+      delay: 0,
+      priority: PRIORITY_EVENT,
+    });
     const notes = [523.25, 659.25, 783.99, 1046.5];
     notes.forEach((hz, i) => {
+      const isLast = i === notes.length - 1;
       playTone({
         freqStart: hz,
         freqEnd: hz * 1.02,
-        duration: 0.17,
+        duration: isLast ? 0.195 : 0.15,
         type: "triangle",
-        volume: 0.11,
-        delay: i * 0.055,
+        volume: isLast ? 0.115 : 0.105,
+        delay: 0.05 + i * 0.07,
         priority: PRIORITY_EVENT,
       });
     });
@@ -638,8 +732,43 @@ export function createWebAudioSoundPlayer(): SoundPlayer {
   }
 
   function playWeaponMerged(tier: Tier) {
-    // 按合并后品阶微升调性，升蓝/紫/红逐级更华丽
-    const scaleMul = tier >= 4 ? 1.25 : tier === 3 ? 1.122 : 1.0;
+    if (tier >= 4) {
+      // 合成红武（商店内）：汇流上扬 + 金红高亮四音琶音 + 温暖低音托底，明显比普武更隆重
+      playTone({
+        freqStart: 392,
+        freqEnd: 659.25,
+        duration: 0.14,
+        type: "sine",
+        volume: 0.09,
+        delay: 0,
+        priority: PRIORITY_EVENT,
+      });
+      const redNotes = [659.25, 830.61, 987.77, 1318.51];
+      redNotes.forEach((hz, i) => {
+        const isLast = i === redNotes.length - 1;
+        playTone({
+          freqStart: hz,
+          freqEnd: hz * 1.01,
+          duration: isLast ? 0.26 : 0.18,
+          type: "triangle",
+          volume: isLast ? 0.125 : 0.11,
+          delay: 0.06 + i * 0.055,
+          priority: PRIORITY_EVENT,
+        });
+      });
+      playTone({
+        freqStart: 329.63,
+        freqEnd: 332,
+        duration: 0.28,
+        type: "sine",
+        volume: 0.095,
+        delay: 0.225,
+        priority: PRIORITY_EVENT,
+      });
+      return;
+    }
+    // 蓝/紫武合成：按品阶微升调性
+    const scaleMul = tier === 3 ? 1.122 : 1.0;
     const notes = [523.25, 659.25, 783.99, 1046.5];
     notes.forEach((hz, i) => {
       const f = hz * scaleMul;
@@ -648,10 +777,45 @@ export function createWebAudioSoundPlayer(): SoundPlayer {
         freqEnd: f,
         duration: 0.2,
         type: "triangle",
-        volume: 0.115,
+        volume: 0.112,
         delay: i * 0.05,
         priority: PRIORITY_EVENT,
       });
+    });
+  }
+
+  /** 开波合流点睛呼应：严格不重播整段合成声，仅在 Confluence 汇合点（~250ms）轻点 1~2 声水光/鲸影 */
+  function playConfluenceMeetAccent(tier: Tier) {
+    if (tier >= 4) {
+      playTone({
+        freqStart: 1318.51,
+        freqEnd: 1760,
+        duration: 0.12,
+        type: "sine",
+        volume: 0.078,
+        delay: CONFLUENCE_MEET_DELAY_SEC,
+        priority: PRIORITY_EVENT,
+      });
+      playTone({
+        freqStart: 220,
+        freqEnd: 330,
+        duration: 0.18,
+        type: "sine",
+        volume: 0.055,
+        delay: CONFLUENCE_MEET_DELAY_SEC,
+        attack: 0.02,
+        priority: PRIORITY_EVENT,
+      });
+      return;
+    }
+    playTone({
+      freqStart: 1046.5,
+      freqEnd: 1318.51,
+      duration: 0.09,
+      type: "sine",
+      volume: 0.065,
+      delay: CONFLUENCE_MEET_DELAY_SEC,
+      priority: PRIORITY_EVENT,
     });
   }
 
@@ -716,60 +880,72 @@ export function createWebAudioSoundPlayer(): SoundPlayer {
   }
 
   function playPlayerHit() {
+    // 对齐 HeroMotion HIT = 260ms 与 SurgeFx.hurt 35ms 水珠溅散：总长 225ms，压过红阶爆破
     playTone({
       freqStart: 165,
-      freqEnd: 52,
-      duration: 0.16,
+      freqEnd: 50,
+      duration: 0.19,
       type: "triangle",
-      volume: 0.175,
+      volume: 0.17,
       priority: PRIORITY_DAMAGE,
     });
     playTone({
-      freqStart: 110,
-      freqEnd: 44,
-      duration: 0.14,
+      freqStart: 108,
+      freqEnd: 42,
+      duration: 0.21,
       type: "sine",
-      volume: 0.155,
+      volume: 0.15,
+      priority: PRIORITY_DAMAGE,
+    });
+    playTone({
+      freqStart: 340,
+      freqEnd: 170,
+      duration: 0.11,
+      type: "sine",
+      volume: 0.058,
+      delay: 0.035,
       priority: PRIORITY_DAMAGE,
     });
   }
 
   function playPlayerDied() {
+    // 对齐 Reactions.fall：50ms 换正面 + 150ms 跌落 = 200ms 坐地弹跳，450ms 定格（早于 600ms 结算页）
     playTone({
-      freqStart: 240,
-      freqEnd: 110,
-      duration: 0.22,
+      freqStart: 250,
+      freqEnd: 125,
+      duration: 0.19,
       type: "triangle",
-      volume: 0.15,
+      volume: 0.145,
       priority: PRIORITY_DAMAGE,
     });
     playTone({
-      freqStart: 150,
-      freqEnd: 65,
-      duration: 0.28,
+      freqStart: 135,
+      freqEnd: 52,
+      duration: 0.235,
       type: "sine",
-      volume: 0.14,
-      delay: 0.12,
+      volume: 0.145,
+      delay: 0.2,
       priority: PRIORITY_DAMAGE,
     });
   }
 
   function playPlayerDashed() {
+    // 对齐 HeroMotion.glide 180ms：前 60ms 扑下上扬 + 45..180ms 贴地滑水下潜
     playTone({
-      freqStart: 260,
-      freqEnd: 640,
-      duration: 0.065,
+      freqStart: 240,
+      freqEnd: 620,
+      duration: 0.06,
       type: "sine",
-      volume: 0.09,
+      volume: 0.085,
       priority: PRIORITY_EVENT,
     });
     playTone({
       freqStart: 520,
-      freqEnd: 210,
-      duration: 0.085,
+      freqEnd: 185,
+      duration: 0.12,
       type: "triangle",
       volume: 0.075,
-      delay: 0.03,
+      delay: 0.045,
       priority: PRIORITY_EVENT,
     });
   }
@@ -795,41 +971,57 @@ export function createWebAudioSoundPlayer(): SoundPlayer {
   }
 
   function playVictory() {
-    // 明亮欢快的 C 大调五音胜利和弦
+    // 明亮欢快的 C 大调五音胜利号角（对齐举杯定格高光）
     const notes = [523.25, 659.25, 783.99, 1046.5, 1318.51];
     notes.forEach((hz, i) => {
       const isLast = i === notes.length - 1;
       playTone({
         freqStart: hz,
         freqEnd: hz * 1.01,
-        duration: isLast ? 0.34 : 0.16,
+        duration: isLast ? 0.32 : 0.15,
         type: "triangle",
-        volume: isLast ? 0.125 : 0.105,
-        delay: i * 0.072,
+        volume: isLast ? 0.122 : 0.102,
+        delay: i * 0.065,
         priority: PRIORITY_EVENT,
       });
     });
     playTone({
       freqStart: 659.25,
       freqEnd: 665,
-      duration: 0.32,
+      duration: 0.3,
       type: "sine",
-      volume: 0.09,
-      delay: 4 * 0.072,
+      volume: 0.088,
+      delay: 4 * 0.065,
+      priority: PRIORITY_EVENT,
+    });
+    playTone({
+      freqStart: 523.25,
+      freqEnd: 525,
+      duration: 0.28,
+      type: "sine",
+      volume: 0.072,
+      delay: 4 * 0.065,
       priority: PRIORITY_EVENT,
     });
   }
 
-  function resetRunAudioState() {
+  function resetRunAudioState(resetCrossWave = false) {
     pickupStep = 0;
     lastPickupTime = -Infinity;
     lastFireTime = -Infinity;
     lastTurretTime = -Infinity;
     lastHitTime = -Infinity;
+    lastMobKillTime = -Infinity;
     lastExplosionTime = -Infinity;
     lastAdFireTime = -Infinity;
     lastTwinFireTime = -Infinity;
+    lastDashWarnTime = -Infinity;
     lastBossSpawnTime = { grok_elite: -Infinity, gemini_twin: -Infinity };
+    twinsKilledInWave = 0;
+    if (resetCrossWave) {
+      lastSpiritTime = -Infinity;
+      pendingConfluenceTier = null;
+    }
   }
 
   return {
@@ -862,15 +1054,16 @@ export function createWebAudioSoundPlayer(): SoundPlayer {
       }
       if (lastRunStartIndex !== -1) {
         stopRunVoices();
-        resetRunAudioState();
+        resetRunAudioState(true);
       }
 
       const activeEvents = lastRunStartIndex === -1 ? events : events.slice(lastRunStartIndex + 1);
       if (activeEvents.length === 0) return;
 
-      // 切波（离开商店进下一波）或波末结束时清掉上一波残留声部，避免警报/商店尾音串波
+      // 切波（离开商店进下一波）、波末结束或暂停时清掉残留声部，避免警报/商店/战斗尾音串波或暂停续响
       const hasWaveStarted = activeEvents.some((e) => e.type === "wave_started");
       let lastWaveClearedIndex = -1;
+      let lastPauseIndex = -1;
       let hasWaveCleared = false;
       let hasVictory = false;
       for (let i = 0; i < activeEvents.length; i++) {
@@ -881,17 +1074,33 @@ export function createWebAudioSoundPlayer(): SoundPlayer {
         } else if (e.type === "phase_changed" && e.to === "victory") {
           hasVictory = true;
           lastWaveClearedIndex = i;
+        } else if (e.type === "phase_changed" && e.to === "paused") {
+          lastPauseIndex = i;
         }
       }
 
+      // 记录待播的商店合流品阶（即便当前静音也保持状态与画布一致）
+      for (const e of activeEvents) {
+        if (e.type === "weapon_merged") {
+          pendingConfluenceTier =
+            pendingConfluenceTier === null ? e.tier : (Math.max(pendingConfluenceTier, e.tier) as Tier);
+        }
+      }
+
+      let waveConfluenceTier: Tier | null = null;
       if (hasWaveStarted && lastRunStartIndex === -1) {
+        waveConfluenceTier = pendingConfluenceTier;
+        pendingConfluenceTier = null;
         stopRunVoices();
-        resetRunAudioState();
-      } else if (hasWaveCleared || hasVictory) {
+        resetRunAudioState(false);
+      } else if (hasWaveCleared || hasVictory || lastPauseIndex !== -1) {
         stopRunVoices();
       }
 
-      if (!unlocked || muted) return;
+      if (!unlocked || muted) {
+        if (hasWaveCleared) twinsKilledInWave = 0;
+        return;
+      }
       if (!ensureContext() || !ctx) return;
 
       const now = ctx.currentTime;
@@ -905,6 +1114,7 @@ export function createWebAudioSoundPlayer(): SoundPlayer {
       const bossDashes = new Set<BossId>();
       const bossKills: BossId[] = [];
       const seenBossKillIds = new Set<number>();
+      let mobKill: MobId | null = null;
       const critHits: Extract<GameEvent, { type: "enemy_hit" }>[] = [];
       const normalHits: Extract<GameEvent, { type: "enemy_hit" }>[] = [];
       const pickups: Extract<GameEvent, { type: "pickup_collected" }>[] = [];
@@ -921,6 +1131,8 @@ export function createWebAudioSoundPlayer(): SoundPlayer {
       for (let i = 0; i < activeEvents.length; i++) {
         const event = activeEvents[i]!;
         const beforeWaveClear = lastWaveClearedIndex !== -1 && i < lastWaveClearedIndex;
+        const beforePause = lastPauseIndex !== -1 && i < lastPauseIndex;
+        if (beforePause) continue;
         switch (event.type) {
           case "weapon_fired":
             fires.push(event);
@@ -944,9 +1156,15 @@ export function createWebAudioSoundPlayer(): SoundPlayer {
             if (!beforeWaveClear) bossDashes.add(event.enemyId);
             break;
           case "enemy_killed":
-            if (isBossId(event.enemyId) && !seenBossKillIds.has(event.id)) {
-              seenBossKillIds.add(event.id);
-              bossKills.push(event.enemyId);
+            if (isBossId(event.enemyId)) {
+              if (!seenBossKillIds.has(event.id)) {
+                seenBossKillIds.add(event.id);
+                bossKills.push(event.enemyId);
+              }
+            } else if (!beforeWaveClear) {
+              if (mobKill === null || MOB_KILL_WEIGHT[event.enemyId] > MOB_KILL_WEIGHT[mobKill]) {
+                mobKill = event.enemyId;
+              }
             }
             break;
           case "enemy_hit":
@@ -989,6 +1207,7 @@ export function createWebAudioSoundPlayer(): SoundPlayer {
       }
 
       // 1. 最高优先级：Boss 预警与冲锋突进（警报 > 受伤/阵亡 > Boss 出场/击杀 > 其他）
+      if (dashWarns.size > 0) lastDashWarnTime = now;
       for (const bossId of dashWarns) playDashWarned(bossId);
       for (const bossId of bossDashes) playBossDashed(bossId);
 
@@ -999,7 +1218,7 @@ export function createWebAudioSoundPlayer(): SoundPlayer {
         playPlayerHit();
       }
 
-      // 3. Boss 出场与击杀
+      // 3. Boss 出场与击杀（双子同批死亡错开 90ms 起音，先播放后再清波次计数）
       for (const bossId of bossSpawns) {
         if (now - lastBossSpawnTime[bossId] >= BOSS_SPAWN_MIN_GAP_SEC) {
           lastBossSpawnTime[bossId] = now;
@@ -1007,12 +1226,16 @@ export function createWebAudioSoundPlayer(): SoundPlayer {
         }
       }
       bossKills.forEach((bossId, i) => playBossKilled(bossId, i * 0.09));
+      if (hasWaveCleared) twinsKilledInWave = 0;
 
-      // 4. 常规反馈（通关、过波、冲刺、升级、商店）
+      // 4. 常规反馈（通关、过波、开波合流点睛、冲刺、升级、商店）
       if (hasVictory) {
         playVictory();
       } else if (hasWaveCleared) {
         playWaveCleared();
+      }
+      if (waveConfluenceTier !== null) {
+        playConfluenceMeetAccent(waveConfluenceTier);
       }
       if (hasPlayerDashed) playPlayerDashed();
       if (hasLevelUp) playLevelGained();
@@ -1026,7 +1249,7 @@ export function createWebAudioSoundPlayer(): SoundPlayer {
       if (hasRerolled) playShopRerolled();
       if (hasSold) playWeaponSold();
 
-      // 5. 高频战斗事件（合并 + 节流 + 低于普通声部上限才播，满额先丢开火、命中和吃豆）
+      // 5. 高频战斗事件（合并 + 节流 + 普通声部上限 8，满额先丢开火、命中、杂兵击杀和吃豆）
       if (hasExplosion && now - lastExplosionTime >= EXPLOSION_MIN_GAP_SEC) {
         lastExplosionTime = now;
         playExplosion();
@@ -1061,7 +1284,7 @@ export function createWebAudioSoundPlayer(): SoundPlayer {
             }
           }
         }
-        chosen.forEach((f, i) => playWeaponFire(f.weaponId, f.tier, i * 0.022));
+        chosen.forEach((f, i) => playWeaponFire(f.weaponId, f.tier, i * 0.022, dashWarns.size === 0));
       }
 
       if (hasTurretFire && now - lastTurretTime >= TURRET_MIN_GAP_SEC) {
@@ -1071,11 +1294,16 @@ export function createWebAudioSoundPlayer(): SoundPlayer {
 
       if ((critHits.length > 0 || normalHits.length > 0) && now - lastHitTime >= HIT_MIN_GAP_SEC) {
         lastHitTime = now;
-        const selected: boolean[] = [];
-        if (critHits.length > 0) selected.push(true);
-        if (selected.length < MAX_HITS_PER_BATCH && normalHits.length > 0) selected.push(false);
-        else if (selected.length < MAX_HITS_PER_BATCH && critHits.length > 1) selected.push(true);
-        selected.forEach((isCrit, i) => playEnemyHit(isCrit, i * 0.02));
+        const selected: Extract<GameEvent, { type: "enemy_hit" }>[] = [];
+        if (critHits.length > 0) selected.push(critHits[0]!);
+        if (selected.length < MAX_HITS_PER_BATCH && normalHits.length > 0) selected.push(normalHits[0]!);
+        else if (selected.length < MAX_HITS_PER_BATCH && critHits.length > 1) selected.push(critHits[1]!);
+        selected.forEach((hit, i) => playEnemyHit(hit.crit, hit.tier, i * 0.02));
+      }
+
+      if (mobKill !== null && now - lastMobKillTime >= MOB_KILL_MIN_GAP_SEC) {
+        lastMobKillTime = now;
+        playMobKilled(mobKill);
       }
 
       if (pickups.length > 0 && now - lastPickupTime >= PICKUP_MIN_GAP_SEC) {

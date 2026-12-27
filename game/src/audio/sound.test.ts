@@ -534,7 +534,7 @@ describe("SoundPlayer（完整 5 波合成音效）", () => {
     player.destroy();
   });
 
-  test("杂兵预警、刷怪改点、普通杂兵击杀与非通关阶段切换静默不发声", () => {
+  test("杂兵预警、刷怪改点与非通关阶段切换静默不发声；普通杂兵击杀轻短且强节流", () => {
     const mock = installFakeAudioContext();
     const player = createSoundPlayer();
     player.unlock();
@@ -545,13 +545,42 @@ describe("SoundPlayer（完整 5 波合成音效）", () => {
       { type: "spawn_warned", markerId: 2, enemyId: "ad_turret", x: 200, y: 100 },
       { type: "spawn_warned", markerId: 3, enemyId: "fat_slime", x: 300, y: 100 },
       { type: "spawn_relocated", markerId: 1, x: 400, y: 400 },
-      { type: "enemy_killed", id: 10, enemyId: "popup_bug", x: 100, y: 100 },
-      { type: "enemy_killed", id: 11, enemyId: "fat_slime", x: 100, y: 100 },
       { type: "phase_changed", from: "playing", to: "paused" },
       { type: "phase_changed", from: "wave_sweep", to: "shop" },
     ]);
-
     expect(ctx.oscillators.length).toBe(0);
+
+    // 三种普通杂兵击杀各有轻短区分声，同批死 10 只也只响 1 声且音量极轻
+    const mobFreqs: number[] = [];
+    for (const [idx, mob] of (["popup_bug", "ad_turret", "fat_slime"] as const).entries()) {
+      ctx.currentTime = 1.0 + idx * 0.5;
+      const before = ctx.oscillators.length;
+      player.handle(
+        Array.from({ length: 10 }, (_, k) => ({
+          type: "enemy_killed" as const,
+          id: idx * 20 + k + 1,
+          enemyId: mob,
+          x: 200,
+          y: 200,
+        })),
+      );
+      const added = ctx.oscillators.slice(before);
+      expect(added.length).toBe(1);
+      const gain = [...added[0]!.outputs][0] as FakeGainNode;
+      const peak = gain.gain.calls.find((c) => c.op === "linear")?.value ?? 1;
+      expect(peak).toBeLessThanOrEqual(0.06);
+      mobFreqs.push(Math.round(added[0]!.initialFrequency()));
+    }
+    expect(new Set(mobFreqs).size).toBe(3);
+
+    // 95ms 节流期内连杀不重复堆叠
+    ctx.currentTime = 3.0;
+    const beforeBurst = ctx.oscillators.length;
+    player.handle([{ type: "enemy_killed", id: 201, enemyId: "popup_bug", x: 100, y: 100 }]);
+    ctx.currentTime = 3.04;
+    player.handle([{ type: "enemy_killed", id: 202, enemyId: "popup_bug", x: 100, y: 100 }]);
+    expect(ctx.oscillators.length - beforeBurst).toBe(1);
+
     player.destroy();
   });
 
@@ -861,7 +890,8 @@ describe("SoundPlayer（完整 5 波合成音效）", () => {
     expect(ctx.oscillators.length).toBe(2);
     const [diedOsc1, diedOsc2] = ctx.oscillators;
     expect(diedOsc1!.startedAt).toBeCloseTo(1.0);
-    expect(diedOsc2!.startedAt).toBeCloseTo(1.12);
+    // 对齐 Reactions.fall：50ms 换正面 + 150ms 跌落 = 200ms 坐地落点
+    expect(diedOsc2!.startedAt).toBeCloseTo(1.2);
 
     // 100ms 后玩家点击「再来一局」：先发按钮点击声，紧接着新局 run_started
     ctx.currentTime = 1.1;
@@ -953,6 +983,248 @@ describe("SoundPlayer（完整 5 波合成音效）", () => {
     const before = ctx.oscillators.length;
     player.handle([fireEvent("whale_gun", 1)]);
     expect(ctx.oscillators.length).toBe(before + 1);
+
+    player.destroy();
+  });
+
+  test("暂停时干净收尾：断开未开始延迟战斗/警报声并快速淡出正在播放的声部，保留按钮声", () => {
+    const mock = installFakeAudioContext();
+    const player = createSoundPlayer();
+    player.unlock();
+    const ctx = mock.latest();
+
+    ctx.currentTime = 1.0;
+    player.handle([{ type: "dash_warned", telegraphId: 1, ownerId: 2, enemyId: "grok_elite" }]);
+    const [beep1, beep2] = ctx.oscillators;
+    expect(beep2!.startedAt!).toBeGreaterThan(1.1);
+
+    ctx.currentTime = 1.04;
+    player.playCue("click");
+    const clickOsc = ctx.oscillators.at(-1)!;
+    player.handle([{ type: "phase_changed", from: "playing", to: "paused" }]);
+
+    // 尚未开始的警报第二声立即断开，正在响的第一声 15ms 淡出，暂停按钮点击声保留
+    expect(ctx.hasPathToDestination(beep2!)).toBe(false);
+    const beep1Gain = [...beep1!.outputs][0] as FakeGainNode;
+    expect(beep1Gain.gain.calls.some((c) => c.op === "linear" && (c.value ?? 1) <= 0.0001 && c.time <= 1.06)).toBe(true);
+    expect(ctx.hasPathToDestination(clickOsc)).toBe(true);
+
+    // 同批预警在前、暂停在后时不再拉响预警
+    ctx.currentTime = 2.0;
+    const beforeSameTick = ctx.oscillators.length;
+    player.handle([
+      { type: "dash_warned", telegraphId: 2, ownerId: 3, enemyId: "gemini_twin" },
+      { type: "phase_changed", from: "playing", to: "paused" },
+    ]);
+    expect(ctx.oscillators.length).toBe(beforeSameTick);
+
+    player.destroy();
+  });
+
+  test("第 9 批节奏对齐：冲刺、受击、升级庆祝、阵亡与红阶水炮大鲸影（4s 冷却）贴合画面时长", () => {
+    const mock = installFakeAudioContext();
+    const player = createSoundPlayer();
+    player.unlock();
+    const ctx = mock.latest();
+
+    const spanOf = (events: GameEvent[], at: number) => {
+      ctx.currentTime = at;
+      const before = ctx.oscillators.length;
+      player.handle(events);
+      const oscs = ctx.oscillators.slice(before);
+      expect(oscs.length).toBeGreaterThan(0);
+      const end = Math.max(...oscs.map((o) => o.stoppedAt!)) - at;
+      return { oscs, end };
+    };
+
+    // 冲刺：对齐 180ms 趴滑（总长 150~200ms）
+    const dash = spanOf([{ type: "player_dashed", x: 100, y: 100, dirX: 1, dirY: 0 }], 1.0);
+    expect(dash.end).toBeGreaterThanOrEqual(0.15);
+    expect(dash.end).toBeLessThanOrEqual(0.2);
+
+    // 受击：对齐 260ms 后仰 + 35ms 水花溅散（总长 180~260ms）
+    const hit = spanOf([{ type: "player_hit", damage: 10, hp: 70, x: 100, y: 100 }], 2.0);
+    expect(hit.oscs.length).toBeGreaterThanOrEqual(3);
+    expect(hit.end).toBeGreaterThanOrEqual(0.18);
+    expect(hit.end).toBeLessThanOrEqual(0.26);
+
+    // 升级庆祝：对齐 CHEER 480ms（50ms 起跳换正面，末音收在 430~495ms）
+    const levelUp = spanOf([{ type: "level_gained", level: 2 }], 3.0);
+    expect(levelUp.end).toBeGreaterThanOrEqual(0.43);
+    expect(levelUp.end).toBeLessThanOrEqual(0.495);
+
+    // 阵亡：对齐 450ms 倒下定格（早于 600ms 结算页）
+    const died = spanOf([{ type: "player_died", x: 100, y: 100 }], 5.0);
+    expect(died.end).toBeGreaterThanOrEqual(0.41);
+    expect(died.end).toBeLessThanOrEqual(0.48);
+
+    // 红阶水炮大鲸影（Spirit 4000ms 整场共享冷却，Boss 预警时不触发）
+    const redFirst = spanOf([fireEvent("whale_gun", 4)], 10.0);
+    expect(redFirst.oscs.length).toBe(2);
+    const redCooldown = spanOf([fireEvent("whale_gun", 4)], 11.5);
+    expect(redCooldown.oscs.length).toBe(1);
+    const redReady = spanOf([fireEvent("whale_gun", 4)], 14.2);
+    expect(redReady.oscs.length).toBe(2);
+
+    // Boss 预警期间红阶水炮不叠鲸影（对齐 Spirit warned 抑制）
+    ctx.currentTime = 20.0;
+    player.handle([{ type: "dash_warned", telegraphId: 1, ownerId: 2, enemyId: "grok_elite" }]);
+    const redDuringWarn = spanOf([fireEvent("whale_gun", 4)], 20.2);
+    expect(redDuringWarn.oscs.length).toBe(1);
+
+    player.destroy();
+  });
+
+  test("Boss 击杀与沉水节奏：Grok 500ms 化泡沉水；双子 200ms 沉水且终杀音量高于首杀六成规模", () => {
+    const mock = installFakeAudioContext();
+    const player = createSoundPlayer();
+    player.unlock();
+    const ctx = mock.latest();
+
+    // Grok 击杀：MELT_AT = 500ms 处有化泡沉水声，总长收在 DEATH_MS = 830ms 内
+    ctx.currentTime = 1.0;
+    const beforeGrok = ctx.oscillators.length;
+    player.handle([{ type: "enemy_killed", id: 10, enemyId: "grok_elite", x: 300, y: 300 }]);
+    const grokOscs = ctx.oscillators.slice(beforeGrok);
+    const grokMelt = grokOscs.find((o) => (o.startedAt! - 1.0) >= 0.48 && (o.startedAt! - 1.0) <= 0.52);
+    expect(grokMelt).toBeDefined();
+    expect(Math.max(...grokOscs.map((o) => o.stoppedAt!)) - 1.0).toBeLessThanOrEqual(0.83);
+
+    // 双子首杀（六成规模）与终杀（整套），都在 SINK_AT = 200ms 处有沉水白沫声
+    ctx.currentTime = 4.0;
+    const beforeTwin1 = ctx.oscillators.length;
+    player.handle([{ type: "enemy_killed", id: 21, enemyId: "gemini_twin", x: 300, y: 300 }]);
+    const twin1Oscs = ctx.oscillators.slice(beforeTwin1);
+    expect(twin1Oscs.some((o) => (o.startedAt! - 4.0) >= 0.18 && (o.startedAt! - 4.0) <= 0.22)).toBe(true);
+
+    ctx.currentTime = 6.0;
+    const beforeTwin2 = ctx.oscillators.length;
+    player.handle([{ type: "enemy_killed", id: 22, enemyId: "gemini_twin", x: 500, y: 300 }]);
+    const twin2Oscs = ctx.oscillators.slice(beforeTwin2);
+    expect(twin2Oscs.some((o) => (o.startedAt! - 6.0) >= 0.18 && (o.startedAt! - 6.0) <= 0.22)).toBe(true);
+
+    const maxVol = (oscs: FakeOscillatorNode[]) =>
+      Math.max(
+        ...oscs.map((o) => {
+          const g = [...o.outputs][0] as FakeGainNode;
+          return g.gain.calls.find((c) => c.op === "linear")?.value ?? 0;
+        }),
+      );
+    expect(maxVol(twin2Oscs)).toBeGreaterThan(maxVol(twin1Oscs));
+
+    player.destroy();
+  });
+
+  test("合成红武：商店内比普武更隆重；开波合流仅在 250ms 汇合点轻点呼应，不重播整段", () => {
+    const mock = installFakeAudioContext();
+    const player = createSoundPlayer();
+    player.unlock();
+    const ctx = mock.latest();
+
+    // 蓝武合成
+    ctx.currentTime = 1.0;
+    const beforeBlue = ctx.oscillators.length;
+    player.handle([{ type: "weapon_merged", weaponId: "whale_gun", tier: 2, slot: 0, fromSlot: 1 }]);
+    const blueCount = ctx.oscillators.length - beforeBlue;
+
+    // 红武合成（更隆重，音符层更多）
+    ctx.currentTime = 3.0;
+    const beforeRed = ctx.oscillators.length;
+    player.handle([{ type: "weapon_merged", weaponId: "whale_gun", tier: 4, slot: 0, fromSlot: 1 }]);
+    const redCount = ctx.oscillators.length - beforeRed;
+    expect(redCount).toBeGreaterThan(blueCount);
+
+    // 进入下一波（wave_started）：只播极轻短汇合点睛声（<= 2 声，在 ~250ms 汇合点），不重播整段
+    ctx.currentTime = 5.0;
+    const beforeWave = ctx.oscillators.length;
+    player.handle([
+      { type: "phase_changed", from: "shop", to: "playing" },
+      { type: "wave_started", wave: 3 },
+    ]);
+    const waveAccent = ctx.oscillators.slice(beforeWave);
+    expect(waveAccent.length).toBeGreaterThan(0);
+    expect(waveAccent.length).toBeLessThanOrEqual(2);
+    expect(waveAccent.length).toBeLessThan(blueCount);
+    expect(waveAccent[0]!.startedAt! - 5.0).toBeGreaterThanOrEqual(0.23);
+    expect(waveAccent[0]!.startedAt! - 5.0).toBeLessThanOrEqual(0.28);
+
+    // 再开下一波（无新合成）不再播汇合呼应
+    ctx.currentTime = 8.0;
+    const beforeNextWave = ctx.oscillators.length;
+    player.handle([{ type: "wave_started", wave: 4 }]);
+    expect(ctx.oscillators.length).toBe(beforeNextWave);
+
+    // 若商店合成后直接重开（run_started），待播汇合呼应作废
+    ctx.currentTime = 10.0;
+    player.handle([{ type: "weapon_merged", weaponId: "think_ray", tier: 4, slot: 0, fromSlot: 1 }]);
+    ctx.currentTime = 11.0;
+    const beforeRestart = ctx.oscillators.length;
+    player.handle([
+      { type: "run_started", runId: 2 },
+      { type: "phase_changed", from: "paused", to: "playing" },
+      { type: "wave_started", wave: 1 },
+    ]);
+    expect(ctx.oscillators.length).toBe(beforeRestart);
+
+    player.destroy();
+  });
+
+  test("离线 30 秒满屏高压（6 红武 + 10 炮台 + 爆破 + 杂兵连杀 + 双子预警）：并发不超上限且警报零丢失", () => {
+    const mock = installFakeAudioContext();
+    const player = createSoundPlayer();
+    player.unlock();
+    const ctx = mock.latest();
+
+    expect(ctx.compressors.length).toBe(1);
+    expect(ctx.compressors[0]!.threshold.value).toBeLessThanOrEqual(-10);
+    expect(ctx.compressors[0]!.ratio.value).toBeGreaterThanOrEqual(14);
+
+    let alarmsSent = 0;
+    let alarmsEmitted = 0;
+
+    for (let tick = 0; tick < 1800; tick++) {
+      ctx.currentTime = tick / 60;
+      const batch: GameEvent[] = [];
+      if (tick % 3 === 0) {
+        batch.push(
+          fireEvent("whale_gun", 4),
+          fireEvent("think_ray", 4),
+          fireEvent("boom_whale", 4),
+          { type: "turret_fired", turretId: 1, x: 100, y: 100 },
+          { type: "turret_fired", turretId: 2, x: 200, y: 100 },
+          { type: "enemy_hit", tier: 4, id: tick, enemyId: "popup_bug", x: 300, y: 300, damage: 120, crit: tick % 6 === 0, weaponId: "think_ray" },
+        );
+      }
+      if (tick % 5 === 0) {
+        batch.push(
+          { type: "explosion", x: 300, y: 300, radius: 70 },
+          { type: "enemy_killed", id: 1000 + tick, enemyId: "popup_bug", x: 300, y: 300 },
+          pickupEvent(tick % 2 === 0 ? "xp" : "gold"),
+        );
+      }
+      if (tick % 12 === 0) {
+        batch.push({ type: "enemy_fired", id: 50, enemyId: "ad_turret", x: 400, y: 400 });
+      }
+      const isAlarmTick = tick > 0 && tick % 240 === 0;
+      if (isAlarmTick) {
+        alarmsSent++;
+        batch.push({ type: "dash_warned", telegraphId: tick, ownerId: 99, enemyId: tick % 480 === 0 ? "grok_elite" : "gemini_twin" });
+      }
+
+      const before = ctx.oscillators.length;
+      player.handle(batch);
+      if (isAlarmTick) {
+        const added = ctx.oscillators.slice(before);
+        const hasAlarm = added.some(
+          (o) => (o.type === "sawtooth" && Math.round(o.initialFrequency()) === 520) || (o.type === "square" && Math.round(o.initialFrequency()) === 880),
+        );
+        if (hasAlarm) alarmsEmitted++;
+      }
+    }
+
+    expect(ctx.oscillators.length).toBeGreaterThan(200);
+    expect(ctx.maxConcurrentOscillators()).toBeLessThanOrEqual(14);
+    expect(alarmsEmitted).toBe(alarmsSent);
 
     player.destroy();
   });
