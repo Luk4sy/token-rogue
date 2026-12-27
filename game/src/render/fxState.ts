@@ -113,7 +113,7 @@ export class FxSystem {
 
   /** 杂兵击杀用菱形和圆环代替。有杂兵图集时关掉，由碎片和水花表现。 */
   simpleKills = true;
-  /** 射线、水爆和炮台落地用圆环和菱形代替。有对应图集时关掉。 */
+  /** 射线、水爆、炮台落地和受伤用圆环和菱形代替。有对应图集时关掉。 */
   simpleSurge = true;
   /** 这些武器的命中已由水花零件表现，不再撒圆点。有图集时暴击一律用水刺。 */
   readonly wetHits = new Set<WeaponId>();
@@ -378,8 +378,8 @@ export class FxSystem {
         }
         case "player_hit": {
           this.spawnFloatingText(ev.x + (ev.x < 600 ? 47 : -47), ev.y - 48, `-${ev.damage}`, "player_hit");
-          this.spawnShockwave(ev.x, ev.y, 14, 58, 0xfb7185, 260);
-          for (let i = 0; i < 10; i++) {
+          if (this.simpleSurge) this.spawnShockwave(ev.x, ev.y, 14, 58, 0xfb7185, 260);
+          for (let i = 0; i < 10 && this.simpleSurge; i++) {
             const angle = Math.random() * Math.PI * 2;
             const speed = 100 + Math.random() * 130;
             this.spawnParticle(

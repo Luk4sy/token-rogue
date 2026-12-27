@@ -125,3 +125,16 @@ describe("气泡炮台", () => {
     expect(28 * 0.25 * shots.live.get(9)!.view.scale.x).toBeCloseTo(7, 5);
   });
 });
+
+describe("受伤", () => {
+  it.each([[1, 0], [0, 1], [-0.7, 0.7]])("撞击星在挨打的一侧，离开判定点，不用圆环", (kx, ky) => {
+    const fx = new SurgeFx(surge, new Shots(whales, {}));
+    fx.play(frameOf({ player: { knockbackDirX: kx, knockbackDirY: ky, facingX: 1 } }, 16, [{ type: "player_hit", damage: 8, hp: 9, x: 600, y: 380 }]), 600, 380);
+    const star = fx.active.at(-1)!;
+    expect(star.sprite.texture).toBe(surge.textures.impact);
+    const dx = star.sprite.x - 600,
+      dy = star.sprite.y - 380;
+    expect(dx * kx + dy * ky).toBeLessThan(-25);
+    expect(Math.hypot(dx, dy)).toBeGreaterThan(28);
+  });
+});
