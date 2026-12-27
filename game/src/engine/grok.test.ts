@@ -47,7 +47,7 @@ test("Grok 绕过杂兵上限，第 252 tick 预警，第 300 tick 进场，HUD 
     {
       id: s.enemies[0]!.id,
       index: 0,
-      name: "Grok 精英",
+      name: "暴走女王 Grok",
       enemyId: "grok_elite",
       hp: 3200,
       maxHp: 3200,

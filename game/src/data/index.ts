@@ -311,7 +311,7 @@ export const gameContent: GameContent = {
     },
     grok_elite: {
       id: "grok_elite",
-      name: "Grok 精英",
+      name: "暴走女王 Grok",
       radius: 30,
       hp: 3200,
       moveSpeed: 82,
@@ -328,7 +328,7 @@ export const gameContent: GameContent = {
     },
     gemini_twin: {
       id: "gemini_twin",
-      name: "Gemini 双子",
+      name: "黑心双子 Gemini",
       radius: 26,
       hp: 3800,
       moveSpeed: 78,
