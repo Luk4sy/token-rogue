@@ -7,6 +7,8 @@ import { Pieces, type Shape } from "./pieces";
 export const BOSS_KILL_MS = 1000;
 /** 冲锋水墙每隔这么远铺一段。 */
 export const WALL_STEP = 72;
+/** 双子换位的水痕每隔这么远铺一段。 */
+export const WAKE_STEP = 59;
 
 /** 读 Boss 公用特效，大水花和水环是另外两张现成的图，并进同一份图集里用。 */
 export async function loadBossFx(root: string): Promise<PartAtlas | null> {
@@ -37,8 +39,9 @@ export class BossFx {
   /** 击杀的碎框，盖在白沫上，仍在杂兵下面。 */
   readonly top: Pieces;
 
-  constructor(private readonly atlas: PartAtlas) {
-    this.low = new Pieces(atlas, 24);
+  /** ground 是贴地零件的上限，双子换位的两条水痕要多留一些。 */
+  constructor(private readonly atlas: PartAtlas, ground = 24) {
+    this.low = new Pieces(atlas, ground);
     this.near = new Pieces(atlas, 40);
     this.top = new Pieces(atlas, 40);
   }
@@ -60,11 +63,11 @@ export class BossFx {
   }
 
   /** 出水落地：白沫从脚下炸开，前面一片只到小腿。 */
-  land(x: number, y: number) {
+  land(x: number, y: number, size = 1) {
     const feet = y + 40;
-    this.add(this.low, "puddle", 245, 45, { x, y: feet, from: 0.35, to: 1.05, life: 480, alpha: 0.75, fade: 0.35 });
-    this.add(this.low, "rear", 253, 98, { x, y: feet + 6, from: 0.4, to: 1.1, life: 440, alpha: 0.9, fade: 0.35 });
-    this.add(this.near, "front", 221, 37, { x, y: feet + 7, from: 0.75, to: 1.12, life: 420, alpha: 0.92, fade: 0.35 });
+    this.add(this.low, "puddle", 245 * size, 45 * size, { x, y: feet, from: 0.35, to: 1.05, life: 480, alpha: 0.75, fade: 0.35 });
+    this.add(this.low, "rear", 253 * size, 98 * size, { x, y: feet + 6, from: 0.4, to: 1.1, life: 440, alpha: 0.9, fade: 0.35 });
+    this.add(this.near, "front", 221 * size, 37 * size, { x, y: feet + 7, from: 0.75, to: 1.12, life: 420, alpha: 0.92, fade: 0.35 });
   }
 
   /** 瞄准时斧刃贴着水面刮出的白沫。 */
@@ -93,21 +96,41 @@ export class BossFx {
     });
   }
 
+  /** 双子换位的一段水痕，尖头朝前。先亮后淡，0.3 秒内消失。 */
+  wake(x: number, y: number, dirX: number, dirY: number, index: number) {
+    const part = index === 1 ? "magenta" : "gold";
+    // 朝左时水平翻面再转，不会上下颠倒。
+    const mirrored = dirX < 0;
+    const at = { x, y, angle: Math.atan2(dirY, dirX) + (mirrored ? Math.PI : 0), mirrored };
+    this.add(this.low, part, 83, 20, { ...at, life: 90, alpha: 0.95, fade: 0.85 });
+    this.add(this.low, part + "_fade", 83, 20, { ...at, delay: 80, to: 0.7, life: 215, alpha: 0.85, fade: 0.4 });
+  }
+
+  /** 沉进水里时水面的一圈白沫，盖住身体和水面的交界。 */
+  sink(x: number, y: number, delay: number, life: number) {
+    this.add(this.near, "front", 150, 30, { x, y: y + 48, delay, from: 0.85, to: 1.1, life, alpha: 0.9, fade: 0.7 });
+  }
+
+  /** 双子出手那一下的闪光。 */
+  flare(x: number, y: number, angle: number) {
+    this.add(this.near, "flare", 38, 18, { x, y, angle, life: 65, alpha: 0.95, fade: 0.4 });
+  }
+
   /** 击杀：水环荡开，大水花在身后冲起，弹窗从中间裂成两半，碎片落下。1 秒内收完。 */
-  burst(x: number, y: number) {
+  burst(x: number, y: number, size = 1) {
     const feet = y + 36;
-    this.add(this.low, "ring", 315, 101, { x, y: feet, from: 0.3, to: 1.1, life: 620, alpha: 0.7, fade: 0.35 });
-    this.add(this.low, "splash", 265, 148, { x, y: feet - 42, from: 0.6, to: 1.15, life: 480, alpha: 0.9, fade: 0.35 });
+    this.add(this.low, "ring", 315 * size, 101 * size, { x, y: feet, from: 0.3, to: 1.1, life: 620, alpha: 0.7, fade: 0.35 });
+    this.add(this.low, "splash", 265 * size, 148 * size, { x, y: feet - 42 * size, from: 0.6, to: 1.15, life: 480, alpha: 0.9, fade: 0.35 });
     for (const side of [-1, 1])
-      this.add(this.top, side < 0 ? "frame_l" : "frame_r", 90, 90, {
-        x: x + side * 26, y: y - 62, vx: side * 620, vy: -290, drag: 6.5, gravity: 420, angle: side * 0.05, spin: side * 1.5,
+      this.add(this.top, side < 0 ? "frame_l" : "frame_r", 90 * size, 90 * size, {
+        x: x + side * 26, y: y - 62, vx: side * 620 * size, vy: -290 * size, drag: 6.5, gravity: 420, angle: side * 0.05, spin: side * 1.5,
         from: 0.75, to: 1, life: 620, alpha: 0.95, fade: 0.6,
       });
-    for (let i = 0; i < 12; i++) {
+    for (let i = 0; i < Math.round(12 * size); i++) {
       const a = i * 2.4,
-        v = 420 + 45 * (i % 4);
-      const size = 24 + i;
-      this.add(this.top, i % 3 ? "rain" : "glass", size, size, {
+        v = (420 + 45 * (i % 4)) * size;
+      const wide = 24 + i;
+      this.add(this.top, i % 3 ? "rain" : "glass", wide, wide, {
         x: x + Math.cos(a) * 62, y: y - 34 + Math.sin(a) * 50, vx: Math.cos(a) * v, vy: Math.sin(a) * v * 0.8 - 110, drag: 4, gravity: 560,
         angle: a, spin: (i % 2 ? 1 : -1) * (3 + (i % 3)), delay: 40, life: 760 + (i % 4) * 45, alpha: 0.85, fade: 0.55,
       });

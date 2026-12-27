@@ -389,4 +389,19 @@ describe("FxSystem 战斗特效与重开清空", () => {
     expect(at(1150)).toBeGreaterThan(1150);
     expect(at(1250)).toBeLessThan(1250);
   });
+
+  it("双子有自己的图集时，数字从各自头顶冒出，不再叠旧的冲击波和碎片", () => {
+    const fx = new FxSystem();
+    fx.twinTops = [85, 76];
+    const twin = (id: number, bossIndex: number): EnemyState => ({ ...makeEnemy(id, 700 + 100 * bossIndex, 400), enemyId: "gemini_twin", bossIndex, radius: 26 });
+    const state = makeState({ enemies: [twin(70, 0), twin(71, 1)] });
+    const show = (events: GameEvent[]) => fx.update({ state, events, alpha: 0, deltaMs: 0 }, 600, 380);
+    show([]);
+    show([70, 71].map((id) => ({ type: "enemy_hit", id, enemyId: "gemini_twin", x: 700, y: 400, damage: 5, crit: false, weaponId: "whale_gun", tier: 1 }) as GameEvent));
+    expect(fx.floatingTexts.filter((t) => t.active).map((t) => t.y)).toEqual([315, 324]);
+    for (const p of fx.particles) p.active = false;
+    show([{ type: "boss_dashed", id: 70, enemyId: "gemini_twin" }, { type: "enemy_killed", id: 71, enemyId: "gemini_twin", x: 800, y: 400 }]);
+    expect(fx.shockwaves.some((v) => v.active) || fx.particles.some((v) => v.active)).toBe(false);
+    expect(fx.shakeMagnitude).toBeGreaterThan(7);
+  });
 });

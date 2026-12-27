@@ -24,6 +24,7 @@ export interface StageTextures {
   surge: PartAtlas | null;
   bossFx: PartAtlas | null;
   grok: PartAtlas | null;
+  gemini: PartAtlas | null;
 
   // 五种敌人（含受击白闪与 Grok 硬直态、双子 0/1 固定配色）
   popupBug: Texture;
@@ -501,13 +502,15 @@ export async function createStageTextures(renderer: Renderer): Promise<StageText
   const base = import.meta.env.BASE_URL || "/";
   const root = base.replace(/\/?$/, "/") + "assets/";
   const generated: Texture[] = [];
-  const [aquarium, bossFx, grokArt, hero, mobs, whaleArt, surgeArt, whale_gun, think_ray, boom_whale, mini_turret] = await Promise.all([
-    loadAquarium(root), loadBossFx(root), loadAtlas(root, "grok", "暴走女王", "bosses"), loadHero(root), loadMobs(root), loadAtlas(root, "whales", "鲸鱼弹丸"),
+  const [aquarium, bossFx, grokArt, geminiArt, hero, mobs, whaleArt, surgeArt, whale_gun, think_ray, boom_whale, mini_turret] = await Promise.all([
+    loadAquarium(root), loadBossFx(root), loadAtlas(root, "grok", "暴走女王", "bosses"),
+    loadAtlas(root, "gemini", "黑心双子", "bosses"), loadHero(root), loadMobs(root), loadAtlas(root, "whales", "鲸鱼弹丸"),
     loadAtlas(root, "surge", "射线、分身炮台和升级合成特效"),
     loadOrbit(renderer, root + "orbit/", "whale_gun", generated), loadOrbit(renderer, root + "orbit/", "think_ray", generated),
     loadOrbit(renderer, root + "orbit/", "boom_whale", generated), loadOrbit(renderer, root + "orbit/", "mini_turret", generated),
   ]);
   const whales = whaleArt && new PartAtlas(whaleArt.data, whaleArt.source);
+  const gemini = geminiArt && new PartAtlas(geminiArt.data, geminiArt.source);
   const grok = grokArt && new PartAtlas(grokArt.data, grokArt.source);
   // 四阶外观取自鲸鱼图集，缺了它这一套也用不了。
   const surge = whales && surgeArt && new PartAtlas(surgeArt.data, surgeArt.source);
@@ -583,6 +586,7 @@ export async function createStageTextures(renderer: Renderer): Promise<StageText
     aquarium,
     bossFx,
     grok,
+    gemini,
     hero,
     mobs,
     whales,
@@ -622,6 +626,7 @@ export async function createStageTextures(renderer: Renderer): Promise<StageText
       hero?.destroy();
       bossFx?.destroy();
       grok?.destroy();
+      gemini?.destroy();
       mobs?.destroy();
       whales?.destroy();
       surge?.destroy();
