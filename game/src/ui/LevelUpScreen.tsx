@@ -8,6 +8,7 @@ import type {
   UpgradeView,
 } from "../contract/types";
 import { buildStatRows, REJECT_LABEL, UPGRADE_TIER_META } from "./labels";
+import { PageBackdrop } from "./PageBackdrop";
 
 /** 每次新升级选项出现后及切入商店后的短暂防误触保护时长（ms） */
 export const UPGRADE_INPUT_GUARD_MS = 280;
@@ -135,6 +136,7 @@ export const LevelUpScreen: FC<LevelUpScreenProps> = ({ hud, stats, upgrade, act
       onKeyDown={onKeyDown}
       onKeyUp={onKeyUp}
     >
+      <PageBackdrop page="shop" />
       <div
         ref={containerRef}
         className="ui-levelup-shell"

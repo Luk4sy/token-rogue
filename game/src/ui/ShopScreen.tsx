@@ -12,6 +12,7 @@ import type {
   UiActions,
 } from "../contract/types";
 import { buildStatRows, REJECT_LABEL, TIER_META } from "./labels";
+import { PageBackdrop } from "./PageBackdrop";
 
 interface ShopScreenProps {
   runId: number;
@@ -214,6 +215,7 @@ export const ShopScreen: FC<ShopScreenProps> = ({
       onKeyDown={onShopKeyDown}
       onKeyUp={onShopKeyUp}
     >
+      <PageBackdrop page="shop" />
       <div className="ui-shop-inner">
         <header className="ui-shop-header">
         <div className="ui-shop-title-group">

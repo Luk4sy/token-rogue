@@ -2,6 +2,7 @@ import { type FC, useEffect, useRef, useState } from "react";
 import type { GamePhase, GameUiProps } from "../contract/types";
 import { BattleHud, type WaveBannerInfo } from "./BattleHud";
 import { LevelUpScreen, UPGRADE_INPUT_GUARD_MS } from "./LevelUpScreen";
+import { scheduleBattleBackdropPreload } from "./PageBackdrop";
 import { PauseModal } from "./PauseModal";
 import { ResultScreen } from "./ResultScreen";
 import { ShopScreen } from "./ShopScreen";
@@ -51,6 +52,13 @@ export const GameUi: FC<GameUiProps> = ({ snapshot, settings, actions }) => {
     }, WAVE_BANNER_MS);
     return () => window.clearTimeout(timer);
   }, [phase, runId, wave]);
+
+  // 进入战斗后在后台空闲预加载商店/升级、通关、阵亡背景图，不拖慢开始页首开，也不在战斗中造成卡顿
+  useEffect(() => {
+    if (phase === "playing") {
+      scheduleBattleBackdropPreload();
+    }
+  }, [phase]);
 
   // 阵亡后先停 0.6 秒再弹出结算页，期间保留战斗 HUD 且拦截按键和点击
   const [gameoverReadyRunId, setGameoverReadyRunId] = useState<number | null>(null);

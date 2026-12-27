@@ -1,6 +1,7 @@
 import { type FC, type KeyboardEvent, useEffect, useRef } from "react";
 import type { DeepReadonly, ResultView, UiActions } from "../contract/types";
 import { formatDuration } from "./labels";
+import { PageBackdrop } from "./PageBackdrop";
 
 interface ResultScreenProps {
   result: DeepReadonly<ResultView>;
@@ -85,6 +86,7 @@ export const ResultScreen: FC<ResultScreenProps> = ({ result, actions }) => {
       onKeyDown={onKeyDown}
       onKeyUp={onKeyUp}
     >
+      <PageBackdrop page={isVictory ? "victory" : "gameover"} />
       <div
         className={`ui-modal ui-result-card ${isVictory ? "is-victory" : "is-gameover"}`}
         role="dialog"
