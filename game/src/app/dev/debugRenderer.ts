@@ -1,7 +1,7 @@
 /** 线框画面：不依赖美术，按状态画圆和叉。只用于开发预览。 */
 import type { EnemyId, GameEvent, StageRenderer } from "../../contract/types";
 import { ARENA_HEIGHT, ARENA_WIDTH, VIEW_HEIGHT, VIEW_WIDTH, WALKABLE } from "../../contract/types";
-import { followCamera, snapCamera } from "./camera";
+import { followCamera, keepSight, snapCamera } from "./camera";
 
 const ENEMY_COLORS: Record<EnemyId, string> = {
   popup_bug: "#94a3b8", ad_turret: "#fb923c", fat_slime: "#84cc16", grok_elite: "#ef4444", gemini_twin: "#facc15",
@@ -9,6 +9,9 @@ const ENEMY_COLORS: Record<EnemyId, string> = {
 const TWIN_COLORS = ["#facc15", "#38bdf8"];
 /** 射线和爆破只存在于事件里，线框画面留 0.15 秒 */
 const FLASH_MS = 150;
+/** 上下给状态栏和血条留空，按 Spec 4.2.1 */
+const TOP = 44;
+const BOTTOM = 42;
 const TIER_COLORS = ["#cbd5e1", "#38bdf8", "#a78bfa", "#fb5660"];
 
 export function createDebugRenderer(): StageRenderer {
@@ -19,11 +22,12 @@ export function createDebugRenderer(): StageRenderer {
   let camera = { x: ARENA_WIDTH / 2, y: ARENA_HEIGHT / 2 };
   const fit = () => {
     const rect = canvas.getBoundingClientRect();
-    const scale = Math.min(rect.width / VIEW_WIDTH, rect.height / VIEW_HEIGHT);
+    const scale = Math.min(rect.width / VIEW_WIDTH, Math.max(0, rect.height - TOP - BOTTOM) / VIEW_HEIGHT);
+    const height = VIEW_HEIGHT * scale;
     return {
       rect, scale,
       left: (rect.width - VIEW_WIDTH * scale) / 2,
-      top: (rect.height - VIEW_HEIGHT * scale) / 2,
+      top: Math.max(TOP, Math.min(rect.height - BOTTOM - height, (rect.height - height) / 2)),
     };
   };
   return {
@@ -36,7 +40,7 @@ export function createDebugRenderer(): StageRenderer {
         y: player.prevY + (player.y - player.prevY) * alpha,
       };
       if (events.some((e) => e.type === "run_started" || e.type === "wave_started")) camera = snapCamera(hero);
-      else if (state.phase !== "paused") camera = followCamera(camera, hero, deltaMs);
+      else if (state.phase !== "paused") camera = keepSight(followCamera(camera, hero, deltaMs), player);
       flashes = flashes.filter((f) => (f.ms -= deltaMs) > 0);
       for (const event of events) {
         if (event.type === "explosion" || (event.type === "weapon_fired" && event.weaponId === "think_ray")) {
@@ -144,6 +148,7 @@ export function createDebugRenderer(): StageRenderer {
     },
     toArena(clientX, clientY) {
       const { rect, scale, left, top } = fit();
+      if (scale <= 0) return null;
       const x = (clientX - rect.left - left) / scale;
       const y = (clientY - rect.top - top) / scale;
       if (!(x >= 0 && x <= VIEW_WIDTH && y >= 0 && y <= VIEW_HEIGHT)) return null;

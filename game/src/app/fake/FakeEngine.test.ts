@@ -2,7 +2,8 @@ import { expect, test } from "vitest";
 import type { CardIndex, GameEvent, GamePhase, GameState, InputFrame, RunConfig, SlotIndex } from "../../contract/types";
 import { WALKABLE } from "../../contract/types";
 import { type Scene, SCENES } from "../params";
-import { inSight } from "./geometry";
+import type { Battle } from "./battle";
+import { farthestPoint, inSight, walkableSight } from "./geometry";
 import { ITEM_IDS, ITEMS, WEAPON_IDS, WEAPONS } from "./catalog";
 import { createFakeEngine } from "./FakeEngine";
 import { gameContent } from "../../data";
@@ -430,12 +431,50 @@ test("大地图：Boss 掉队时按 200px/s 追上，回到 420px 内恢复原�
   expect(back).toBeGreaterThan(0);
 });
 
-test("压力场景的 150 颗弹丸始终在视野框内", () => {
+test("压力场景：玩家边走边冲，150 弹、62 敌、10 炮台、200 掉落都留在视野框附近", () => {
   const s = open("stress");
-  s.run(600, { ...idle, moveX: 1 });
-  const { player, projectiles } = s.engine.getState();
-  expect(projectiles.length).toBe(150);
-  expect(projectiles.every((b) => inSight(player, b))).toBe(true);
+  for (let i = 0; i < 900; i++) {
+    const a = Math.floor(i / 150) * 2;
+    s.run(1, { ...idle, moveX: Math.cos(a), moveY: Math.sin(a), dash: i % 200 === 0 });
+    const { player, projectiles, enemies, turrets, pickups } = s.engine.getState();
+    expect([projectiles.length, enemies.length, turrets.length, pickups.length]).toEqual([150, 62, 10, 200]);
+    for (const b of [...projectiles, ...turrets, ...pickups]) expect(inSight(player, b)).toBe(true);
+    for (const e of enemies) if (e.action === "move") expect(inSight(player, e)).toBe(true);
+  }
+});
+
+test("换点和 Boss 出场：正好 8 个候选里最远的，第二只双子避开第一只", () => {
+  const { engine } = open("mobs");
+  const state = engine.getState() as GameState;
+  const draw = [0.5, 0.5, 0.9, 0.9, 0.1, 0.5, 0.99, 0.99, 0.2, 0.2, 0.8, 0.1, 0.05, 0.9, 0.9, 0.05, 0.01, 0.01, 0, 0];
+  const pick = (other?: { x: number; y: number }) => {
+    let i = 0;
+    const p = farthestPoint({ state, random: () => draw[i++]! } as Battle, other);
+    return { p, used: i };
+  };
+  const box = walkableSight(state.player);
+  const at = (u: number, v: number) => ({
+    x: box.minX + u * (box.maxX - box.minX), y: box.minY + v * (box.maxY - box.minY),
+  });
+  // 第一个点就在玩家身上，不算候选；第 9 个候选 (0, 0) 更远，但不该抽到
+  expect(pick()).toEqual({ p: at(0.99, 0.99), used: 18 });
+  expect(pick(at(0.99, 0.99)).p).toEqual(at(0.01, 0.01));
+});
+
+test("boss-away：多个种子下，换位线的两端始终对着两只双子，不会中途被送走", () => {
+  for (let seed = 0; seed < 8; seed++) {
+    const engine = createFakeEngine("boss-away");
+    engine.dispatch({ type: "start_run", config: { ...config, seed } });
+    let sent = 0;
+    for (let i = 0; i < 3000; i++) {
+      engine.step(idle);
+      const { enemies, telegraphs } = engine.getState();
+      const [a, b] = enemies;
+      if (a!.x > 1700 && a!.y < 80) sent++;
+      for (const t of telegraphs) expect([t.x1, t.y1, t.x2, t.y2]).toEqual([a!.x, a!.y, b!.x, b!.y]);
+    }
+    expect(sent).toBeGreaterThan(3);
+  }
 });
 
 test("大地图：开火倒计时不足 18 时离框退回 18，回到框内再亮满 18 tick 才开火", () => {

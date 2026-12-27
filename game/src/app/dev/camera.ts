@@ -13,6 +13,15 @@ const inMap = (p: Point): Point => ({
 /** 开波和重开：直接对准 */
 export const snapCamera = (hero: Point): Point => inMap(hero);
 
+/**
+ * 画面画的是两步之间的位置，冲刺时比真实位置最多落后一步。
+ * 按真实位置再限一次 60px，规则用的视野框才始终在画面里。
+ */
+export const keepSight = (center: Point, player: Point): Point => inMap({
+  x: clamp(center.x, player.x - CAMERA.maxOffset, player.x + CAMERA.maxOffset),
+  y: clamp(center.y, player.y - CAMERA.maxOffset, player.y + CAMERA.maxOffset),
+});
+
 /** 走一帧，返回新的镜头中心。ms 为 0 时不动 */
 export function followCamera(center: Point, hero: Point, ms: number): Point {
   const edge = inMap(hero);

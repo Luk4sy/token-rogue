@@ -1,7 +1,7 @@
 import { expect, test } from "vitest";
 import { VIEW_HEIGHT, VIEW_WIDTH, WALKABLE } from "../../contract/types";
 import { sightBox } from "../fake/geometry";
-import { followCamera, snapCamera } from "./camera";
+import { followCamera, keepSight, snapCamera } from "./camera";
 
 const center = { x: 900, y: 570 };
 
@@ -40,4 +40,21 @@ test("一路乱冲，视野框始终在画面里", () => {
     expect(box.minY).toBeGreaterThanOrEqual(camera.y - VIEW_HEIGHT / 2 - 1e-6);
     expect(box.maxY).toBeLessThanOrEqual(camera.y + VIEW_HEIGHT / 2 + 1e-6);
   }
+});
+
+test("冲刺时画面用的是上一步的位置，按真实位置再限一次后视野框仍在画面里", () => {
+  let camera = snapCamera(center);
+  let x = center.x;
+  let worst = 0;
+  for (let i = 0; i < 11; i++) {
+    const drawn = { x, y: center.y };
+    x += (220 * 2.6) / 60;
+    const player = { x, y: center.y };
+    const loose = followCamera(camera, drawn, 1000 / 60);
+    worst = Math.max(worst, sightBox(player).maxX - loose.x - VIEW_WIDTH / 2);
+    camera = keepSight(loose, player);
+    expect(sightBox(player).maxX).toBeLessThanOrEqual(camera.x + VIEW_WIDTH / 2 + 1e-6);
+  }
+  // 不限的话会超出，说明这条测的是真问题
+  expect(worst).toBeGreaterThan(1);
 });

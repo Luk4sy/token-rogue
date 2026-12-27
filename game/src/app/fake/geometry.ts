@@ -43,23 +43,33 @@ export function inSight(player: Point, p: Point): boolean {
   const box = sightBox(player);
   return p.x >= box.minX && p.x <= box.maxX && p.y >= box.minY && p.y <= box.maxY;
 }
-/** 视野框内、可行走范围内的随机点 */
-export function randomPoint({ random, state }: Battle): Point {
-  const box = sightBox(state.player);
-  const between = (min: number, max: number) => min + random() * (max - min);
+/** 视野框里能走的部分 */
+export function walkableSight(p: Point): Rect {
+  const box = sightBox(p);
   return {
-    x: between(Math.max(box.minX, WALKABLE.minX), Math.min(box.maxX, WALKABLE.maxX)),
-    y: between(Math.max(box.minY, WALKABLE.minY), Math.min(box.maxY, WALKABLE.maxY)),
+    minX: Math.max(box.minX, WALKABLE.minX), minY: Math.max(box.minY, WALKABLE.minY),
+    maxX: Math.min(box.maxX, WALKABLE.maxX), maxY: Math.min(box.maxY, WALKABLE.maxY),
   };
 }
-/** 离玩家够远的随机点 */
+/** 视野框内、可行走范围内的随机点 */
+export function randomPoint({ random, state }: Battle): Point {
+  const { minX, minY, maxX, maxY } = walkableSight(state.player);
+  return { x: minX + random() * (maxX - minX), y: minY + random() * (maxY - minY) };
+}
+/** 离玩家够远的随机点；抽 64 次都不够远时取其中最远的 */
 export function farPoint(battle: Battle, min: number): Point {
   let best = randomPoint(battle);
-  for (let i = 0; i < 8 && dist(best, battle.state.player) < min; i++) {
+  for (let i = 0; i < 63 && dist(best, battle.state.player) < min; i++) {
     const next = randomPoint(battle);
     if (dist(next, battle.state.player) > dist(best, battle.state.player)) best = next;
   }
   return best;
+}
+/** 8 个离玩家至少 180px 的候选里最远的；给了 other 时，看离玩家和离 other 两者中较近的那个 */
+export function farthestPoint(battle: Battle, other?: Point): Point {
+  const { player } = battle.state;
+  const score = (p: Point) => Math.min(dist(p, player), other ? dist(p, other) : Infinity);
+  return Array.from({ length: 8 }, () => farPoint(battle, 180)).reduce((a, b) => (score(b) > score(a) ? b : a));
 }
 export const body = (state: GameState, p: Point, radius: number) => ({
   id: state.nextEntityId++, x: p.x, y: p.y, prevX: p.x, prevY: p.y, radius,

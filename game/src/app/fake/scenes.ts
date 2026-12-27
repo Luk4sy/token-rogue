@@ -145,7 +145,7 @@ export function setupScene(battle: Battle, scene: Scene): GameEvent[] {
         const twin = addEnemy(battle, "gemini_twin", near(400, 0));
         twin.hp = twin.maxHp = 1e6;
       }
-      battle.bossAwayTicks = 480;
+      battle.bossAwayTicks = 1;
       state.player.x = state.player.prevX = 300;
       break;
     case "stress": {
