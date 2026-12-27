@@ -1,62 +1,64 @@
 import { Profile, Slide, SLIDE_HEAD } from "./profile";
 import { Running } from "./running";
 import { SoftPart, type SoftName } from "./softPart";
-import { Assets, Container, defaultFilterVert, Filter, GlProgram, Point, Rectangle, Sprite, Texture } from "pixi.js";
+import { Assets, Container, defaultFilterVert, Filter, GlProgram, Point, Sprite, type Texture } from "pixi.js";
 import { ARENA_HEIGHT, ARENA_WIDTH, type RenderFrame } from "../contract/types";
 import { sampleStep } from "./gait";
 import { FACE_FRONT, HeroMotion } from "./heroMotion";
 import { hurtFlash } from "./hurtFlash";
 import { cutReactions, Reactions, type ReactionAtlas } from "./reactions";
 
-/** 侧身用到的图集零件。profile 只取脸的锚点。 */
-const layers = ["hair_back", "tail", "leg_l", "arm_l", "arm_l_fist", "profile", "ahoge"] as const;
-type Part = (typeof layers)[number];
 type Region = { x: number; y: number; w: number; h: number; left: number; top: number; pivot: [number, number] };
-type Atlas = Record<Part, Region>;
+/** 侧身零件在运行时的名字，对应图集里的键。同名的后发、尾巴、呆毛另有一套正面用的。 */
+const SIDE = {
+  hair_back: "side_hair_back",
+  tail: "side_tail",
+  ahoge: "side_ahoge",
+  leg_l: "side_leg_l",
+  arm_l: "side_arm_l",
+  arm_l_fist: "side_arm_l_fist",
+  stand: "stand",
+  support: "support",
+  bent: "bent",
+  calm: "calm",
+  blink: "blink",
+  shout: "shout",
+  hit: "hit",
+  surf: "surf",
+} as const;
+type Part = keyof typeof SIDE;
+type Atlas = ReactionAtlas & { profile: Region };
 const SCALE = 110 / 1222;
 /** 侧脸图里头部中心的位置，和趴滑整图取同一处。 */
 const FACE_CENTER = { x: 150, y: 150 };
 
-const mipmap = (texture: Texture) => {
-  texture.source.autoGenerateMipmaps = true;
-  texture.source.updateMipmaps();
-};
-
 export async function loadHero(base: string) {
   const image = (path: string) => Assets.load<Texture>(base + path + ".png");
-  const [atlas, front, sheet, frontSheet, water, sides] = await Promise.all([
-    Assets.load<Atlas>(base + "hero/hero.json"),
-    Assets.load<ReactionAtlas>(base + "hero/reactions.json"),
-    image("hero/hero"),
-    image("hero/reactions"),
-    Promise.all(["wave", "wake", "splash", "ring"].map((name) => image("water/" + name))),
-    Promise.all(
-      ["stand", "support", "bent", "calm", "blink", "shout", "hit", "surf"].map((name) => image("hero/" + name)),
-    ),
+  const [atlas, sheet, wave, wake] = await Promise.all([
+    Assets.load<Atlas>(base + "hero/compact.json"),
+    image("hero/compact"),
+    image("water/wave"),
+    image("water/wake"),
   ]);
-  for (const texture of [sheet, frontSheet, ...sides]) mipmap(texture);
-  const cut = {} as Record<Part, Texture>;
-  for (const name of layers) {
-    const { left, top, w, h } = atlas[name];
-    cut[name] = new Texture({ source: sheet.source, frame: new Rectangle(left, top, w, h) });
+  sheet.source.autoGenerateMipmaps = true;
+  sheet.source.updateMipmaps();
+  const cut = cutReactions(atlas, sheet.source);
+  const parts = {} as Record<Part, Texture>;
+  const regions = { profile: atlas.profile } as Record<Part | "profile", Region>;
+  for (const [name, key] of Object.entries(SIDE) as [Part, string][]) {
+    parts[name] = cut[key]!;
+    regions[name] = atlas.parts[key]!;
   }
-  const frontParts = cutReactions(front, frontSheet.source);
-  const [stand, support, bent, calm, blink, shout, hit, surf] = sides as [
-    Texture, Texture, Texture, Texture, Texture, Texture, Texture, Texture,
-  ];
-  const [wave, wake, splash, ring] = water as [Texture, Texture, Texture, Texture];
   // Assets 持有共享原图。这里只释放本次挂载创建的子纹理。
   return {
-    parts: { ...cut, stand, support, bent, calm, blink, shout, hit, surf },
-    atlas,
-    front,
-    frontParts,
+    parts,
+    atlas: regions,
+    front: atlas,
+    frontParts: cut,
     wave,
     wake,
-    splash,
-    ring,
     destroy() {
-      for (const tex of [...Object.values(cut), ...Object.values(frontParts)]) tex.destroy(false);
+      for (const tex of Object.values(cut)) tex.destroy(false);
     },
   };
 }

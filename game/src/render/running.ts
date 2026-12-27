@@ -13,6 +13,13 @@ class Skin extends MeshPlane {
     super({ texture, verticesX: arm ? 19 : 5, verticesY: arm ? 5 : 19 });
   }
 
+  /** 图集里两块同样大小的图互换时，Pixi 不会重算贴图坐标，要手动通知。 */
+  wear(texture: Texture) {
+    if (this.texture === texture) return;
+    this.texture = texture;
+    this.geometry.getBuffer("aUV").update();
+  }
+
   stand(x: number, y: number, bent: boolean) {
     const v = this.geometry.positions;
     for (let i = 0; i < v.length; i += 2) {
@@ -186,7 +193,7 @@ export class Running {
       const foot = this.legs[i]!;
       const bent = i !== m.front;
       const stocking = standing ? (bent ? this.parts.bent : this.parts.support) : this.parts.leg_l;
-      if (foot.texture !== stocking) foot.texture = stocking;
+      foot.wear(stocking);
       if (standing) foot.stand(fx, fy, bent);
       else foot.deform(x, hip, k.x, k.y, fx, fy, Math.PI / 2 + last.foot);
 
@@ -218,7 +225,7 @@ export class Running {
       const wristY = elbowY + forearm * Math.sin(b);
       const sleeve = this.arms[i]!;
       const texture = fire > 0.36 || m.dive > 0.35 ? this.parts.arm_l : this.parts.arm_l_fist;
-      if (sleeve.texture !== texture) sleeve.texture = texture;
+      sleeve.wear(texture);
       sleeve.deform(shoulderX, shoulderY, elbowX, elbowY, wristX, wristY, b);
       if (i) {
         this.palmX = (wristX + 7 * Math.cos(b)) * m.flip;
