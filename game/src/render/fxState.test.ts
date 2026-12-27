@@ -378,4 +378,15 @@ describe("FxSystem 战斗特效与重开清空", () => {
     for (const a of texts)
       for (const b of texts) if (a !== b) expect(Math.abs(a.x - b.x) >= 44 || Math.abs(a.y - b.y) >= 24).toBe(true);
   });
+
+  it("主角掉血的数字往画面里侧偏，左右以画面中线分，不看地图中线", () => {
+    const fx = new FxSystem();
+    fx.midX = 1200;
+    const at = (x: number) => {
+      fx.update({ state: makeState(), events: [{ type: "player_hit", damage: 8, hp: 9, x, y: 380 }], alpha: 0, deltaMs: 0 }, x, 380);
+      return fx.floatingTexts.filter((t) => t.active).at(-1)!.x;
+    };
+    expect(at(1150)).toBeGreaterThan(1150);
+    expect(at(1250)).toBeLessThan(1250);
+  });
 });

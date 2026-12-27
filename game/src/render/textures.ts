@@ -21,6 +21,7 @@ export interface StageTextures {
   whales: PartAtlas | null;
   /** 水刀、分身炮台和主角事件的零件，缺图时为 null，退回矢量图。 */
   surge: PartAtlas | null;
+  bossFx: PartAtlas | null;
 
   // 五种敌人（含受击白闪与 Grok 硬直态、双子 0/1 固定配色）
   popupBug: Texture;
@@ -498,13 +499,14 @@ export async function createStageTextures(renderer: Renderer): Promise<StageText
   const base = import.meta.env.BASE_URL || "/";
   const root = base.replace(/\/?$/, "/") + "assets/";
   const generated: Texture[] = [];
-  const [aquarium, hero, mobs, whaleArt, surgeArt, whale_gun, think_ray, boom_whale, mini_turret] = await Promise.all([
-    loadAquarium(root), loadHero(root), loadMobs(root), loadAtlas(root, "whales", "鲸鱼弹丸"),
+  const [aquarium, bossArt, hero, mobs, whaleArt, surgeArt, whale_gun, think_ray, boom_whale, mini_turret] = await Promise.all([
+    loadAquarium(root), loadAtlas(root, "boss-fx", "Boss 特效"), loadHero(root), loadMobs(root), loadAtlas(root, "whales", "鲸鱼弹丸"),
     loadAtlas(root, "surge", "射线、分身炮台和升级合成特效"),
     loadOrbit(renderer, root + "orbit/", "whale_gun", generated), loadOrbit(renderer, root + "orbit/", "think_ray", generated),
     loadOrbit(renderer, root + "orbit/", "boom_whale", generated), loadOrbit(renderer, root + "orbit/", "mini_turret", generated),
   ]);
   const whales = whaleArt && new PartAtlas(whaleArt.data, whaleArt.source);
+  const bossFx = bossArt && new PartAtlas(bossArt.data, bossArt.source);
   // 四阶外观取自鲸鱼图集，缺了它这一套也用不了。
   const surge = whales && surgeArt && new PartAtlas(surgeArt.data, surgeArt.source);
   const weapons = { whale_gun, think_ray, boom_whale, mini_turret };
@@ -577,6 +579,7 @@ export async function createStageTextures(renderer: Renderer): Promise<StageText
 
   return {
     aquarium,
+    bossFx,
     hero,
     mobs,
     whales,
@@ -614,6 +617,7 @@ export async function createStageTextures(renderer: Renderer): Promise<StageText
     chargeAura,
     destroy() {
       hero?.destroy();
+      bossFx?.destroy();
       mobs?.destroy();
       whales?.destroy();
       surge?.destroy();

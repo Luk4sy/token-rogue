@@ -1,13 +1,17 @@
 import { describe, expect, it } from "vitest";
-import { ARENA_HEIGHT, ARENA_WIDTH, WALKABLE } from "../contract/types";
-import { clientToArena, computeViewport, TOP_INSET, type ViewportRect } from "./viewport";
+import { VIEW_HEIGHT, VIEW_WIDTH } from "../contract/types";
+import * as viewport from "./viewport";
+import { computeViewport, TOP_INSET, type ViewportRect } from "./viewport";
+
+const CORNER = { left: 0, top: 0 };
+const clientToArena = (x: number, y: number, rect: ViewportRect, corner = CORNER) => viewport.clientToArena(x, y, rect, corner);
 
 const TEST_POINTS = [
   { name: "左上角", x: 0, y: 0 },
-  { name: "右上角", x: ARENA_WIDTH, y: 0 },
-  { name: "左下角", x: 0, y: ARENA_HEIGHT },
-  { name: "右下角", x: ARENA_WIDTH, y: ARENA_HEIGHT },
-  { name: "中心", x: ARENA_WIDTH / 2, y: ARENA_HEIGHT / 2 },
+  { name: "右上角", x: VIEW_WIDTH, y: 0 },
+  { name: "左下角", x: 0, y: VIEW_HEIGHT },
+  { name: "右下角", x: VIEW_WIDTH, y: VIEW_HEIGHT },
+  { name: "中心", x: VIEW_WIDTH / 2, y: VIEW_HEIGHT / 2 },
 ] as const;
 
 function expectCornerAccuracy(rect: ViewportRect) {
@@ -71,15 +75,27 @@ describe("viewport / toArena 坐标换算", () => {
     expectCornerAccuracy(rect);
     expect(clientToArena(width / 2, vp.offsetY - 1, rect)).toBeNull();
 
-    // 可行走区最上边那一行，画面和鼠标落在同一处
-    const top = clientToArena(width / 2, vp.offsetY + WALKABLE.minY * vp.scale, rect);
-    expect(top!.x).toBeCloseTo(ARENA_WIDTH / 2, 6);
-    expect(top!.y).toBeCloseTo(WALKABLE.minY, 6);
+    // 画面里靠上的一行，画面和鼠标落在同一处
+    const top = clientToArena(width / 2, vp.offsetY + 68 * vp.scale, rect);
+    expect(top!.x).toBeCloseTo(VIEW_WIDTH / 2, 6);
+    expect(top!.y).toBeCloseTo(68, 6);
+  });
+
+  it("镜头在别处时加上画面左上角的地图坐标，黑边仍返回 null", () => {
+    const rect: ViewportRect = { left: 24, top: 10, width: 1920, height: 900 };
+    const vp = computeViewport(rect.width, rect.height);
+    const corner = { left: 431.5, top: 212.25 };
+    for (const { name, x, y } of TEST_POINTS) {
+      const p = clientToArena(rect.left + vp.offsetX + x * vp.scale, rect.top + vp.offsetY + y * vp.scale, rect, corner);
+      expect(p!.x, name).toBeCloseTo(x + 431.5, 6);
+      expect(p!.y, name).toBeCloseTo(y + 212.25, 6);
+    }
+    expect(clientToArena(rect.left + vp.offsetX - 1, 500, rect, corner)).toBeNull();
   });
 
   it("上方本来就空得够多时仍上下居中，大小不变", () => {
     const vp = computeViewport(1024, 768);
-    expect(vp.scale).toBeCloseTo(1024 / ARENA_WIDTH, 9);
+    expect(vp.scale).toBeCloseTo(1024 / VIEW_WIDTH, 9);
     expect(vp.offsetY).toBeCloseTo((768 - vp.arenaPixelHeight) / 2, 9);
   });
 

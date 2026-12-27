@@ -1,4 +1,6 @@
 import { Aquarium, orbScale } from "./aquarium";
+import { BossArrows, BossLights } from "./bossScene";
+import { Camera } from "./camera";
 import { Confluence } from "./confluence";
 import { Danger } from "./danger";
 import { Fountain } from "./fountain";
@@ -45,6 +47,8 @@ import {
 } from "./visualModel";
 
 const WEAPON_ORBIT_RADIUS = 88;
+/** 离画面边这么远以外的不画。最长的是回旋大肥鱼的水尾，再加上震屏。 */
+const NEARBY = 90;
 
 function lerp(prev: number, curr: number, alpha: number): number {
   return prev + (curr - prev) * alpha;
@@ -168,6 +172,9 @@ export function createPixiStage(options: PixiStageOptions = {}): StageRenderer {
   let destroyed = false;
 
   const fx = new FxSystem();
+  const camera = new Camera();
+  let lights: BossLights | null = null;
+  let arrows: BossArrows | null = null;
 
   let floorLayer: Aquarium | null = null;
   let arenaRoot: Container | null = null;
@@ -219,8 +226,10 @@ export function createPixiStage(options: PixiStageOptions = {}): StageRenderer {
       app.renderer.resize(w, h);
     }
     const vp = computeViewport(w, h);
-    arenaRoot.position.set(vp.offsetX + shakeX * vp.scale, vp.offsetY + shakeY * vp.scale);
+    arenaRoot.position.set(vp.offsetX + (shakeX - camera.left) * vp.scale, vp.offsetY + (shakeY - camera.top) * vp.scale);
     arenaRoot.scale.set(vp.scale);
+    // 边光和箭头贴着屏幕，不跟镜头走，也不跟着震。
+    for (const layer of [lights?.edge, arrows?.view]) layer?.position.set(camera.left - shakeX, camera.top - shakeY);
 
     arenaMask.clear();
     arenaMask.rect(vp.offsetX, vp.offsetY, vp.arenaPixelWidth, vp.arenaPixelHeight).fill(0xffffff);
@@ -396,6 +405,7 @@ export function createPixiStage(options: PixiStageOptions = {}): StageRenderer {
         y += Math.sin(fx.elapsedMs * 0.006 + p.id * 1.7) * 2.2;
       }
 
+      if (!camera.sees(x, y, NEARBY)) continue;
       // 掉落不依赖 p.radius（真引擎恒为 0），使用固定紧凑尺寸
       const sprite = pickupPool.acquire(p.kind === "xp" ? textures.xpPickup : textures.goldPickup);
       sprite.position.set(x, y);
@@ -416,6 +426,7 @@ export function createPixiStage(options: PixiStageOptions = {}): StageRenderer {
     for (const t of state.turrets) {
       const x = lerp(t.prevX, t.x, alpha);
       const y = lerp(t.prevY, t.y, alpha);
+      if (!camera.sees(x, y, NEARBY)) continue;
       const tierIndex = Math.max(0, Math.min(3, t.tier - 1));
       const blinking = isTurretBlinking(t);
 
@@ -528,6 +539,7 @@ export function createPixiStage(options: PixiStageOptions = {}): StageRenderer {
       if (shot.faction === "player" && shots?.handles(shot.kind)) continue;
       const x = lerp(shot.prevX, shot.x, alpha);
       const y = lerp(shot.prevY, shot.y, alpha);
+      if (!camera.sees(x, y, NEARBY)) continue;
 
       if (shot.faction === "enemy") {
         if (shot.kind === "enemy_star") {
@@ -591,7 +603,7 @@ export function createPixiStage(options: PixiStageOptions = {}): StageRenderer {
 
     // 1. 波末撤走的敌人原地单个淡出（保留真实剪影，向天空淡青漂浮收缩，与爆散击杀截然不同）
     for (const ghost of fx.fadeGhosts) {
-      if (!ghost.active || (mobs && isMob(ghost.enemyId))) continue;
+      if (!ghost.active || (mobs && isMob(ghost.enemyId)) || !camera.sees(ghost.x, ghost.y, NEARBY)) continue;
       const t = ghost.ageMs / ghost.lifeMs;
       const tex = enemyTextureOf(textures, ghost.enemyId, ghost.bossIndex, false, false);
       const sprite = enemyPool.acquire(tex);
@@ -608,6 +620,7 @@ export function createPixiStage(options: PixiStageOptions = {}): StageRenderer {
       if (mobs && isMob(e.enemyId)) continue;
       const x = lerp(e.prevX, e.x, alpha);
       const y = lerp(e.prevY, e.y, alpha);
+      if (!camera.sees(x, y, NEARBY)) continue;
       const flashing = (fx.enemyFlashMs.get(e.id) ?? 0) > 0;
       const preFiring = isEnemyPreFiring(e);
       const windup = preFiring ? 1 - e.shotCooldownTicks / PRE_FIRE_WINDUP_TICKS : 0;
@@ -852,12 +865,25 @@ export function createPixiStage(options: PixiStageOptions = {}): StageRenderer {
 
   };
 
+  /** 杂兵、友方弹丸和炮台由各自的模块摆好，离开屏幕的整只不画。 */
+  const hideFar = () => {
+    for (const group of [mobs, shots, pods])
+      for (const { view } of group?.live.values() ?? []) view.visible = camera.sees(view.x, view.y, NEARBY);
+  };
+
+  /** 这只 Boss 现在画出来的半宽和半高。 */
+  const bossHalf = (e: DeepReadonly<GameState>["enemies"][number]): readonly [number, number] => {
+    const { width, height } = enemyTextureOf(textures!, e.enemyId, e.bossIndex, false);
+    const scale = e.radius / enemyBaseRadius(e.enemyId) / 2;
+    return [width * scale, height * scale];
+  };
+
   const renderFxVisuals = () => {
     if (!particlePool || !shockwavePool || !textures) return;
 
     particlePool.begin();
     for (const p of fx.particles) {
-      if (!p.active) continue;
+      if (!p.active || !camera.sees(p.x, p.y, NEARBY)) continue;
       const t = p.ageMs / p.lifeMs;
       const sprite = particlePool.acquire(
         p.shape === "diamond" ? textures.particleDiamond : textures.particleDot,
@@ -872,7 +898,7 @@ export function createPixiStage(options: PixiStageOptions = {}): StageRenderer {
 
     shockwavePool.begin();
     for (const s of fx.shockwaves) {
-      if (!s.active) continue;
+      if (!s.active || !camera.sees(s.x, s.y, s.endRadius)) continue;
       const t = s.ageMs / s.lifeMs;
       const eased = 1 - (1 - t) * (1 - t);
       const radius = s.startRadius + (s.endRadius - s.startRadius) * eased;
@@ -888,7 +914,7 @@ export function createPixiStage(options: PixiStageOptions = {}): StageRenderer {
       const item = fx.floatingTexts[i]!;
       const label = floatingTextSprites[i];
       if (!label) continue;
-      if (!item.active) {
+      if (!item.active || !camera.sees(item.x, item.y, NEARBY)) {
         label.visible = false;
         continue;
       }
@@ -966,6 +992,8 @@ export function createPixiStage(options: PixiStageOptions = {}): StageRenderer {
       pixi.stage.addChild(arenaMask, arenaRoot);
 
       floorLayer = new Aquarium(textures.aquarium);
+      lights = new BossLights(textures.aquarium, textures.bossFx);
+      arrows = new BossArrows(textures.aquarium.textures.arrow ?? null);
 
       // 2. 地面红叉刷怪预警 / Grok 与 Gemini 冲锋换位预警线
       const telegraphLayer = new Container();
@@ -1085,6 +1113,8 @@ export function createPixiStage(options: PixiStageOptions = {}): StageRenderer {
 
       arenaRoot.addChild(
         floorLayer,
+        lights.walls,
+        lights.edge,
         ...(spirit ? [spirit.view] : []),
         footLayer,
         telegraphLayer,
@@ -1098,6 +1128,7 @@ export function createPixiStage(options: PixiStageOptions = {}): StageRenderer {
         fxParticleLayer,
         edgeLayer,
         hitboxLayer,
+        arrows.view,
         enemyProjLayer,
         floatingTextLayer,
       );
@@ -1120,7 +1151,8 @@ export function createPixiStage(options: PixiStageOptions = {}): StageRenderer {
       const playerX = lerp(state.player.prevX, state.player.x, alpha);
       const playerY = lerp(state.player.prevY, state.player.y, alpha);
 
-
+      camera.update(frame, { x: playerX, y: playerY });
+      fx.midX = camera.x;
       fx.update(frame, playerX, playerY);
 
       if (!app || !textures) return;
@@ -1131,7 +1163,9 @@ export function createPixiStage(options: PixiStageOptions = {}): StageRenderer {
 
       syncLayout(fx.shakeX, fx.shakeY);
 
-      floorLayer?.update(frame);
+      floorLayer?.update(frame, camera);
+      lights?.update(frame, camera);
+      arrows?.update(frame, camera, bossHalf);
       renderTelegraphs(state);
       renderPickups(state, alpha, playerX, playerY);
       renderTurrets(state, alpha);
@@ -1151,6 +1185,7 @@ export function createPixiStage(options: PixiStageOptions = {}): StageRenderer {
       renderOrbitWeapons(state, playerX, playerY);
       confluence?.update(frame, (slot) => weaponSprites[slot]!.position);
       renderFxVisuals();
+      hideFar();
 
       app.renderer.render(app.stage);
     },
@@ -1158,7 +1193,7 @@ export function createPixiStage(options: PixiStageOptions = {}): StageRenderer {
     toArena(clientX: number, clientY: number): { x: number; y: number } | null {
       const target = app?.canvas ?? fallbackCanvas ?? hostEl;
       if (!target) return null;
-      return clientToArena(clientX, clientY, target.getBoundingClientRect());
+      return clientToArena(clientX, clientY, target.getBoundingClientRect(), camera);
     },
 
     destroy(): void {
@@ -1185,6 +1220,8 @@ export function createPixiStage(options: PixiStageOptions = {}): StageRenderer {
       }
       hostEl = null;
       floorLayer = null;
+      lights = null;
+      arrows = null;
       arenaRoot = null;
       arenaMask = null;
       telegraphGraphic = null;

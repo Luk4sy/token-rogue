@@ -1,88 +1,123 @@
-import { Container, Sprite, Texture } from "pixi.js";
+import { Container, Sprite, Texture, TilingSprite } from "pixi.js";
 import { ARENA_HEIGHT, ARENA_WIDTH, WALKABLE, type RenderFrame } from "../contract/types";
 import { tryLoad } from "./assets";
+import type { Camera } from "./camera";
 
-const { minX, minY, maxX, maxY } = WALKABLE;
-const width = maxX - minX,
-  height = maxY - minY;
-// 以场地坐标拼接，各段独立缩放。管道和水花全在上下边条内。
-export const panels = {
-  floor: [minX, minY, width, height],
-  top: [0, 0, ARENA_WIDTH, minY],
-  bottom: [0, maxY, ARENA_WIDTH, ARENA_HEIGHT - maxY],
-  left: [0, minY, minX, height],
-  right: [maxX, minY, ARENA_WIDTH - maxX, height],
-} as const;
-type Panel = keyof typeof panels;
-const walls = Object.keys(panels) as Panel[];
-type Art = Record<Panel | "ripple", Texture | null>;
+/** 美术给的摆放表，全部是地图坐标。 */
+export interface Layout {
+  world: [number, number];
+  /** 名字、中心、宽高、不透明度。 */
+  marks: [string, number, number, number, number, number][];
+  /** 名字、左上角、宽高。 */
+  walls: [string, number, number, number, number][];
+  /** 种类、中心、宽高、顺时针角度，只在 Boss 战亮。 */
+  lights: [string, number, number, number, number, number][];
+  edge: { depth: number; alpha: number };
+}
+export interface AquariumArt {
+  layout: Layout | null;
+  textures: Record<string, Texture | null>;
+}
+
 /** 缺图时用纯色块，地面和墙的明暗仍分得开。 */
-const plain: Record<Panel, number> = { floor: 0x062338, top: 0x0d3350, bottom: 0x0d3350, left: 0x0d3350, right: 0x0d3350 };
-export async function loadAquarium(root: string): Promise<Art> {
-  const art = {} as Art;
-  await Promise.all(
-    [...walls, "ripple" as const].map(async (key) => {
-      art[key] = await tryLoad<Texture>(root + "aquarium/" + key + ".webp", "场地");
+const PLAIN_FLOOR = 0x062338;
+const PLAIN_WALL = 0x0d3350;
+/** 墙往地图外多铺一圈，震屏时边上不露黑。 */
+const BLEED = 12;
+
+export async function loadAquarium(root: string): Promise<AquariumArt> {
+  const base = root + "aquarium/big/";
+  const layout = await tryLoad<Layout>(base + "layout.json", "场地");
+  const names = new Set(["floor", "edge", "arrow", ...[...(layout?.marks ?? []), ...(layout?.walls ?? [])].map(([name]) => name)]);
+  const textures: AquariumArt["textures"] = {};
+  await Promise.all([
+    ...[...names].map(async (name) => {
+      textures[name] = await tryLoad<Texture>(base + name + ".webp", "场地");
     }),
-  );
-  return art;
+    tryLoad<Texture>(root + "aquarium/ripple.webp", "水纹").then((t) => (textures.ripple = t)),
+  ]);
+  return { layout, textures };
 }
 
 export const ORB_RADIUS = 7;
 export const orbScale = (radius: number) => radius / ORB_RADIUS;
 
+/** 水纹：在可走区里的横向、纵向位置和宽度。任何一屏里都有五六片。 */
 const patches = [
-  [0.16, 0.18, 272],
-  [0.45, 0.29, 330],
-  [0.83, 0.16, 260],
-  [0.23, 0.64, 345],
-  [0.63, 0.73, 295],
-  [0.86, 0.51, 224],
+  [0.1, 0.12, 272], [0.31, 0.2, 330], [0.55, 0.1, 260], [0.78, 0.19, 310], [0.94, 0.37, 240],
+  [0.15, 0.45, 345], [0.42, 0.52, 295], [0.66, 0.42, 335], [0.86, 0.63, 300],
+  [0.08, 0.78, 250], [0.29, 0.86, 320], [0.53, 0.82, 345], [0.74, 0.9, 270],
 ] as const;
 
 export class Aquarium extends Container {
   private time = 0;
   private runId = -1;
   private readonly ripples: Sprite[];
-  constructor(art: Art) {
+  /** 只画屏幕附近的地标和墙。 */
+  private readonly pieces: { sprite: Sprite; x: number; y: number; reach: number }[] = [];
+
+  constructor({ layout, textures }: AquariumArt) {
     super();
-    for (const key of walls) {
-      const [x, y, w, h] = panels[key];
-      const sprite = this.addChild(new Sprite(art[key] ?? Texture.WHITE));
-      if (!art[key]) sprite.tint = plain[key];
+    const { minX, minY, maxX, maxY } = WALKABLE;
+    const plain = (tint: number, x: number, y: number, w: number, h: number) => {
+      const sprite = this.addChild(new Sprite(Texture.WHITE));
+      sprite.tint = tint;
       sprite.position.set(x, y);
       sprite.setSize(w, h);
-    }
+    };
+    plain(PLAIN_WALL, -BLEED, -BLEED, ARENA_WIDTH + 2 * BLEED, ARENA_HEIGHT + 2 * BLEED);
+    if (textures.floor) {
+      const floor = this.addChild(new TilingSprite({ texture: textures.floor, width: maxX - minX, height: maxY - minY }));
+      floor.position.set(minX, minY);
+    } else plain(PLAIN_FLOOR, minX, minY, maxX - minX, maxY - minY);
+
+    const place = (name: string, x: number, y: number, w: number, h: number, alpha = 1) => {
+      const texture = textures[name];
+      if (!texture) return;
+      const sprite = this.addChild(new Sprite(texture));
+      sprite.anchor.set(0.5);
+      sprite.position.set(x, y);
+      sprite.setSize(w, h);
+      sprite.alpha = alpha;
+      this.pieces.push({ sprite, x, y, reach: Math.max(w, h) / 2 + BLEED });
+    };
+    for (const mark of layout?.marks ?? []) place(...mark);
+
     this.ripples = patches.map(([, , w], i) => {
-      const sprite = this.addChild(new Sprite(art.ripple ?? Texture.EMPTY));
+      const sprite = this.addChild(new Sprite(textures.ripple ?? Texture.EMPTY));
       sprite.anchor.set(0.5);
       sprite.setSize(w, w * 0.38);
       if (i % 2) sprite.scale.x *= -1;
       return sprite;
     });
+    // 墙盖在水纹上面，水纹不会爬上机柜。
+    for (const [name, x, y, w, h] of layout?.walls ?? []) place(name, x + w / 2, y + h / 2, w, h);
     this.sample();
   }
-  update({
-    state,
-    events,
-    deltaMs,
-  }: Pick<RenderFrame, "events" | "deltaMs"> & { state: Pick<RenderFrame["state"], "phase" | "runId"> }) {
+
+  update(
+    { state, events, deltaMs }: Pick<RenderFrame, "events" | "deltaMs"> & { state: Pick<RenderFrame["state"], "phase" | "runId"> },
+    camera: Camera,
+  ) {
+    for (const { sprite, x, y, reach } of this.pieces) sprite.visible = camera.sees(x, y, reach);
     if (state.runId !== this.runId || events.some((e) => e.type === "run_started")) {
       this.runId = state.runId;
       this.time = 0;
     } else if (state.phase === "playing" || state.phase === "wave_sweep") {
       this.time += Math.min(50, Math.max(0, deltaMs)) * 0.001;
-    } else return;
-    this.sample();
+    }
+    this.sample(camera);
   }
-  private sample() {
-    for (let i = 0; i < patches.length; i++) {
-      const [u, v] = patches[i]!,
-        s = this.ripples[i]!,
+
+  private sample(camera?: Camera) {
+    const { minX, minY, maxX, maxY } = WALKABLE;
+    patches.forEach(([u, v, w], i) => {
+      const s = this.ripples[i]!,
         phase = this.time * 0.63 + i * 2.35;
-      s.position.set(minX + u * width + 15 * Math.sin(phase), minY + v * height + 7 * Math.cos(phase * 0.76));
+      s.position.set(minX + u * (maxX - minX) + 15 * Math.sin(phase), minY + v * (maxY - minY) + 7 * Math.cos(phase * 0.76));
       s.rotation = 0.11 * Math.sin(phase * 0.51);
       s.alpha = 0.049 + 0.023 * Math.cos(phase);
-    }
+      s.visible = !camera || camera.sees(s.x, s.y, w / 2);
+    });
   }
 }

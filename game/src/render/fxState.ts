@@ -1,5 +1,5 @@
 import type { EnemyId, EntityId, RenderFrame, Tier, WeaponId } from "../contract/types";
-import { WEAPON_SLOT_COUNT } from "../contract/types";
+import { ARENA_WIDTH, WEAPON_SLOT_COUNT } from "../contract/types";
 import { getTwinColor, isBossEnemy } from "./visualModel";
 
 export const MAX_PARTICLES = 220;
@@ -119,6 +119,8 @@ export class FxSystem {
   readonly wetHits = new Set<WeaponId>();
 
   shakeMagnitude = 0;
+  /** 画面中线的地图坐标，主角受伤的数字往画面里侧偏。 */
+  midX = ARENA_WIDTH / 2;
   shakeX = 0;
   shakeY = 0;
   elapsedMs = 0;
@@ -377,7 +379,7 @@ export class FxSystem {
           break;
         }
         case "player_hit": {
-          this.spawnFloatingText(ev.x + (ev.x < 600 ? 47 : -47), ev.y - 48, `-${ev.damage}`, "player_hit");
+          this.spawnFloatingText(ev.x + (ev.x < this.midX ? 47 : -47), ev.y - 48, `-${ev.damage}`, "player_hit");
           if (this.simpleSurge) this.spawnShockwave(ev.x, ev.y, 14, 58, 0xfb7185, 260);
           for (let i = 0; i < 10 && this.simpleSurge; i++) {
             const angle = Math.random() * Math.PI * 2;
