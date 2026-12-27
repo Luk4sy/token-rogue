@@ -1,5 +1,5 @@
 import { expect, test } from "vitest";
-import type { CardIndex, GameEvent, GamePhase, InputFrame, RunConfig, SlotIndex } from "../../contract/types";
+import type { CardIndex, GameEvent, GamePhase, GameState, InputFrame, RunConfig, SlotIndex } from "../../contract/types";
 import { WALKABLE } from "../../contract/types";
 import { type Scene, SCENES } from "../params";
 import { inSight } from "./geometry";
@@ -436,4 +436,23 @@ test("压力场景的 150 颗弹丸始终在视野框内", () => {
   const { player, projectiles } = s.engine.getState();
   expect(projectiles.length).toBe(150);
   expect(projectiles.every((b) => inSight(player, b))).toBe(true);
+});
+
+test("大地图：开火倒计时不足 18 时离框退回 18，回到框内再亮满 18 tick 才开火", () => {
+  const { engine } = open("mobs");
+  const state = engine.getState() as GameState;
+  const turret = state.enemies.find((e) => e.enemyId === "ad_turret")!;
+  // 只留这一只，玩家不动也打不死它
+  Object.assign(state, { enemies: [turret], weapons: [null, null, null, null, null, null] });
+  state.wave.nextSpawnTicks = 1e6;
+  const { player } = state;
+  const step = () => engine.step(idle).some((e) => e.type === "enemy_fired");
+  turret.shotCooldownTicks = 5;
+  turret.x = player.x + 700;
+  turret.y = player.y;
+  for (let i = 0; i < 3; i++) expect(step()).toBe(false);
+  expect(turret.shotCooldownTicks).toBe(18);
+  turret.x = player.x + 400;
+  for (let i = 0; i < 17; i++) expect(step()).toBe(false);
+  expect(step()).toBe(true);
 });

@@ -73,9 +73,14 @@ const dash = (e: EnemyState) => {
 
 const bossSpeed = (e: EnemyState, player: Point) =>
   dist(e, player) > CATCH_UP.distance ? CATCH_UP.speed : ENEMIES[e.enemyId].speed;
-/** 走一格开火倒计时，返回 true 表示这一 tick 开火；视野框外不走完 */
-const readyToFire = (e: EnemyState, player: Point) =>
-  (e.shotCooldownTicks > HOLD_TICKS || inSight(player, e)) && --e.shotCooldownTicks <= 0;
+/** 走一格开火倒计时，返回 true 表示这一 tick 开火；视野框外最低停在 0.3 秒，已低于它也退回来 */
+function readyToFire(e: EnemyState, player: Point): boolean {
+  if (e.shotCooldownTicks <= HOLD_TICKS && !inSight(player, e)) {
+    e.shotCooldownTicks = HOLD_TICKS;
+    return false;
+  }
+  return --e.shotCooldownTicks <= 0;
+}
 
 function stepGrok(battle: Battle, e: EnemyState, events: GameEvent[]) {
   const { player } = battle.state;
