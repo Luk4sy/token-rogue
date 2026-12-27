@@ -17,9 +17,12 @@ export interface FittedViewport {
 
 const EDGE_EPSILON = 1e-6;
 
-/** 计算 1200×760 竞技场在容器矩形内的等比居中适配参数 */
+/** 场地上方至少留出的像素。顶部状态栏底边在 42px，主角贴上边时头才不会钻到它下面。 */
+export const TOP_INSET = 44;
+
+/** 计算 1200×760 竞技场在容器矩形内的等比适配参数：左右居中，上下也居中，但上方至少留 TOP_INSET */
 export function computeViewport(width: number, height: number): FittedViewport {
-  if (width <= 0 || height <= 0) {
+  if (width <= 0 || height <= TOP_INSET) {
     return {
       scale: 0,
       offsetX: 0,
@@ -28,15 +31,15 @@ export function computeViewport(width: number, height: number): FittedViewport {
       arenaPixelHeight: 0,
     };
   }
-  const scale = Math.min(width / ARENA_WIDTH, height / ARENA_HEIGHT);
+  const scale = Math.min(width / ARENA_WIDTH, (height - TOP_INSET) / ARENA_HEIGHT);
   const arenaPixelWidth = ARENA_WIDTH * scale;
   const arenaPixelHeight = ARENA_HEIGHT * scale;
   const rawOffsetX = (width - arenaPixelWidth) / 2;
-  const rawOffsetY = (height - arenaPixelHeight) / 2;
+  const offsetY = Math.max(TOP_INSET, (height - arenaPixelHeight) / 2);
   return {
     scale,
     offsetX: Math.abs(rawOffsetX) < 1e-9 ? 0 : rawOffsetX,
-    offsetY: Math.abs(rawOffsetY) < 1e-9 ? 0 : rawOffsetY,
+    offsetY,
     arenaPixelWidth,
     arenaPixelHeight,
   };

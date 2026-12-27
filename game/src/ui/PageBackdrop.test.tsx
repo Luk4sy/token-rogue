@@ -30,10 +30,67 @@ function makeActions() {
 const defaultSettings: AppSettings = { muted: false, followPointer: false };
 
 describe("PageBackdrop 与开始页背景回退", () => {
-  test("默认不请求未交付的动态层和预加载图，地址拼接 BASE_URL", () => {
+  test("默认启用开始页发尾和水光动态层，预加载名单仍留空，地址拼接 BASE_URL", () => {
     expect(PRELOAD_PAGES).toEqual([]);
-    expect(TITLE_DYNAMIC_LAYERS).toEqual([]);
+    expect(TITLE_DYNAMIC_LAYERS).toEqual([
+      { kind: "hair", file: "title_hair.webp", transformOrigin: "35% 33%" },
+      { kind: "fx", file: "title_fx.webp" },
+    ]);
     expect(pageBackdropUrl("title_bg.webp")).toMatch(/\/assets\/pages\/title_bg\.webp$/);
+  });
+
+  test("底图加载成功后挂载默认发尾和水光动态层，单层失败互不影响，二次打开直接命中缓存", () => {
+    const { actions } = makeActions();
+    const { unmount } = render(<TitleScreen settings={defaultSettings} actions={actions} />);
+
+    // 底图未就绪前不挂载动态层
+    expect(screen.queryByTestId("page-backdrop-layer-hair")).toBeNull();
+    expect(screen.queryByTestId("page-backdrop-layer-fx")).toBeNull();
+
+    // 底图加载完成 -> 挂载两层动态图
+    fireEvent.load(screen.getByTestId("page-backdrop-img-title"));
+    const hair = screen.getByTestId("page-backdrop-layer-hair");
+    const fx = screen.getByTestId("page-backdrop-layer-fx");
+    expect(hair.getAttribute("src")).toMatch(/\/assets\/pages\/title_hair\.webp$/);
+    expect(hair.style.transformOrigin).toBe("35% 33%");
+    expect(fx.getAttribute("src")).toMatch(/\/assets\/pages\/title_fx\.webp$/);
+
+    // 两层加载完成
+    fireEvent.load(hair);
+    fireEvent.load(fx);
+    expect(hair.classList.contains("is-loaded")).toBe(true);
+    expect(fx.classList.contains("is-loaded")).toBe(true);
+
+    // 再次打开开始页：底图和两层动态层均命中缓存
+    unmount();
+    render(<TitleScreen settings={defaultSettings} actions={actions} />);
+    expect(screen.getByTestId("page-backdrop-img-title").classList.contains("is-cached")).toBe(
+      true,
+    );
+    expect(screen.getByTestId("page-backdrop-layer-hair").classList.contains("is-cached")).toBe(
+      true,
+    );
+    expect(screen.getByTestId("page-backdrop-layer-fx").classList.contains("is-cached")).toBe(true);
+  });
+
+  test("默认水光层加载失败不影响底图与发尾层", () => {
+    const { actions } = makeActions();
+    render(<TitleScreen settings={defaultSettings} actions={actions} />);
+
+    fireEvent.load(screen.getByTestId("page-backdrop-img-title"));
+    const hair = screen.getByTestId("page-backdrop-layer-hair");
+    const fx = screen.getByTestId("page-backdrop-layer-fx");
+
+    fireEvent.load(hair);
+    fireEvent.error(fx);
+
+    expect(screen.queryByTestId("page-backdrop-layer-fx")).toBeNull();
+    expect(screen.getByTestId("page-backdrop-layer-hair").classList.contains("is-loaded")).toBe(
+      true,
+    );
+    expect(screen.getByTestId("page-backdrop-img-title").classList.contains("is-loaded")).toBe(
+      true,
+    );
   });
 
   test("底图加载成功后文字标题仅视觉隐藏（读屏仍可读），二次打开直接展示不再淡入", () => {

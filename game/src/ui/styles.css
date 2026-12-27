@@ -175,6 +175,17 @@
   overflow: hidden;
 }
 
+/* 固定 16:9 cover 舞台：保证非 16:9 视口（如 1024×768）下发尾 transform-origin 仍精确落在原图坐标 */
+.ui-page-backdrop-stage {
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  width: max(100%, calc(100vh * 16 / 9));
+  height: max(100%, calc(100vw * 9 / 16));
+  transform: translate(-50%, -50%);
+  pointer-events: none;
+}
+
 .ui-page-backdrop-img {
   position: absolute;
   inset: 0;
@@ -198,10 +209,12 @@
 
 .ui-page-backdrop-layer-hair {
   animation: ui-backdrop-hair-sway 4s ease-in-out infinite;
+  will-change: transform;
 }
 
 .ui-page-backdrop-layer-fx {
   animation: ui-backdrop-fx-float 6s ease-in-out infinite;
+  will-change: transform;
 }
 
 @keyframes ui-backdrop-hair-sway {
@@ -229,6 +242,7 @@
   .ui-page-backdrop-layer-fx {
     animation: none;
     transform: none;
+    will-change: auto;
   }
 }
 
@@ -299,8 +313,25 @@
 }
 
 @media (max-width: 1023.98px) {
+  /* 窄屏单栏：取原图右半深蓝水族馆留白区并加深柔和压暗，避开左侧大 Logo，避免与上方文字标题重影 */
+  .ui-page-backdrop.is-title .ui-page-backdrop-stage {
+    left: auto;
+    right: 0;
+    top: 50%;
+    width: max(210%, calc(100vh * 16 / 9));
+    height: auto;
+    min-height: 100%;
+    aspect-ratio: 16 / 9;
+    transform: translateY(-50%);
+  }
+
+  .ui-page-backdrop.is-title .ui-page-backdrop-layer {
+    display: none;
+  }
+
   .ui-page-backdrop.is-title .ui-page-backdrop-scrim {
-    background: rgba(5, 10, 20, 0.58);
+    background: rgba(5, 10, 20, 0.76);
+    backdrop-filter: blur(3px);
   }
 
   .ui-title-layout {
@@ -346,6 +377,52 @@
   width: min(460px, 100%);
   background: rgba(15, 23, 42, 0.9);
   backdrop-filter: blur(6px);
+}
+
+/* 大屏（≥1600px，如 1920×1080）：右侧卡片、文字与按钮整体放大约 1.2～1.25 倍；1280×720 保持不变 */
+@media (min-width: 1600px) {
+  .ui-title-card {
+    width: min(560px, 100%);
+    padding: 34px;
+    border-radius: 17px;
+    gap: 20px;
+  }
+
+  .ui-title-card .ui-badge-row {
+    gap: 10px;
+  }
+
+  .ui-title-card .ui-pill {
+    padding: 4px 13px;
+    font-size: 15px;
+  }
+
+  .ui-title-card .ui-title-sub {
+    font-size: 18px;
+  }
+
+  .ui-title-card .ui-controls-hint {
+    gap: 8px 17px;
+    padding: 12px 15px;
+    border-radius: 10px;
+    font-size: 15px;
+  }
+
+  .ui-title-card .ui-btn-lg {
+    font-size: 20px;
+    padding: 15px 30px;
+    border-radius: 10px;
+  }
+
+  .ui-title-card .ui-title-toggles {
+    gap: 12px;
+  }
+
+  .ui-title-card .ui-title-toggles .ui-btn {
+    font-size: 17px;
+    padding: 10px 17px;
+    border-radius: 10px;
+  }
 }
 
 .ui-badge-row {

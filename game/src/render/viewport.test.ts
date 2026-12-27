@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { ARENA_HEIGHT, ARENA_WIDTH } from "../contract/types";
-import { clientToArena, computeViewport, type ViewportRect } from "./viewport";
+import { ARENA_HEIGHT, ARENA_WIDTH, WALKABLE } from "../contract/types";
+import { clientToArena, computeViewport, TOP_INSET, type ViewportRect } from "./viewport";
 
 const TEST_POINTS = [
   { name: "左上角", x: 0, y: 0 },
@@ -27,7 +27,7 @@ describe("viewport / toArena 坐标换算", () => {
     const rect: ViewportRect = { left: 24, top: 10, width: 1920, height: 900 };
     const vp = computeViewport(rect.width, rect.height);
     expect(vp.offsetX).toBeGreaterThan(0);
-    expect(vp.offsetY).toBe(0);
+    expect(vp.offsetY).toBe(TOP_INSET);
 
     expectCornerAccuracy(rect);
 
@@ -57,7 +57,34 @@ describe("viewport / toArena 坐标换算", () => {
     expect(clientToArena(rect.left + rect.width - 10, rect.top + rect.height - 5, rect)).toBeNull();
   });
 
-  it("容器尺寸为 0 时安全返回 null", () => {
+  it.each([
+    [1280, 720],
+    [1920, 1080],
+    [1024, 768],
+    [800, 450],
+  ])("%i×%i 上方至少留 44px，场地不出窗口，顶部留空处不接受鼠标", (width, height) => {
+    const rect: ViewportRect = { left: 0, top: 0, width, height };
+    const vp = computeViewport(width, height);
+    expect(vp.offsetY).toBeGreaterThanOrEqual(44);
+    expect(vp.offsetY + vp.arenaPixelHeight).toBeLessThanOrEqual(height + 1e-6);
+    expect(vp.offsetX + vp.arenaPixelWidth).toBeLessThanOrEqual(width + 1e-6);
+    expectCornerAccuracy(rect);
+    expect(clientToArena(width / 2, vp.offsetY - 1, rect)).toBeNull();
+
+    // 可行走区最上边那一行，画面和鼠标落在同一处
+    const top = clientToArena(width / 2, vp.offsetY + WALKABLE.minY * vp.scale, rect);
+    expect(top!.x).toBeCloseTo(ARENA_WIDTH / 2, 6);
+    expect(top!.y).toBeCloseTo(WALKABLE.minY, 6);
+  });
+
+  it("上方本来就空得够多时仍上下居中，大小不变", () => {
+    const vp = computeViewport(1024, 768);
+    expect(vp.scale).toBeCloseTo(1024 / ARENA_WIDTH, 9);
+    expect(vp.offsetY).toBeCloseTo((768 - vp.arenaPixelHeight) / 2, 9);
+  });
+
+  it("容器尺寸为 0 或还没有顶部留空高时安全返回 null", () => {
     expect(clientToArena(100, 100, { left: 0, top: 0, width: 0, height: 0 })).toBeNull();
+    expect(clientToArena(100, 20, { left: 0, top: 0, width: 400, height: 40 })).toBeNull();
   });
 });
