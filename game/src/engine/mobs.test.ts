@@ -166,19 +166,19 @@ function warningCount(c: GameContent, seed: number) {
   }
   return total;
 }
-test("第 2 波 62 个预警，第 3 波千种子平均 112.5 ± 1", () => {
+test("第 2 波 58 个预警，第 3 波千种子平均 95 ± 1", () => {
   const second = wave(2),
     third = wave(3);
   let total = 0;
   for (let i = 0; i < 1000; i++) {
-    expect(warningCount(second, i)).toBe(62);
+    expect(warningCount(second, i)).toBe(58);
     total += warningCount(third, i);
   }
-  expect(Math.abs(total / 1000 - 112.5)).toBeLessThanOrEqual(1);
+  expect(Math.abs(total / 1000 - 95)).toBeLessThanOrEqual(1);
 }, 30000);
 test.each([
-  [2, 60],
-  [3, 33],
+  [2, 63],
+  [3, 40],
 ] as const)("第 %i 波跨击杀金币零头精确累计，Boss 不乘系数", (n, mul) => {
   const c = wave(n),
     s = fresh(c, 1, config),

@@ -232,6 +232,10 @@ test("三种杂兵都会出场、开火；四种武器都会开火命中，红�
     }
     expect(count(s.events, "turret_fired")).toBeGreaterThan(0);
     expect(count(s.events, "explosion") > 0).toBe(scene === "weapons-red");
+    // 命中带的品阶必须是场上这种武器真有的品阶
+    const owned = new Set(s.engine.getState().weapons.map((w) => w && `${w.weaponId}:${w.tier}`));
+    const hits = s.events.flatMap((e) => (e.type === "enemy_hit" ? [`${e.weaponId}:${e.tier}`] : []));
+    expect(hits.filter((key) => !owned.has(key))).toEqual([]);
   }
 });
 

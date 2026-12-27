@@ -1,6 +1,6 @@
 # 引擎接口契约
 
-> **状态：v1.2 已冻结（2026-12-27），覆盖完整 5 波。** 变更办法见第 6 节。  
+> **状态：v1.3 已冻结（2026-12-27），覆盖完整 5 波。** 变更办法见第 6 节。  
 > **负责人**：主程。改动必须由主程提交。  
 > **规则与数值**：见 [Spec](../superpowers/specs/2026-12-26-mvp-tech-design.md)。本文不定义玩法；两边冲突时退回主策裁定。  
 > **类型的唯一来源**：[`game/src/contract/types.ts`](../../game/src/contract/types.ts)（脚手架已合并，第 5 节不再放代码）。
@@ -108,17 +108,18 @@ game/
 - `start_run`：`run_started` → `phase_changed` → `wave_started`。
 - 选升级：`upgrade_chosen`；选完最后一次再加 `phase_changed`。
 - 进入下一波：`phase_changed` → `wave_started`。
-- 红阶射线：`weapon_fired` → 目标的 `enemy_hit` → `explosion` → 其他敌人的 `enemy_hit`。爆破的 `enemy_hit.crit` 恒为 `false`，因为它不单独判定暴击。
+- 红阶射线：`weapon_fired` → 目标的 `enemy_hit` → `explosion` → 其他敌人的 `enemy_hit`。爆破的 `enemy_hit.crit` 恒为 `false`，因为它不单独判定暴击；`tier` 与这次射线相同。
 - 满槽直购：`card_bought`（`slot` 为目标槽）→ `weapon_merged`（`fromSlot: null`）。
 - `merge_all`：每合并一对发一条 `weapon_merged`。
 - 敌人从状态里消失而没有 `enemy_killed`，表示波末清场，渲染层据此淡出。
 
-**表现层怎么知道发生了什么**（v1.2 逐条核对过，现有事件够用，没有新增事件类型）：
+**表现层怎么知道发生了什么**（v1.2 逐条核对过，没有新增事件类型；v1.3 给 `enemy_hit` 加了品阶）：
 
 | 要表现的事 | 事件 | 状态 |
 | --- | --- | --- |
 | 四种武器开火 | `weapon_fired`，按 `weaponId` 区分；射线从 `x / y` 画到 `targetX / targetY` | — |
 | 炮台放下 / 开火 / 快消失 | `weapon_fired`（`mini_turret`，目标等于自身位置）/ `turret_fired` / 无 | `turrets[].ticksLeft`、`aimX / aimY` |
+| 哪种武器、哪一阶打中的 | `enemy_hit` 的 `weaponId` 和 `tier` | — |
 | 红阶爆破 | `explosion` | — |
 | 回旋鱼去程与回程 | 无 | `projectiles[].returning` |
 | 敌人将要开火 | 无 | `action === "move"` 且 `0 < shotCooldownTicks ≤ 18`（0.3 秒） |
@@ -161,6 +162,8 @@ game/
 
 **判定细则**：索敌距离按圆心算；命中按两圆半径之和算。一颗弹丸同一 tick 碰到多个敌人时，按离弹丸上一位置的距离、再按实体编号依次结算。杂兵血量乘系数后不取整。敌人互相挤开按实体编号顺序做确定性分离，不用随机数。冲锋预警在冲锋开始的 tick 移除。
 
+**命中的品阶**：`enemy_hit.tier` 取**发射时**的品阶，和伤害、暴击一样在发射时锁定，命中时不再去查武器槽。射线取开火那把武器的品阶；水炮和回旋鱼（去程、回程）取弹丸的 `tier`；炮台弹取炮台的 `tier`，也就是放下炮台时的品阶。
+
 **弹丸寿命**：`maxTravel` 非空时，发射时设 `ticksLeft = Math.round(maxTravel / projectileSpeed * 60)`，所以实际距离与 `maxTravel` 最多差半个 tick 的路程。所有弹丸整个圆离开 `ARENA_WIDTH × ARENA_HEIGHT` 后移除，不是离开 `WALKABLE` 就移除。**唯一例外是回旋大肥鱼**，见下。
 
 **回旋大肥鱼**：发射时 `ticksLeft = Math.round(range / outSpeed * 60)`、`hitsLeft = null`。去程飞满，或圆心碰到 `0..ARENA_WIDTH`、`0..ARENA_HEIGHT` 的边缘（位置夹回边上），就在当 tick 折返：`returning = true`，清空 `hitIds`，`ticksLeft = Math.round(maxReturnSec * 60)`。回程每 tick 朝玩家当前位置重算速度，圆心距玩家不超过 `catchRadius` 或 `ticksLeft` 用完时移除。它不会因为出界被移除。
@@ -193,8 +196,11 @@ game/
 | v1.1 | 2026-12-27 | 新增 `StatLineView` 与必填字段 `CardView.statLines`；开波重置补上回到场地中心与朝向；写明弹丸寿命、同伤害时取哪一次；第 7 节的规则由 Spec 定稿 |
 | v1.2 | 2026-12-27 | 完整 5 波。新增必填字段：`EnemyState.bossIndex`、`WaveRuntime.clearReason`、`RunStats.killedBy`、`HudView.bosses[].index / name`、`UpgradeView.options[].valueText`、`ResultView.killedBy / clearReason`；新增类型 `WaveClearReason`。写明回旋鱼折返、Boss 冲锋判定、吸豆后的去向、射线结算时机。没有新增事件，没有改名或删除 |
 | v1.1 补充 | 2026-12-27 | 只加说明，类型不变：掉落的 `radius` 恒为 0，不能用来决定画多大；`secondsPlayed` 向下取整 |
+| v1.3 | 2026-12-27 | 新增必填字段 `enemy_hit.tier`，供画面按品阶区分命中特效。没有新增事件，没有改名或删除，不影响规则和数值 |
 
 v1.2 各方要补的：假引擎、引擎和 UI 已补齐，`src/app/realEngine.test.ts` 检查引擎给出的真实值；美术用 `bossIndex` 区分双子配色。
+
+v1.3 各方要补的：假引擎和引擎已补齐，`engine/weapons.test.ts` 检查四种武器报的都是发射时的品阶；美术 2.0 第 2 步用它区分命中特效。
 
 已接受的取舍：`getState()` 用活引用换性能，只靠类型约束只读；不提供直接设置状态的入口，边界用例用自定义 `GameContent` 或引擎内部测试工具构造。
 

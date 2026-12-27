@@ -62,13 +62,13 @@ export function fireWeapons(battle: Battle, events: GameEvent[]) {
     });
     if (weaponId === "think_ray") {
       const { damage, crit } = rollDamage(battle, weaponId, tier, RAY_CRIT[tier - 1]!);
-      hitEnemy(battle, target, damage, crit, weaponId, events);
+      hitEnemy(battle, target, damage, crit, weaponId, tier, events);
       if (tier < 4) return;
       const { x, y } = target;
       events.push({ type: "explosion", x, y, radius: EXPLOSION_RADIUS });
       for (const e of state.enemies) {
         if (e === target || e.hp <= 0 || dist(e, target) > EXPLOSION_RADIUS + e.radius) continue;
-        hitEnemy(battle, e, Math.round(damage / 2), false, weaponId, events);
+        hitEnemy(battle, e, Math.round(damage / 2), false, weaponId, tier, events);
       }
       return;
     }

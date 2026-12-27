@@ -123,7 +123,7 @@ describe("FxSystem 战斗特效与重开清空", () => {
     const fx = new FxSystem();
     const state = makeState({ enemies: [makeEnemy(20, 660, 380)] });
     const events: GameEvent[] = [
-      { type: "enemy_hit", id: 20, enemyId: "popup_bug", x: 660, y: 380, damage: 31, crit: true, weaponId: "whale_gun" },
+      { type: "enemy_hit", tier: 1, id: 20, enemyId: "popup_bug", x: 660, y: 380, damage: 31, crit: true, weaponId: "whale_gun" },
       { type: "player_dashed", x: 600, y: 380, dirX: 1, dirY: 0 },
       { type: "player_hit", damage: 8, hp: 72, x: 600, y: 380 },
       { type: "pickup_collected", kind: "gold", value: 3, x: 610, y: 380 },
@@ -212,8 +212,8 @@ describe("FxSystem 战斗特效与重开清空", () => {
       {
         state,
         events: [
-          { type: "enemy_hit", id: 40, enemyId: "popup_bug", x: 650, y: 380, damage: 18, crit: false, weaponId: "whale_gun" },
-          { type: "enemy_hit", id: 40, enemyId: "popup_bug", x: 650, y: 380, damage: 18, crit: false, weaponId: "whale_gun" },
+          { type: "enemy_hit", tier: 1, id: 40, enemyId: "popup_bug", x: 650, y: 380, damage: 18, crit: false, weaponId: "whale_gun" },
+          { type: "enemy_hit", tier: 1, id: 40, enemyId: "popup_bug", x: 650, y: 380, damage: 18, crit: false, weaponId: "whale_gun" },
         ],
         alpha: 0,
         deltaMs: 16,
@@ -229,7 +229,7 @@ describe("FxSystem 战斗特效与重开清空", () => {
       {
         state,
         events: [
-          { type: "enemy_hit", id: 40, enemyId: "popup_bug", x: 650, y: 380, damage: 18, crit: false, weaponId: "whale_gun" },
+          { type: "enemy_hit", tier: 1, id: 40, enemyId: "popup_bug", x: 650, y: 380, damage: 18, crit: false, weaponId: "whale_gun" },
         ],
         alpha: 0,
         deltaMs: 40,
@@ -257,7 +257,7 @@ describe("FxSystem 战斗特效与重开清空", () => {
       {
         state,
         events: [
-          { type: "enemy_hit", id: 40, enemyId: "popup_bug", x: 650, y: 380, damage: 18, crit: false, weaponId: "whale_gun" },
+          { type: "enemy_hit", tier: 1, id: 40, enemyId: "popup_bug", x: 650, y: 380, damage: 18, crit: false, weaponId: "whale_gun" },
         ],
         alpha: 0,
         deltaMs: 16,
