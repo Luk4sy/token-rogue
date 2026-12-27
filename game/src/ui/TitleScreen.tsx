@@ -61,7 +61,9 @@ export const TitleScreen: FC<TitleScreenProps> = ({ settings, actions }) => {
             className={`ui-title-heading ${bgLoaded ? "ui-sr-only-wide" : ""}`}
             data-testid="title-heading"
           >
-            大肥鱼战斗爽
+            <span className="ui-title-main">Token Rogue</span>
+            <span className="ui-title-sep">：</span>
+            <span className="ui-title-tagline">国模战斗爽</span>
           </h1>
         </div>
 

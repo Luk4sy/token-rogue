@@ -219,7 +219,9 @@ describe("PageBackdrop 与多页面背景接入", () => {
     const { actions } = makeActions();
     const { unmount } = render(<TitleScreen settings={defaultSettings} actions={actions} />);
 
-    const heading = screen.getByRole("heading", { name: "大肥鱼战斗爽" });
+    const heading = screen.getByRole("heading", { name: "Token Rogue：国模战斗爽" });
+    expect(heading.querySelector(".ui-title-main")?.textContent).toBe("Token Rogue");
+    expect(heading.querySelector(".ui-title-tagline")?.textContent).toBe("国模战斗爽");
     const img = screen.getByTestId("page-backdrop-img-title");
     const hair = screen.getByTestId("page-backdrop-layer-hair");
     const backdrop = screen.getByTestId("page-backdrop-title");
@@ -280,9 +282,9 @@ describe("PageBackdrop 与多页面背景接入", () => {
 
     const hero = screen.getByTestId("title-fallback-hero");
     expect(hero.getAttribute("src")).toMatch(/\/assets\/deepseek\.png$/);
-    expect(screen.getByRole("heading", { name: "大肥鱼战斗爽" }).classList.contains("ui-sr-only-wide")).toBe(
-      false,
-    );
+    expect(
+      screen.getByRole("heading", { name: "Token Rogue：国模战斗爽" }).classList.contains("ui-sr-only-wide"),
+    ).toBe(false);
     expect(document.activeElement).toBe(startBtn);
 
     fireEvent.click(startBtn);
@@ -328,7 +330,7 @@ describe("PageBackdrop 与多页面背景接入", () => {
 
     fireEvent.error(hero);
     expect(screen.queryByTestId("title-fallback-hero")).toBeNull();
-    expect(screen.getByRole("heading", { name: "大肥鱼战斗爽" })).toBeTruthy();
+    expect(screen.getByRole("heading", { name: "Token Rogue：国模战斗爽" })).toBeTruthy();
 
     fireEvent.click(startBtn);
     expect(startRun).toHaveBeenCalledTimes(1);
