@@ -109,6 +109,9 @@ export class FxSystem {
   readonly turretRecoilMs = new Map<EntityId, number>();
   readonly weaponRecoilMs: number[] = Array.from({ length: WEAPON_SLOT_COUNT }, () => 0);
 
+  /** 杂兵击杀用菱形和圆环代替。有杂兵图集时关掉，由碎片和水花表现。 */
+  simpleKills = true;
+
   shakeMagnitude = 0;
   shakeX = 0;
   shakeY = 0;
@@ -303,6 +306,8 @@ export class FxSystem {
               );
             }
             this.bumpShake(7.5);
+          } else if (!this.simpleKills) {
+            this.bumpShake(2.2);
           } else {
             const killColor =
               ev.enemyId === "fat_slime"

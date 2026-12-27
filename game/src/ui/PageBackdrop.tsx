@@ -18,9 +18,12 @@ export const PRELOAD_PAGES: readonly BackdropPage[] = [];
 
 /**
  * 美术确认交付的开始页动态层名单（title_hair.webp / title_fx.webp）。
- * 未确认交付前留空，不去请求不存在的文件。
+ * 发尾旋转轴取自 concepts/pages/README.md：(672, 356.4) / (1920, 1080) = 35% 33%。
  */
-export const TITLE_DYNAMIC_LAYERS: readonly TitleDynamicLayerSpec[] = [];
+export const TITLE_DYNAMIC_LAYERS: readonly TitleDynamicLayerSpec[] = [
+  { kind: "hair", file: "title_hair.webp", transformOrigin: "35% 33%" },
+  { kind: "fx", file: "title_fx.webp" },
+];
 
 const loadedUrls = new Set<string>();
 const preloadingUrls = new Set<string>();
@@ -183,31 +186,33 @@ export const PageBackdrop: FC<PageBackdropProps> = ({
       data-testid={`page-backdrop-${page}`}
       data-status={status}
     >
-      {status !== "failed" && (
-        <img
-          ref={imgRef}
-          src={url}
-          alt=""
-          aria-hidden="true"
-          draggable={false}
-          className={`ui-page-backdrop-img ${
-            status === "cached" ? "is-cached" : status === "loaded" ? "is-loaded" : ""
-          }`}
-          data-testid={`page-backdrop-img-${page}`}
-          onLoad={() => {
-            loadedUrls.add(url);
-            setStatus((prev) => (prev === "cached" ? "cached" : "loaded"));
-          }}
-          onError={() => {
-            setStatus("failed");
-          }}
-        />
-      )}
+      <div className="ui-page-backdrop-stage">
+        {status !== "failed" && (
+          <img
+            ref={imgRef}
+            src={url}
+            alt=""
+            aria-hidden="true"
+            draggable={false}
+            className={`ui-page-backdrop-img ${
+              status === "cached" ? "is-cached" : status === "loaded" ? "is-loaded" : ""
+            }`}
+            data-testid={`page-backdrop-img-${page}`}
+            onLoad={() => {
+              loadedUrls.add(url);
+              setStatus((prev) => (prev === "cached" ? "cached" : "loaded"));
+            }}
+            onError={() => {
+              setStatus("failed");
+            }}
+          />
+        )}
 
-      {isReady &&
-        dynamicLayers.map((layer) => (
-          <DynamicLayer key={`${layer.kind}-${layer.file}`} spec={layer} />
-        ))}
+        {isReady &&
+          dynamicLayers.map((layer) => (
+            <DynamicLayer key={`${layer.kind}-${layer.file}`} spec={layer} />
+          ))}
+      </div>
 
       {isReady && <div className="ui-page-backdrop-scrim" />}
     </div>
