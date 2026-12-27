@@ -33,6 +33,10 @@ async function add(name, file, box, loc, pivot, joints) {
   });
 }
 async function main() {
+  await sharp(dir + "profile_hit.png")
+    .resize(314, 286, { fit: "fill" })
+    .png()
+    .toFile(out + "hit.png");
   for (let [i, name] of ["hit", "happy", "dizzy", "win"].entries())
     await add(
       "head_" + name,
@@ -46,6 +50,11 @@ async function main() {
     const { x, y, w, h, pivot, joints } = source[name];
     await add(name, "../hero_" + name, null, [x, y, w * 2, h * 2], pivot, joints);
   }
+  await add("arm_r", "../hero_arm_r", null, [650, 626, 206, 200], [712, 692], {
+    shoulder: [712, 692],
+    elbow: [730, 744],
+    wrist: [787, 776],
+  });
   await add("arm_l_fist", "parts", [65, 40, 507, 264], [128, 608, 362, 176], [432, 692], {
     shoulder: [432, 692],
     elbow: [325, 692],
@@ -127,9 +136,9 @@ async function main() {
       ["skirt", 580, 790, 2],
       ["head_win", 580, 622, -4],
       ["ahoge", 521, 106],
-      ["arm_l", 414, 674, 54],
-      ["arm_l", 566, 644, 39],
-      ["cup", 251, 429, -11],
+      ["arm_l", 428, 678, 47],
+      ["arm_r", 724, 686, -48, true],
+      ["cup", 211, 461, -10],
     ],
   };
   for (const [name, list] of Object.entries(poses)) {
