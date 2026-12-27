@@ -1,9 +1,19 @@
 import { Aquarium, orbScale } from "./aquarium";
+import { Confluence } from "./confluence";
 import { Danger } from "./danger";
+import { Fountain } from "./fountain";
 import { HeroRig } from "./heroRig";
+import { leanBody } from "./launch";
 import { isMob } from "./mobAtlas";
 import { Mobs } from "./mobs";
 import { type Hero, PlainHero } from "./plainHero";
+import { Ball, Dart, Shots } from "./shots";
+import { Orb } from "./orb";
+import { Pods } from "./pods";
+import { Ray } from "./ray";
+import { Spirit } from "./spirit";
+import { SurgeFx } from "./surgeFx";
+import { WaterFx } from "./waterFx";
 import { Application, BitmapText, Container, Graphics, Sprite, type Texture } from "pixi.js";
 import type {
   DeepReadonly,
@@ -171,6 +181,14 @@ export function createPixiStage(options: PixiStageOptions = {}): StageRenderer {
   let playerProjPool: SpritePool | null = null;
   let beamGraphic: Graphics | null = null;
   let mobs: Mobs | null = null;
+  let shots: Shots | null = null;
+  let water: WaterFx | null = null;
+  let spirit: Spirit | null = null;
+  let surge: SurgeFx | null = null;
+  let ray: Ray | null = null;
+  let pods: Pods | null = null;
+  let fountain: Fountain | null = null;
+  let confluence: Confluence | null = null;
   let enemyPool: SpritePool | null = null;
   let enemyOverlayPool: SpritePool | null = null;
   let weaponSprites: Sprite[] = [];
@@ -403,26 +421,28 @@ export function createPixiStage(options: PixiStageOptions = {}): StageRenderer {
 
       // 最后 1.5s 明显闪烁提醒玩家炮台即将消失（最后 0.5s 闪得更快）
       let visAlpha = 1;
-      if (blinking) {
+      if (blinking && !pods) {
         const period = t.ticksLeft <= 30 ? 8 : 14;
         visAlpha = t.ticksLeft % period < period / 2 ? 0.26 : 1;
       }
 
-      const base = turretBasePool.acquire(textures.turretBases[tierIndex]);
-      base.position.set(x, y);
-      base.scale.set(1 + tierIndex * 0.04);
-      base.rotation = 0;
-      base.tint = blinking && visAlpha > 0.5 ? 0xe0f2fe : 0xffffff;
-      base.alpha = visAlpha;
+      if (!pods) {
+        const base = turretBasePool.acquire(textures.turretBases[tierIndex]);
+        base.position.set(x, y);
+        base.scale.set(1 + tierIndex * 0.04);
+        base.rotation = 0;
+        base.tint = blinking && visAlpha > 0.5 ? 0xe0f2fe : 0xffffff;
+        base.alpha = visAlpha;
 
-      const recoil = (fx.turretRecoilMs.get(t.id) ?? 0) / 95;
-      const aimAngle = Math.atan2(t.aimY, t.aimX);
-      const barrel = turretBarrelPool.acquire(textures.turretBarrels[tierIndex]);
-      barrel.position.set(x - Math.cos(aimAngle) * recoil * 4, y - Math.sin(aimAngle) * recoil * 4);
-      barrel.rotation = aimAngle;
-      barrel.scale.set(1 + tierIndex * 0.04 + recoil * 0.1);
-      barrel.tint = 0xffffff;
-      barrel.alpha = visAlpha;
+        const recoil = (fx.turretRecoilMs.get(t.id) ?? 0) / 95;
+        const aimAngle = Math.atan2(t.aimY, t.aimX);
+        const barrel = turretBarrelPool.acquire(textures.turretBarrels[tierIndex]);
+        barrel.position.set(x - Math.cos(aimAngle) * recoil * 4, y - Math.sin(aimAngle) * recoil * 4);
+        barrel.rotation = aimAngle;
+        barrel.scale.set(1 + tierIndex * 0.04 + recoil * 0.1);
+        barrel.tint = 0xffffff;
+        barrel.alpha = visAlpha;
+      }
 
       // 最后 1.5s 绘制递减残余时间警示弧（先 moveTo 避免多座炮台弧线相连）
       if (blinking) {
@@ -496,22 +516,8 @@ export function createPixiStage(options: PixiStageOptions = {}): StageRenderer {
     }
   };
 
-  // 只调整本次施法对应的友方弹丸，短暂从掌前出水，再与引擎轨迹汇合。
-  // 通过出生点和方向关联，已在飞行的弹丸、炮台、回程及所有敌弹不变。
-  let launchId = -1;
-  let originX=0,originY=0;
   const renderProjectiles = (state: DeepReadonly<GameState>, alpha: number) => {
     if (!playerProjPool || !enemyProjPool || !textures) return;
-    const motion=hero?.motion;
-    if(motion?.shotAge===0) {
-      launchId=-1;
-      for(const shot of state.projectiles) {
-        if(shot.sourceWeapon!==motion.shotKind || shot.returning || shot.faction!=="player")continue;
-        if(Math.hypot(shot.prevX-motion.shotX,shot.prevY-motion.shotY)>30)continue;
-        const dot=shot.vx*Math.cos(motion.shotAngle)+shot.vy*Math.sin(motion.shotAngle);
-        if(dot>Math.hypot(shot.vx,shot.vy)*.995) launchId=Math.max(launchId,shot.id);
-      }
-    }
     playerProjPool.begin();
     enemyProjPool.begin();
 
@@ -519,18 +525,9 @@ export function createPixiStage(options: PixiStageOptions = {}): StageRenderer {
       state.projectiles.length > CROWDED_PROJECTILE_THRESHOLD ? CROWDED_PLAYER_SHOT_ALPHA : 0.96;
 
     for (const shot of state.projectiles) {
-      let x = lerp(shot.prevX, shot.x, alpha);
-      let y = lerp(shot.prevY, shot.y, alpha);
-      if (hero && motion && shot.id===launchId && shot.faction==="player" && !shot.returning && motion.shotAge<180 && hero.bodyActive && !motion.fromBehind) {
-        const t=Math.max(0,(motion.shotAge-50)/130);
-        if (motion.shotAge<=70) {
-          originX=hero.view.x+hero.running.palmX+Math.cos(motion.shotAngle)*12;
-          originY=hero.view.y+hero.running.palmY+Math.sin(motion.shotAngle)*12;
-        }
-        if (motion.shotAge<50) continue;
-        x=lerp(originX,x,t)+Math.sin(t*Math.PI)*8*Math.cos(motion.shotAngle);
-        y=lerp(originY,y,t)+Math.sin(t*Math.PI)*8*Math.sin(motion.shotAngle);
-      }
+      if (shot.faction === "player" && shots?.handles(shot.kind)) continue;
+      const x = lerp(shot.prevX, shot.x, alpha);
+      const y = lerp(shot.prevY, shot.y, alpha);
 
       if (shot.faction === "enemy") {
         if (shot.kind === "enemy_star") {
@@ -902,8 +899,9 @@ export function createPixiStage(options: PixiStageOptions = {}): StageRenderer {
 
       const pop = t < 0.16 ? 0.72 + (t / 0.16) * 0.42 : 1.14 - Math.min(0.18, (t - 0.16) * 0.35);
       if (item.kind === "crit") {
-        label.tint = 0xfde047;
-        label.scale.set(0.95 * pop);
+        label.tint = 0xffd23f;
+        // 弹过头再缩回来，约 0.2 秒站稳。
+        label.scale.set(0.9 * (1 - Math.exp(-item.ageMs / 75) * Math.cos(item.ageMs * 0.03)));
       } else if (item.kind === "player_hit") {
         label.tint = 0xfb7185;
         label.scale.set(0.84 * pop);
@@ -990,8 +988,31 @@ export function createPixiStage(options: PixiStageOptions = {}): StageRenderer {
 
       const playerProjLayer = new Container();
       playerProjPool = new SpritePool(playerProjLayer, textures.whaleShots[0], 128);
+      if (textures.whales) {
+        const { whales, surge: bubbles } = textures;
+        shots = new Shots(whales, {
+          whale: (atlas) => new Dart(atlas),
+          boomerang: (atlas) => new Ball(atlas),
+          ...(bubbles && { turret_shot: (atlas) => new Orb(atlas, bubbles) }),
+        });
+        water = new WaterFx(textures.whales, shots);
+        spirit = new Spirit(textures.whales);
+        fx.wetHits.add("whale_gun").add("boom_whale");
+        playerProjLayer.addChild(shots.view);
+      }
 
       const beamLayer = new Container();
+      if (textures.surge && textures.whales && shots && water) {
+        fx.simpleSurge = false;
+        fx.wetHits.add("think_ray").add("mini_turret");
+        surge = new SurgeFx(textures.surge, shots);
+        pods = new Pods(textures.surge, textures.whales, surge.low, water);
+        turretLayer.addChildAt(pods.view, 0);
+        fountain = new Fountain(textures.surge, water);
+        if (spirit) confluence = new Confluence(textures.surge, textures.whales, spirit);
+        ray = new Ray(textures.surge, textures.whales, water);
+        beamLayer.addChild(surge.low.view, ray.beams);
+      }
       beamGraphic = new Graphics();
       beamLayer.addChild(beamGraphic);
 
@@ -1018,17 +1039,26 @@ export function createPixiStage(options: PixiStageOptions = {}): StageRenderer {
         return s;
       });
 
-      // 6. DeepSeek 主角精灵与脚底微光圈
-
+      // 6. DeepSeek 主角精灵
+      // 脚下的影子和水环贴地，垫在预警和怪下面，怪走到脚边不会被盖住。
+      const footLayer = new Container();
       const playerLayer = new Container();
       footAuraSprite = new Sprite(textures.floorAura);
       footAuraSprite.anchor.set(0.5);
       hero = textures.hero ? new HeroRig(textures.hero) : new PlainHero();
-      playerLayer.addChild(footAuraSprite, hero.view);
+      footLayer.addChild(footAuraSprite);
+      playerLayer.addChild(hero.view);
+      if (fountain) {
+        playerLayer.addChildAt(fountain.back, 0);
+        playerLayer.addChild(fountain.front);
+      }
 
       // 战斗粒子与冲击波（含 Boss 击杀特效：严格置于判定点与敌弹之下，绝不挡弹幕）
       const fxParticleLayer = new Container();
       if (mobs) fxParticleLayer.addChild(mobs.fx.view);
+      if (water) fxParticleLayer.addChild(water.view);
+      if (surge && ray) fxParticleLayer.addChild(surge.view, ray.gem);
+      if (confluence) fxParticleLayer.addChild(confluence.view);
       shockwavePool = new SpritePool(fxParticleLayer, textures.shockwaveRing, MAX_SHOCKWAVES);
       particlePool = new SpritePool(fxParticleLayer, textures.particleDot, MAX_PARTICLES);
 
@@ -1055,6 +1085,8 @@ export function createPixiStage(options: PixiStageOptions = {}): StageRenderer {
 
       arenaRoot.addChild(
         floorLayer,
+        ...(spirit ? [spirit.view] : []),
+        footLayer,
         telegraphLayer,
         pickupLayer,
         turretLayer,
@@ -1103,12 +1135,21 @@ export function createPixiStage(options: PixiStageOptions = {}): StageRenderer {
       renderTelegraphs(state);
       renderPickups(state, alpha, playerX, playerY);
       renderTurrets(state, alpha);
+      pods?.update(frame);
       renderPlayer(frame, playerX, playerY);
       renderProjectiles(state, alpha);
-      renderBeamsAndExplosions();
+      if (hero) leanBody(hero.motion.lean.value);
+      shots?.update(frame, playerX, playerY);
+      water?.play(frame, playerX, playerY);
+      spirit?.update(frame, playerX, playerY);
+      surge?.play(frame, playerX, playerY);
+      fountain?.update(frame, playerX, playerY);
+      if (hero) ray?.update(frame, hero.brow, playerX, playerY);
+      if (!ray) renderBeamsAndExplosions();
       mobs?.update(frame, playerX, playerY);
       renderEnemies(state, alpha, playerX, playerY);
       renderOrbitWeapons(state, playerX, playerY);
+      confluence?.update(frame, (slot) => weaponSprites[slot]!.position);
       renderFxVisuals();
 
       app.renderer.render(app.stage);
@@ -1128,6 +1169,8 @@ export function createPixiStage(options: PixiStageOptions = {}): StageRenderer {
       fx.reset();
       hero?.destroy();
       mobs?.destroy();
+      spirit?.destroy();
+      shots?.destroy();
       if (textures) {
         textures.destroy();
         textures = null;
@@ -1153,6 +1196,14 @@ export function createPixiStage(options: PixiStageOptions = {}): StageRenderer {
       playerProjPool = null;
       beamGraphic = null;
       mobs = null;
+      shots = null;
+      water = null;
+      spirit = null;
+      surge = null;
+      ray = null;
+      pods = null;
+      fountain = null;
+      confluence = null;
       enemyPool = null;
       enemyOverlayPool = null;
       weaponSprites = [];

@@ -1,4 +1,4 @@
-import type { EnemyId, EntityId, RenderFrame, Tier } from "../contract/types";
+import type { EnemyId, EntityId, RenderFrame, Tier, WeaponId } from "../contract/types";
 import { WEAPON_SLOT_COUNT } from "../contract/types";
 import { getTwinColor, isBossEnemy } from "./visualModel";
 
@@ -97,6 +97,8 @@ const ENEMY_TEXT_STAGGER_WINDOW_MS = 320;
 const ENEMY_TEXT_STAGGER_Y_STEP = 24;
 const ENEMY_TEXT_STAGGER_X_OFFSETS = [0, 20, -20, 30, -30] as const;
 
+const CRIT_LINE = 25;
+
 /** 纯表现特效状态（粒子、飘字、闪白、光束、爆破圈、Boss 击杀、波末撤走淡出、震屏），与 Pixi 解耦便于单测 */
 export class FxSystem {
   readonly particles: FxParticle[] = [];
@@ -111,6 +113,10 @@ export class FxSystem {
 
   /** 杂兵击杀用菱形和圆环代替。有杂兵图集时关掉，由碎片和水花表现。 */
   simpleKills = true;
+  /** 射线、水爆、炮台落地和受伤用圆环和菱形代替。有对应图集时关掉。 */
+  simpleSurge = true;
+  /** 这些武器的命中已由水花零件表现，不再撒圆点。有图集时暴击一律用水刺。 */
+  readonly wetHits = new Set<WeaponId>();
 
   shakeMagnitude = 0;
   shakeX = 0;
@@ -208,7 +214,7 @@ export class FxSystem {
           if (ev.weaponId === "think_ray") {
             this.spawnBeam(ev.x, ev.y, ev.targetX, ev.targetY, ev.tier);
             // 射线落点小闪光粒子
-            for (let i = 0; i < 4; i++) {
+            for (let i = 0; i < 4 && this.simpleSurge; i++) {
               const angle = Math.random() * Math.PI * 2;
               const speed = 60 + Math.random() * 80;
               this.spawnParticle(
@@ -222,7 +228,7 @@ export class FxSystem {
                 "diamond",
               );
             }
-          } else if (ev.weaponId === "mini_turret") {
+          } else if (ev.weaponId === "mini_turret" && this.simpleSurge) {
             // 炮台放置时的展开青色光圈
             this.spawnShockwave(ev.x, ev.y, 8, 30, 0x38bdf8, 220);
           }
@@ -234,8 +240,8 @@ export class FxSystem {
         }
         case "explosion": {
           this.spawnExplosion(ev.x, ev.y, ev.radius);
-          this.spawnShockwave(ev.x, ev.y, Math.max(12, ev.radius * 0.25), ev.radius, 0xfb5660, 250);
-          for (let i = 0; i < 12; i++) {
+          if (this.simpleSurge) this.spawnShockwave(ev.x, ev.y, Math.max(12, ev.radius * 0.25), ev.radius, 0xfb5660, 250);
+          for (let i = 0; i < 12 && this.simpleSurge; i++) {
             const angle = (Math.PI * 2 * i) / 12 + (Math.random() - 0.5) * 0.25;
             const speed = 110 + Math.random() * 140;
             this.spawnParticle(
@@ -255,14 +261,20 @@ export class FxSystem {
         case "enemy_hit": {
           this.enemyFlashMs.set(ev.id, 95);
           const stagger = this.nextEnemyTextStagger(ev.id);
+          const textX = ev.x + stagger.offsetX + (Math.random() - 0.5) * 6;
+          let textY = ev.y - 18 + stagger.offsetY;
+          // 暴击数字更大，挤在一起时往上摞，最多摞四层。
+          if (ev.crit)
+            for (let i = 0; i < 4 && this.critNear(textX, textY); i++) textY -= CRIT_LINE;
           this.spawnFloatingText(
-            ev.x + stagger.offsetX + (Math.random() - 0.5) * 6,
-            ev.y - 18 + stagger.offsetY,
+            textX,
+            textY,
             ev.crit ? `${ev.damage}!` : `${ev.damage}`,
             ev.crit ? "crit" : "normal",
             stagger.driftVx,
           );
-          const count = ev.crit ? 6 : 3;
+          const wet = ev.crit ? this.wetHits.size > 0 : this.wetHits.has(ev.weaponId);
+          const count = wet ? 0 : ev.crit ? 6 : 3;
           for (let i = 0; i < count; i++) {
             const angle = Math.random() * Math.PI * 2;
             const speed = (ev.crit ? 115 : 80) + Math.random() * 95;
@@ -366,8 +378,8 @@ export class FxSystem {
         }
         case "player_hit": {
           this.spawnFloatingText(ev.x + (ev.x < 600 ? 47 : -47), ev.y - 48, `-${ev.damage}`, "player_hit");
-          this.spawnShockwave(ev.x, ev.y, 14, 58, 0xfb7185, 260);
-          for (let i = 0; i < 10; i++) {
+          if (this.simpleSurge) this.spawnShockwave(ev.x, ev.y, 14, 58, 0xfb7185, 260);
+          for (let i = 0; i < 10 && this.simpleSurge; i++) {
             const angle = Math.random() * Math.PI * 2;
             const speed = 100 + Math.random() * 130;
             this.spawnParticle(
@@ -577,6 +589,12 @@ export class FxSystem {
     if (this.beams.some((b) => b.active)) return true;
     if (this.explosions.some((ex) => ex.active)) return true;
     return false;
+  }
+
+  private critNear(x: number, y: number) {
+    return this.floatingTexts.some(
+      (t) => t.active && t.kind === "crit" && Math.abs(t.x - x) < 44 && Math.abs(t.y - y) < CRIT_LINE - 1,
+    );
   }
 
   private bumpShake(magnitude: number): void {
