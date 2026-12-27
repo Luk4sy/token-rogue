@@ -13,11 +13,13 @@ import type {
 } from "../contract/types";
 import { GameUi } from "./index";
 import { UPGRADE_INPUT_GUARD_MS } from "./LevelUpScreen";
+import { resetPageBackdropCache } from "./PageBackdrop";
 import { gameContent } from "../data";
 import { createEngine } from "../engine";
 
 afterEach(() => {
   cleanup();
+  resetPageBackdropCache();
   vi.useRealTimers();
 });
 

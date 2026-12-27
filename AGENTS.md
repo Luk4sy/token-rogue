@@ -9,8 +9,9 @@
 | [玩法规则与数值 Spec](docs/superpowers/specs/2026-12-26-mvp-tech-design.md) | 规则和数值的**唯一基准** | 主策 |
 | [策划案](大肥鱼战斗爽-策划案.md) | 一页看懂范围与方向；与 Spec 冲突时以 Spec 为准 | 主策 |
 | [引擎接口契约](docs/contract/engine-contract.md) | 模块边界、`types.ts`、步长、随机数、事件。**v1.3 已冻结**，变更办法见其第 6 节 | 主程 |
-| 完整 5 波任务单：[总览](docs/tasks/mvp-overview.md) / [玩法程序](docs/tasks/mvp-gameplay.md) / [美术](docs/tasks/mvp-art.md) / [UI](docs/tasks/mvp-ui.md) / [音效](docs/tasks/mvp-audio.md) | 当前阶段要做的事 | 主程 |
-| [美术 2.0 任务单](docs/tasks/art-v2.md) | 主角动作、特效、场地和敌人动作、音效与界面收尾，分四步 | 主程 |
+| 完整 5 波任务单：[总览](docs/tasks/mvp-overview.md) / [玩法程序](docs/tasks/mvp-gameplay.md) / [美术](docs/tasks/mvp-art.md) / [UI](docs/tasks/mvp-ui.md) / [音效](docs/tasks/mvp-audio.md) | 功能已完成；预览场景和性能口径仍以总览为准 | 主程 |
+| [美术总清单](docs/design/2026-12-27-art-checklist.md) | 机房水族馆风格的 34 项美术：做成什么样、何时触发、怎么验收 | 主策 |
+| [美术 2.0 任务单](docs/tasks/art-v2.md) | **当前阶段**：分 9 批的顺序、技术做法、素材规格、页面背景接法 | 主程 |
 | `docs/tasks/greybox-*.md` | 灰盒阶段的任务单，已完成，只作记录 | 主程 |
 
 只供参考、不得当作基准：两份 `大肥鱼战斗爽-*.html`（手感原型与蓝图快照）。`archive/` 是停用的旧方案，不要取用其中内容。
@@ -25,7 +26,7 @@
 | **主程**（Claude 会话 B） | `docs/contract/`、`docs/tasks/`、`game/src/contract/`、`game/src/app/`（驱动、输入、假引擎、总装）、`game/` 根目录工程配置与 `game/scripts/`、根目录的 `开始试玩.command`、本文件；审玩法程序的引擎；合并把关 | 不擅自改玩法规则；不审自己写的 `app/`，交 Codex 盲审 |
 | **玩法程序**（原 Codex） | `game/src/engine/`、`game/src/data/`、`game/sim/`、对应单元测试 | 不改契约、不碰表现层 |
 | **Codex 盲审**（另开新会话） | 只看 Spec、契约和代码找问题，不看实现者的说明 | 不直接改代码 |
-| **美术** | `concepts/`、`game/src/render/`、`game/public/assets/`：角色、怪物、场景、战斗特效 | 不改契约，不影响判定 |
+| **美术**（Codex，分支 `Luk4sy/art-gen`，和玩法程序、盲审不是同一会话） | `concepts/`、`game/src/render/`、`game/public/assets/`：出图和画面代码，包括角色、怪物、场景、战斗特效、页面背景图 | 不改契约，不影响判定，不审自己的代码 |
 | **UI** | `game/src/ui/`：HUD、商店、弹窗、布局与交互反馈 | 不改契约，不在界面里算规则 |
 | **音效** | `game/src/audio/`、`game/public/audio/`（需要音频文件时）：音效、音乐、混音 | 不改契约 |
 
@@ -37,7 +38,7 @@
 | --- | --- |
 | 画布里的一切：伤害飘字、判定点、红叉与冲锋预警、闪白、粒子、震屏、鼠标坐标换算 | 美术 |
 | 画布外的一切：血条、经验条、Boss 血条、金币、倒计时、按钮、弹窗、开场与结算页 | UI |
-| 界面里要用的图片素材 | 美术出图放 `game/public/assets/`，UI 只引用 |
+| 界面里要用的图片素材 | 美术出图放 `game/public/assets/`，UI 只引用；页面背景见[任务单](docs/tasks/art-v2.md#页面背景怎么接) |
 | 武器和道具的图标、名称、描述 | 来自快照（数据表归玩法程序，文案归主策），UI 只显示 |
 | 按钮点击声、操作被拒声 | UI 决定何时发，音效决定怎么响 |
 | 战斗、购买、合并、升级的声音 | 音效按引擎事件触发，UI 和美术不插手 |

@@ -165,6 +165,167 @@
   background: radial-gradient(circle at 50% 35%, rgba(14, 116, 144, 0.28), rgba(5, 10, 20, 0.92));
 }
 
+/* ───────────── 页面背景组件（铺在弹层最底层，不拦截鼠标） ───────────── */
+
+.ui-page-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 0;
+  pointer-events: none;
+  overflow: hidden;
+}
+
+.ui-page-backdrop-img {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  object-position: center;
+  pointer-events: none;
+  opacity: 0;
+  transition: opacity 0.2s ease;
+}
+
+.ui-page-backdrop-img.is-loaded {
+  opacity: 1;
+}
+
+.ui-page-backdrop-img.is-cached {
+  opacity: 1;
+  transition: none;
+}
+
+.ui-page-backdrop-layer-hair {
+  animation: ui-backdrop-hair-sway 4s ease-in-out infinite;
+}
+
+.ui-page-backdrop-layer-fx {
+  animation: ui-backdrop-fx-float 6s ease-in-out infinite;
+}
+
+@keyframes ui-backdrop-hair-sway {
+  0%,
+  100% {
+    transform: rotate(-1deg);
+  }
+  50% {
+    transform: rotate(1deg);
+  }
+}
+
+@keyframes ui-backdrop-fx-float {
+  0%,
+  100% {
+    transform: translateY(-6px);
+  }
+  50% {
+    transform: translateY(6px);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .ui-page-backdrop-layer-hair,
+  .ui-page-backdrop-layer-fx {
+    animation: none;
+    transform: none;
+  }
+}
+
+.ui-page-backdrop-scrim {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  background: transparent;
+}
+
+.ui-page-backdrop.is-dimmed .ui-page-backdrop-scrim {
+  background: rgba(5, 10, 20, 0.56);
+}
+
+/* ───────────── 开始页两栏排版（≥1024px 左 56% 右 44%；<1024px 单栏居中并压暗背景） ───────────── */
+
+.ui-title-layout {
+  position: relative;
+  z-index: 1;
+  margin: auto 0;
+  flex-shrink: 0;
+  width: 100%;
+  min-height: 100%;
+  display: grid;
+  grid-template-columns: 56% 44%;
+  align-items: center;
+}
+
+.ui-title-brand {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 16px;
+  padding: 0 24px;
+}
+
+.ui-title-fallback-hero {
+  width: min(380px, 80%);
+  max-height: 55vh;
+  height: auto;
+  object-fit: contain;
+  pointer-events: none;
+  filter: drop-shadow(0 14px 32px rgba(56, 189, 248, 0.28));
+}
+
+.ui-title-panel {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 100%;
+  padding: 0 12px;
+}
+
+@media (min-width: 1024px) {
+  .ui-sr-only-wide {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    padding: 0;
+    margin: -1px;
+    overflow: hidden;
+    clip: rect(0, 0, 0, 0);
+    white-space: nowrap;
+    border: 0;
+  }
+}
+
+@media (max-width: 1023.98px) {
+  .ui-page-backdrop.is-title .ui-page-backdrop-scrim {
+    background: rgba(5, 10, 20, 0.58);
+  }
+
+  .ui-title-layout {
+    margin: auto;
+    min-height: 0;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 16px;
+  }
+
+  .ui-title-brand {
+    padding: 0;
+  }
+
+  .ui-title-fallback-hero {
+    display: none;
+  }
+
+  .ui-title-panel {
+    padding: 0;
+  }
+}
+
 .ui-modal {
   margin: auto;
   flex-shrink: 0;
@@ -180,6 +341,13 @@
   box-shadow: 0 20px 50px rgba(0, 0, 0, 0.55);
 }
 
+.ui-title-card {
+  margin: 0;
+  width: min(460px, 100%);
+  background: rgba(15, 23, 42, 0.9);
+  backdrop-filter: blur(6px);
+}
+
 .ui-badge-row {
   display: flex;
   gap: 8px;
@@ -187,10 +355,12 @@
 
 .ui-title-heading {
   margin: 0;
-  font-size: 38px;
+  font-size: 46px;
   font-weight: 800;
-  letter-spacing: 1px;
+  letter-spacing: 2px;
   color: #f8fafc;
+  text-align: center;
+  text-shadow: 0 6px 24px rgba(2, 132, 199, 0.45);
 }
 
 .ui-title-sub {
@@ -1224,6 +1394,10 @@
   .ui-modal {
     padding: 18px 20px;
     gap: 12px;
+  }
+
+  .ui-title-heading {
+    font-size: 32px;
   }
 
   .ui-result-title {
