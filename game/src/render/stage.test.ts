@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
 import { Application } from "pixi.js";
 import { afterEach, describe, expect, it, vi } from "vitest";
+import type { GameEvent, RenderFrame } from "../contract/types";
 import { createPixiStage } from "./stage";
 
 describe("createPixiStage 初始化与错误传播", () => {
@@ -38,6 +39,39 @@ describe("createPixiStage 初始化与错误传播", () => {
     const stage = createPixiStage({ headlessTestMode: false });
     await expect(stage.mount(host)).rejects.toThrow();
     expect(host.querySelector("canvas")).toBeNull();
+    stage.destroy();
+  });
+
+  it("toArena 用最近一次画面的镜头位置，不含震屏，同一点每次都重新换算", async () => {
+    const host = document.createElement("div");
+    document.body.append(host);
+    const stage = createPixiStage({ headlessTestMode: true });
+    await stage.mount(host);
+    vi.spyOn(host.querySelector("canvas")!, "getBoundingClientRect").mockReturnValue({ left: 0, top: 0, width: 1200, height: 804 } as DOMRect);
+    const show = (x: number, y: number, events: GameEvent[] = [], phase = "playing", deltaMs = 1000 / 60) =>
+      stage.render({
+        state: {
+          runId: 1, phase, enemies: [], projectiles: [], turrets: [], pickups: [], spawnMarkers: [], telegraphs: [],
+          player: { x, y, prevX: x, prevY: y },
+        },
+        events, alpha: 1, deltaMs,
+      } as unknown as RenderFrame);
+    const middle = () => stage.toArena(600, 44 + 380);
+
+    show(900, 570);
+    expect(middle()).toEqual({ x: 900, y: 570 });
+    expect(stage.toArena(600, 20)).toBeNull();
+    show(950, 570, [{ type: "player_hit", damage: 1, hp: 9, x: 950, y: 570 }]);
+    const moved = middle()!;
+    expect(moved.x).toBeGreaterThan(900);
+    expect(moved.x).toBeLessThan(926);
+    expect(moved.y).toBe(570);
+    show(950, 570, [], "paused", 500);
+    expect(middle()).toEqual(moved);
+    show(52, 68, [{ type: "run_started", runId: 1 }]);
+    expect(stage.toArena(0, 44)).toEqual({ x: 0, y: 0 });
+    show(1748, 1092, [{ type: "wave_started", wave: 2 }]);
+    expect(stage.toArena(1200, 804)).toEqual({ x: 1800, y: 1140 });
     stage.destroy();
   });
 });
