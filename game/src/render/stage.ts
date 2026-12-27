@@ -1,3 +1,5 @@
+import { Danger } from "./danger";
+import { HeroRig } from "./heroRig";
 import { Application, BitmapText, Container, Graphics, Sprite, type Texture } from "pixi.js";
 import type {
   DeepReadonly,
@@ -10,7 +12,6 @@ import { ARENA_HEIGHT, ARENA_WIDTH, WALKABLE, WEAPON_SLOT_COUNT } from "../contr
 import {
   FxSystem,
   MAX_BOSS_GHOSTS,
-  MAX_DASH_GHOSTS,
   MAX_FLOATING_TEXTS,
   MAX_PARTICLES,
   MAX_SHOCKWAVES,
@@ -30,8 +31,7 @@ import {
   TWIN_COLORS,
 } from "./visualModel";
 
-const HERO_DISPLAY_SIZE = 88;
-const WEAPON_ORBIT_RADIUS = 52;
+const WEAPON_ORBIT_RADIUS = 88;
 
 function lerp(prev: number, curr: number, alpha: number): number {
   return prev + (curr - prev) * alpha;
@@ -95,11 +95,11 @@ function buildArenaFloor(): Graphics {
 }
 
 /** 构造主角判定点图形：半径 12px 半透明细环 + 半径 4px 中心白点加深蓝描边 */
-function buildHitboxGraphic(radius: number): Graphics {
-  const g = new Graphics();
-  g.circle(0, 0, radius).stroke({ color: 0x07152b, width: 3.4, alpha: 0.72 });
-  g.circle(0, 0, radius).stroke({ color: 0xffffff, width: 1.6, alpha: 0.92 });
-  g.circle(0, 0, 4).fill(0xffffff).stroke({ color: 0x0b254a, width: 2 });
+function buildHitboxGraphic(radius: number, bright = 0,g=new Graphics()): Graphics {
+  g.clear();
+  g.circle(0,0,radius).stroke({color:0x07152b,width:1.6+1.4*bright,alpha:0.12+0.57*bright});
+  g.circle(0,0,radius).stroke({color:0xffffff,width:1+0.6*bright,alpha:0.15+0.75*bright});
+  g.circle(0,0,4).fill(0xffffff).stroke({color:0x0b254a,width:2});
   return g;
 }
 
@@ -221,20 +221,20 @@ export function createPixiStage(options: PixiStageOptions = {}): StageRenderer {
   let enemyPool: SpritePool | null = null;
   let enemyOverlayPool: SpritePool | null = null;
   let weaponSprites: Sprite[] = [];
-  let dashGhostPool: SpritePool | null = null;
   let footAuraSprite: Sprite | null = null;
-  let heroSprite: Sprite | null = null;
+  let hero: HeroRig | null = null;
   let particlePool: SpritePool | null = null;
   let shockwavePool: SpritePool | null = null;
   let hitboxGraphic: Graphics | null = null;
   let hitboxRadiusDrawn = 12;
+  const danger = new Danger();
+  let brightness = 0;
   let enemyProjPool: SpritePool | null = null;
   let floatingTextSprites: BitmapText[] = [];
 
   let cachedWidth = 0;
   let cachedHeight = 0;
-  let heroFacingFlip = -1;
-  let heroWalkPhase = 0;
+  let weaponRims: Sprite[] = [];
   let weaponOrbitAngle = 0;
 
   const syncLayout = (shakeX = 0, shakeY = 0) => {
@@ -542,8 +542,22 @@ export function createPixiStage(options: PixiStageOptions = {}): StageRenderer {
     }
   };
 
+  // 只调整本次施法对应的友方弹丸，短暂从掌前出水，再与引擎轨迹汇合。
+  // 通过出生点和方向关联，已在飞行的弹丸、炮台、回程及所有敌弹不变。
+  let launchId = -1;
+  let originX=0,originY=0;
   const renderProjectiles = (state: DeepReadonly<GameState>, alpha: number) => {
     if (!playerProjPool || !enemyProjPool || !textures) return;
+    const motion=hero?.motion;
+    if(motion?.shotAge===0) {
+      launchId=-1;
+      for(const shot of state.projectiles) {
+        if(shot.sourceWeapon!==motion.shotKind || shot.returning || shot.faction!=="player")continue;
+        if(Math.hypot(shot.prevX-motion.shotX,shot.prevY-motion.shotY)>30)continue;
+        const dot=shot.vx*Math.cos(motion.shotAngle)+shot.vy*Math.sin(motion.shotAngle);
+        if(dot>Math.hypot(shot.vx,shot.vy)*.995) launchId=Math.max(launchId,shot.id);
+      }
+    }
     playerProjPool.begin();
     enemyProjPool.begin();
 
@@ -551,8 +565,18 @@ export function createPixiStage(options: PixiStageOptions = {}): StageRenderer {
       state.projectiles.length > CROWDED_PROJECTILE_THRESHOLD ? CROWDED_PLAYER_SHOT_ALPHA : 0.96;
 
     for (const shot of state.projectiles) {
-      const x = lerp(shot.prevX, shot.x, alpha);
-      const y = lerp(shot.prevY, shot.y, alpha);
+      let x = lerp(shot.prevX, shot.x, alpha);
+      let y = lerp(shot.prevY, shot.y, alpha);
+      if (hero && motion && shot.id===launchId && shot.faction==="player" && !shot.returning && motion.shotAge<180 && hero.bodyActive && !motion.fromBehind) {
+        const t=Math.max(0,(motion.shotAge-50)/130);
+        if (motion.shotAge<=70) {
+          originX=hero.view.x+hero.running.palmX+Math.cos(motion.shotAngle)*12;
+          originY=hero.view.y+hero.running.palmY+Math.sin(motion.shotAngle)*12;
+        }
+        if (motion.shotAge<50) continue;
+        x=lerp(originX,x,t)+Math.sin(t*Math.PI)*8*Math.cos(motion.shotAngle);
+        y=lerp(originY,y,t)+Math.sin(t*Math.PI)*8*Math.sin(motion.shotAngle);
+      }
 
       if (shot.faction === "enemy") {
         if (shot.kind === "enemy_star") {
@@ -837,6 +861,7 @@ export function createPixiStage(options: PixiStageOptions = {}): StageRenderer {
       if (!sprite) continue;
       const weapon = state.weapons[i];
       if (!weapon) {
+        weaponRims[i]!.visible = false;
         sprite.visible = false;
         continue;
       }
@@ -847,124 +872,46 @@ export function createPixiStage(options: PixiStageOptions = {}): StageRenderer {
       const radius = WEAPON_ORBIT_RADIUS - recoilRatio * 7;
 
       const wx = playerX + Math.cos(angle) * radius;
-      const wy = playerY + Math.sin(angle) * radius;
+      const wy = playerY - 17 + Math.sin(angle) * radius;
       const tierIndex = Math.max(0, Math.min(3, weapon.tier - 1));
-      const tex = textures.weapons[weapon.weaponId][tierIndex];
-      if (tex && sprite.texture !== tex) sprite.texture = tex;
-
-      sprite.visible = true;
+      const [tex, rim] = textures.weapons[weapon.weaponId];
+      sprite.texture = tex;
+      const outline = weaponRims[i]!;
+      outline.texture = rim;
+      outline.tint = TIER_COLORS[tierIndex]!;
+      outline.visible = sprite.visible = true;
       sprite.position.set(wx, wy);
-      if (weapon.weaponId === "mini_turret") {
-        sprite.rotation = fx.elapsedMs * 0.002 + i;
-      } else if (weapon.weaponId === "boom_whale") {
-        sprite.rotation = fx.elapsedMs * 0.006 + i;
-      } else if (nearestEnemyX !== null && nearestEnemyY !== null && nearestDistSq <= 480 * 480) {
-        sprite.rotation = Math.atan2(nearestEnemyY - wy, nearestEnemyX - wx);
-      } else {
-        sprite.rotation = angle;
-      }
-      const scale = 0.92 + tierIndex * 0.08 + recoilRatio * 0.16;
-      sprite.scale.set(scale);
-      sprite.alpha = state.phase === "gameover" ? 0.45 : 0.95;
+      const left = nearestEnemyX !== null && nearestEnemyX < wx;
+      const sign = left ? -1 : 1;
+      const aimed = weapon.weaponId === "whale_gun" || weapon.weaponId === "boom_whale";
+      const tilt = aimed && nearestEnemyX !== null && nearestEnemyY !== null
+        ? Math.atan2(nearestEnemyY-wy,Math.abs(nearestEnemyX-wx))*sign : 0;
+      const scale = (29 + tierIndex*0.8 + recoilRatio*2)/128;
+      sprite.rotation = outline.rotation = tilt;
+      sprite.scale.set(scale*sign,scale);
+      outline.position.copyFrom(sprite.position);
+      outline.scale.copyFrom(sprite.scale);
+      outline.alpha = sprite.alpha = state.phase === "gameover" ? 0.45 : 1;
     }
   };
 
-  const renderPlayer = (
-    state: DeepReadonly<GameState>,
-    playerX: number,
-    playerY: number,
-    dtSec: number,
-  ) => {
-    if (!heroSprite || !footAuraSprite || !hitboxGraphic || !textures) return;
+  const renderPlayer = (frame: RenderFrame, playerX: number, playerY: number) => {
+    if (!hero || !footAuraSprite || !hitboxGraphic || !textures) return;
+    const { state } = frame;
     const p = state.player;
+    hero.update(frame, playerX, playerY);
+    footAuraSprite.position.set(playerX, playerY + 34);
+    footAuraSprite.alpha = p.dashTicks ? 0 : 0.72;
 
-    if (p.facingX > 0.12) heroFacingFlip = -1;
-    else if (p.facingX < -0.12) heroFacingFlip = 1;
-
-    if (state.phase === "playing" || state.phase === "wave_sweep") {
-      heroWalkPhase += dtSec * (p.moving ? 14 : 3.2);
-    }
-
-    const baseScale = HERO_DISPLAY_SIZE / Math.max(1, textures.hero.width);
-    const isDashing = p.dashTicks > 0;
-    const isGameOver = state.phase === "gameover";
-    const isInvuln = p.invulnTicks > 0;
-
-    let squashX = 1;
-    let squashY = 1;
-    let bobY = 0;
-    let tilt = 0;
-
-    if (isGameOver) {
-      tilt = 0.55 * heroFacingFlip;
-      bobY = 6;
-    } else if (isDashing) {
-      squashX = 1.18;
-      squashY = 0.86;
-      tilt = p.dashDirX * 0.18;
-    } else if (p.moving) {
-      const bounce = Math.abs(Math.sin(heroWalkPhase));
-      const sway = Math.cos(heroWalkPhase);
-      squashX = 1 + (0.5 - bounce) * 0.12;
-      squashY = 1 + (bounce - 0.5) * 0.14;
-      bobY = -bounce * 6.5;
-      tilt = sway * 0.09;
-    } else {
-      const breath = Math.sin(heroWalkPhase);
-      squashX = 1 + breath * 0.025;
-      squashY = 1 - breath * 0.03;
-      bobY = breath * 1.6;
-    }
-
-    footAuraSprite.position.set(playerX, playerY + 26);
-    footAuraSprite.scale.set(isDashing ? 1.25 : 1 + Math.sin(heroWalkPhase) * 0.05);
-    footAuraSprite.alpha = isGameOver ? 0.25 : isDashing ? 0.95 : 0.72;
-
-    heroSprite.position.set(playerX, playerY + bobY);
-    heroSprite.scale.set(baseScale * squashX * heroFacingFlip, baseScale * squashY);
-    heroSprite.rotation = tilt;
-
-    if (isGameOver) {
-      heroSprite.tint = 0x94a3b8;
-      heroSprite.alpha = 0.72;
-    } else if (isDashing) {
-      heroSprite.tint = 0xa5f3fc;
-      heroSprite.alpha = 0.95;
-    } else if (isInvuln) {
-      const blinkOn = Math.floor(p.invulnTicks / 3) % 2 === 0;
-      heroSprite.tint = blinkOn ? 0xffffff : 0xfecdd3;
-      heroSprite.alpha = blinkOn ? 0.52 : 1;
-    } else {
-      heroSprite.tint = 0xffffff;
-      heroSprite.alpha = 1;
-    }
-
-    if (dashGhostPool) {
-      dashGhostPool.begin();
-      for (const ghost of fx.dashGhosts) {
-        if (!ghost.active) continue;
-        const t = ghost.ageMs / ghost.lifeMs;
-        const s = dashGhostPool.acquire(textures.hero);
-        s.anchor.set(0.5, 0.56);
-        s.position.set(ghost.x, ghost.y);
-        s.scale.set(baseScale * (1.04 - t * 0.1) * ghost.flipX, baseScale * (0.94 - t * 0.08));
-        s.tint = 0x67e8f9;
-        s.alpha = (1 - t) * 0.52;
-      }
-      dashGhostPool.end();
-    }
-
-    if (p.radius !== hitboxRadiusDrawn) {
+    danger.update(frame,playerX,playerY);
+    if (p.radius !== hitboxRadiusDrawn || brightness!==danger.amount) {
+      brightness=danger.amount;
       hitboxRadiusDrawn = p.radius;
-      const parent = hitboxGraphic.parent;
-      const index = parent ? parent.getChildIndex(hitboxGraphic) : -1;
-      hitboxGraphic.destroy();
-      hitboxGraphic = buildHitboxGraphic(p.radius);
-      if (parent && index >= 0) parent.addChildAt(hitboxGraphic, index);
+      buildHitboxGraphic(p.radius,brightness,hitboxGraphic);
     }
     hitboxGraphic.position.set(playerX, playerY);
     hitboxGraphic.visible = state.phase !== "title";
-    hitboxGraphic.alpha = isGameOver ? 0.6 : 1;
+
   };
 
   const renderFxVisuals = () => {
@@ -1079,7 +1026,7 @@ export function createPixiStage(options: PixiStageOptions = {}): StageRenderer {
       arenaRoot.mask = arenaMask;
       pixi.stage.addChild(arenaMask, arenaRoot);
 
-      // 严格按 Spec 第 6 节 Z-Order 分层（保证敌方弹幕与预警线绝对清晰）
+      // 按美术 2.0 将预警置于角色上方（保证敌方弹幕与预警线绝对清晰）
       // 1. 机房深蓝网格地板与边界边框
       const floorLayer = new Container();
       floorLayer.addChild(buildArenaFloor());
@@ -1120,20 +1067,21 @@ export function createPixiStage(options: PixiStageOptions = {}): StageRenderer {
         const s = new Sprite(textures!.weapons.whale_gun[0]);
         s.anchor.set(0.5);
         s.visible = false;
-        weaponLayer.addChild(s);
+        const rim = new Sprite(textures!.weapons.whale_gun[1]);
+        rim.anchor.set(0.5);
+        rim.visible = false;
+        weaponRims.push(rim);
+        weaponLayer.addChild(rim,s);
         return s;
       });
 
       // 6. 冲刺残影 + DeepSeek 主角精灵与脚底微光圈
-      const dashGhostLayer = new Container();
-      dashGhostPool = new SpritePool(dashGhostLayer, textures.hero, MAX_DASH_GHOSTS);
 
       const playerLayer = new Container();
       footAuraSprite = new Sprite(textures.floorAura);
       footAuraSprite.anchor.set(0.5);
-      heroSprite = new Sprite(textures.hero);
-      heroSprite.anchor.set(0.5, 0.56);
-      playerLayer.addChild(footAuraSprite, heroSprite);
+      hero = new HeroRig(textures.hero);
+      playerLayer.addChild(footAuraSprite, hero.view);
 
       // 战斗粒子与冲击波（含 Boss 击杀特效：严格置于判定点与敌弹之下，绝不挡弹幕）
       const fxParticleLayer = new Container();
@@ -1163,7 +1111,6 @@ export function createPixiStage(options: PixiStageOptions = {}): StageRenderer {
 
       arenaRoot.addChild(
         floorLayer,
-        telegraphLayer,
         pickupLayer,
         turretLayer,
         playerProjLayer,
@@ -1171,9 +1118,9 @@ export function createPixiStage(options: PixiStageOptions = {}): StageRenderer {
         bossGhostLayer,
         enemyLayer,
         weaponLayer,
-        dashGhostLayer,
         playerLayer,
         fxParticleLayer,
+        telegraphLayer,
         hitboxLayer,
         enemyProjLayer,
         floatingTextLayer,
@@ -1197,10 +1144,8 @@ export function createPixiStage(options: PixiStageOptions = {}): StageRenderer {
       const playerX = lerp(state.player.prevX, state.player.x, alpha);
       const playerY = lerp(state.player.prevY, state.player.y, alpha);
 
-      if (state.player.facingX > 0.12) heroFacingFlip = -1;
-      else if (state.player.facingX < -0.12) heroFacingFlip = 1;
 
-      fx.update(frame, playerX, playerY, heroFacingFlip);
+      fx.update(frame, playerX, playerY);
 
       if (!app || !textures) return;
 
@@ -1213,11 +1158,11 @@ export function createPixiStage(options: PixiStageOptions = {}): StageRenderer {
       renderTelegraphs(state);
       renderPickups(state, alpha, playerX, playerY);
       renderTurrets(state, alpha);
+      renderPlayer(frame, playerX, playerY);
       renderProjectiles(state, alpha);
       renderBeamsAndExplosions();
       renderEnemies(state, alpha, playerX, playerY);
       renderOrbitWeapons(state, playerX, playerY);
-      renderPlayer(state, playerX, playerY, dtSec);
       renderFxVisuals();
 
       app.renderer.render(app.stage);
@@ -1235,6 +1180,7 @@ export function createPixiStage(options: PixiStageOptions = {}): StageRenderer {
       resizeObserver?.disconnect();
       resizeObserver = null;
       fx.reset();
+      hero?.destroy();
       if (textures) {
         textures.destroy();
         textures = null;
@@ -1261,9 +1207,9 @@ export function createPixiStage(options: PixiStageOptions = {}): StageRenderer {
       enemyPool = null;
       enemyOverlayPool = null;
       weaponSprites = [];
-      dashGhostPool = null;
       footAuraSprite = null;
-      heroSprite = null;
+      hero = null;
+      weaponRims = [];
       particlePool = null;
       shockwavePool = null;
       hitboxGraphic = null;

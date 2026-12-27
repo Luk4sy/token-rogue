@@ -1,0 +1,10 @@
+{
+  "name": "hero-art-tools",
+  "private": true,
+  "dependencies": {
+    "sharp": "0.35.6",
+    "maxrects-packer": "3.0.0",
+    "playwright": "1.66.1",
+    "@ffmpeg-installer/ffmpeg": "1.1.0"
+  }
+}
