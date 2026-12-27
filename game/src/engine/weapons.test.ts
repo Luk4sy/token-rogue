@@ -69,7 +69,12 @@ test("红射线击杀仍爆破，133 取半为 67，命中相切的圆", () => {
     "explosion",
     "enemy_hit",
   ]);
-  expect(f.events.at(-1)).toMatchObject({ damage: 67, crit: false });
+  expect(f.events.at(-1)).toMatchObject({
+    id: edge.id,
+    damage: 67,
+    crit: false,
+    tier: 4,
+  });
 });
 test("回旋鱼每程各命中一次，沿途暴击固定，玩家移动后仍能收回", () => {
   const f = setup("boom_whale");
@@ -138,4 +143,42 @@ test("炮台当帧开火，攻速只影响射击，继承实时伤害，存活 4
   expect(f.s.turrets).toHaveLength(2);
   for (let i = 253; i <= 480; i++) fire(f);
   expect(f.s.turrets).toHaveLength(1);
+});
+
+test.each(["whale_gun", "think_ray", "boom_whale", "mini_turret"] as const)(
+  "%s 命中报告发射时的品阶",
+  (weaponId) => {
+    const f = setup(weaponId, 2);
+    enemy(f, 660, 200);
+    fire(f);
+    f.s.weapons[0]!.tier = 4;
+    for (let i = 0; i < 12; i++) shoot(f);
+    expect(f.events.filter((e) => e.type === "enemy_hit")).toMatchObject([
+      { weaponId, tier: 2 },
+    ]);
+  },
+);
+
+test("同帧两把水炮分别报告各自品阶", () => {
+  const f = setup("whale_gun", 1);
+  f.s.weapons[1] = { ...f.s.weapons[0]!, tier: 3 };
+  enemy(f, 630, 200);
+  fire(f);
+  shoot(f);
+  expect(f.events.filter((e) => e.type === "enemy_hit")).toMatchObject([
+    { tier: 1, damage: 18 },
+    { tier: 3, damage: 48 },
+  ]);
+});
+
+test("炮台放置后再升槽位品阶，后续炮弹仍报告放置时的品阶", () => {
+  const f = setup("mini_turret", 3);
+  fire(f);
+  f.s.weapons[0]!.tier = 4;
+  enemy(f, 625, 200);
+  fire(f);
+  shoot(f);
+  expect(f.events.filter((e) => e.type === "enemy_hit")).toMatchObject([
+    { weaponId: "mini_turret", tier: 3 },
+  ]);
 });
