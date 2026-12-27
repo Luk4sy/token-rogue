@@ -362,7 +362,7 @@ test("两种通关、两种阵亡的结算信息", () => {
   expect(result("victory")).toMatchObject({ clearReason: "bosses_dead", killedBy: null });
   expect(result("victory-timeout")).toMatchObject({ clearReason: "timeout", killedBy: null });
   expect(result("gameover")).toMatchObject({ clearReason: null, killedBy: { name: "弹窗虫" } });
-  expect(result("gameover-boss")).toMatchObject({ clearReason: null, killedBy: { name: "Gemini 双子" } });
+  expect(result("gameover-boss")).toMatchObject({ clearReason: null, killedBy: { name: "黑心双子 Gemini" } });
 });
 
 test("从标题能连续走完 5 波，最后直接通关，不进商店", () => {

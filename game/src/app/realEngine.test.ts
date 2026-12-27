@@ -44,7 +44,7 @@ test.runIf(waveCount >= 5)("第 5 波：双子编号 0 和 1，血条带名字�
     const { bosses } = engine.getUiSnapshot().hud;
     if (bosses.length === 2) seen = bosses.map(({ index, name }) => [index, name]);
   }
-  expect(seen).toEqual([[0, "Gemini 双子"], [1, "Gemini 双子"]]);
+  expect(seen).toEqual([[0, "黑心双子 Gemini"], [1, "黑心双子 Gemini"]]);
   expect(finish(engine).result).toMatchObject({ outcome: "victory", clearReason: "bosses_dead" });
 });
 
