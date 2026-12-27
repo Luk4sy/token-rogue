@@ -195,6 +195,7 @@ require("../deepseek/hero-v2/tools/common.cjs")(async (p, url) => {
         }
         c.save();
         c.globalAlpha = opacity;
+        if (opacity < 1) c.globalCompositeOperation = "lighter";
         c.drawImage(sub, x - 112, y - 45, 225, 90);
         c.restore();
       }
@@ -283,7 +284,7 @@ require("../deepseek/hero-v2/tools/common.cjs")(async (p, url) => {
             draw("jet", 600 + 52 * Math.cos(a), 380 + 52 * Math.sin(a), (a * 180) / Math.PI, 0.7, 0.7, 0.67);
           }
         } else {
-          spirit(776, 364, 0.265);
+          spirit(776, 364, 0.3);
           mob("bug", 817, 357);
           mob("slime", 731, 385);
           for (let i = 0; i < 4; i++) {
