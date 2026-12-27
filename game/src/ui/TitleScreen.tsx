@@ -6,6 +6,7 @@ import {
   isBackdropLoaded,
   PageBackdrop,
 } from "./PageBackdrop";
+import { UiIcon } from "./UiIcon";
 
 interface TitleScreenProps {
   settings: Readonly<AppSettings>;
@@ -101,7 +102,8 @@ export const TitleScreen: FC<TitleScreenProps> = ({ settings, actions }) => {
                 aria-pressed={settings.muted}
                 onClick={onToggleMute}
               >
-                {settings.muted ? "🔇 已静音" : "🔊 音效开"}
+                <UiIcon id={settings.muted ? "sound_off" : "sound_on"} size={18} />
+                <span>{settings.muted ? "已静音" : "音效开"}</span>
               </button>
             </div>
           </div>

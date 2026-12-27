@@ -2,6 +2,7 @@ import { type FC, type KeyboardEvent, useEffect, useRef } from "react";
 import type { DeepReadonly, ResultView, UiActions } from "../contract/types";
 import { formatDuration } from "./labels";
 import { PageBackdrop } from "./PageBackdrop";
+import { UiIcon } from "./UiIcon";
 
 interface ResultScreenProps {
   result: DeepReadonly<ResultView>;
@@ -116,7 +117,10 @@ export const ResultScreen: FC<ResultScreenProps> = ({ result, actions }) => {
           </div>
           <div className="ui-result-item">
             <dt>获得金币</dt>
-            <dd>💰 {result.goldCollected}</dd>
+            <dd className="ui-result-gold">
+              <UiIcon id="gold" size={18} />
+              <span>{result.goldCollected}</span>
+            </dd>
           </div>
           <div className="ui-result-item">
             <dt>最终等级</dt>

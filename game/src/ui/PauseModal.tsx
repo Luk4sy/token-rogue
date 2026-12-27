@@ -1,5 +1,6 @@
 import { type FC, type KeyboardEvent, useEffect, useRef } from "react";
 import type { AppSettings, DeepReadonly, HudView, UiActions } from "../contract/types";
+import { UiIcon } from "./UiIcon";
 
 interface PauseModalProps {
   hud: DeepReadonly<HudView>;
@@ -107,7 +108,8 @@ export const PauseModal: FC<PauseModalProps> = ({ hud, settings, actions }) => {
             aria-pressed={settings.muted}
             onClick={onToggleMute}
           >
-            {settings.muted ? "🔇 已静音" : "🔊 音效开"}
+            <UiIcon id={settings.muted ? "sound_off" : "sound_on"} size={18} />
+            <span>{settings.muted ? "已静音" : "音效开"}</span>
           </button>
         </div>
       </div>

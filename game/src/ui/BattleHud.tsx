@@ -1,6 +1,7 @@
 import type { FC, MouseEvent } from "react";
 import type { AppSettings, DeepReadonly, GamePhase, HudView, UiActions } from "../contract/types";
 import { bossBarColor } from "./labels";
+import { UiIcon } from "./UiIcon";
 
 export interface WaveBannerInfo {
   readonly wave: number;
@@ -69,6 +70,7 @@ export const BattleHud: FC<BattleHudProps> = ({
           </div>
           <span className="ui-hud-sep" aria-hidden="true" />
           <div className="ui-meter-inline">
+            <UiIcon id="xp" size={18} />
             <span className="ui-meter-label" data-testid="hud-level">
               Lv.{hud.level}
             </span>
@@ -81,7 +83,8 @@ export const BattleHud: FC<BattleHudProps> = ({
           </div>
           <span className="ui-hud-sep" aria-hidden="true" />
           <span className="ui-gold-badge" data-testid="hud-gold">
-            💰 {hud.gold}
+            <UiIcon id="gold" size={18} />
+            <span>{hud.gold}</span>
           </span>
         </div>
 
@@ -123,7 +126,8 @@ export const BattleHud: FC<BattleHudProps> = ({
             tabIndex={inert ? -1 : undefined}
             onClick={onToggleMute}
           >
-            {settings.muted ? "🔇 静音" : "🔊 声音"}
+            <UiIcon id={settings.muted ? "sound_off" : "sound_on"} size={18} />
+            <span>{settings.muted ? "静音" : "声音"}</span>
           </button>
           <button
             type="button"
@@ -133,7 +137,8 @@ export const BattleHud: FC<BattleHudProps> = ({
             tabIndex={inert ? -1 : undefined}
             onClick={onPause}
           >
-            ⏸ 暂停
+            <UiIcon id="pause" size={18} />
+            <span>暂停</span>
           </button>
         </div>
       </div>

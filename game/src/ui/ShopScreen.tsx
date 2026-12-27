@@ -13,6 +13,7 @@ import type {
 } from "../contract/types";
 import { buildStatRows, REJECT_LABEL, TIER_META } from "./labels";
 import { PageBackdrop } from "./PageBackdrop";
+import { UiIcon } from "./UiIcon";
 
 interface ShopScreenProps {
   runId: number;
@@ -229,7 +230,8 @@ export const ShopScreen: FC<ShopScreenProps> = ({
         </div>
         <div className="ui-shop-header-actions">
           <div className="ui-shop-gold" data-testid="shop-gold">
-            💰 {hud.gold}
+            <UiIcon id="gold" size={18} />
+            <span>{hud.gold}</span>
           </div>
           <button
             type="button"
@@ -238,7 +240,10 @@ export const ShopScreen: FC<ShopScreenProps> = ({
             aria-disabled={shop.rerollBlock !== null}
             onClick={onReroll}
           >
-            <span>刷新 · 💰 {shop.rerollPrice}</span>
+            <UiIcon id="refresh" size={16} />
+            <span>刷新 ·</span>
+            <UiIcon id="gold" size={16} />
+            <span>{shop.rerollPrice}</span>
             {shop.rerollBlock !== null && (
               <span className="ui-inline-reason">{REJECT_LABEL[shop.rerollBlock]}</span>
             )}
@@ -260,13 +265,13 @@ export const ShopScreen: FC<ShopScreenProps> = ({
             const tierMeta = card.tier !== null ? TIER_META[card.tier] : null;
             const blocked = card.buyBlock !== null;
             const blockReason = card.buyBlock !== null ? REJECT_LABEL[card.buyBlock] : null;
-            const buyLabel = card.sold
+            const buyActionText = card.sold
               ? "已售出"
               : blocked
-                ? `💰 ${card.price} · ${blockReason}`
+                ? `${card.price} · ${blockReason}`
                 : card.mergeIntoSlot !== null
-                  ? `💰 ${card.price} · 购买升阶`
-                  : `💰 ${card.price} · 购买`;
+                  ? `${card.price} · 购买升阶`
+                  : `${card.price} · 购买`;
 
             return (
               <article
@@ -277,9 +282,7 @@ export const ShopScreen: FC<ShopScreenProps> = ({
               >
                 <div className="ui-card-head">
                   <div className="ui-card-title-wrap">
-                    <span className="ui-card-icon" aria-hidden="true">
-                      {card.icon}
-                    </span>
+                    <UiIcon id={card.id} size={26} className="ui-card-icon" />
                     <span className="ui-card-name">{card.name}</span>
                   </div>
                   {tierMeta ? (
@@ -319,7 +322,8 @@ export const ShopScreen: FC<ShopScreenProps> = ({
                     aria-disabled={blocked}
                     onClick={() => onBuyCard(card)}
                   >
-                    {buyLabel}
+                    {!card.sold && <UiIcon id="gold" size={18} />}
+                    <span>{buyActionText}</span>
                   </button>
                 </div>
               </article>
@@ -414,9 +418,7 @@ export const ShopScreen: FC<ShopScreenProps> = ({
                   </div>
 
                   <div className="ui-slot-weapon">
-                    <span className="ui-slot-icon" aria-hidden="true">
-                      {slot.icon}
-                    </span>
+                    <UiIcon id={slot.weaponId} size={18} className="ui-slot-icon" />
                     <span className="ui-slot-name">{slot.name}</span>
                   </div>
 
