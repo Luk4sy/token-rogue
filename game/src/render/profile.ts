@@ -1,12 +1,12 @@
 import { MeshPlane, Sprite, type Texture } from "pixi.js";
 
-// 三张完整侧脸共用相同的发箍、下颌与颈部锚点，原画直接换表情。
+// 四张完整侧脸共用相同的发箍、下颌与颈部锚点，原画直接换表情。
 export class Profile extends Sprite {
-  constructor(private faces: Record<"calm" | "blink" | "shout", Texture>) {
+  constructor(private faces: Record<"calm" | "blink" | "shout" | "hit", Texture>) {
     super(faces.calm);
   }
-  express(mouth: number, blink: number) {
-    this.texture = mouth > 0.35 ? this.faces.shout : blink > 0.5 ? this.faces.blink : this.faces.calm;
+  express(mouth: number, blink: number, hurting: boolean) {
+    this.texture = hurting ? this.faces.hit : mouth > 0.35 ? this.faces.shout : blink > 0.5 ? this.faces.blink : this.faces.calm;
   }
 }
 

@@ -51,7 +51,7 @@ class Skin extends MeshPlane {
   }
 }
 
-type Parts = Record<"stand" | "support" | "bent" | "leg_l" | "arm_l_fist" | "arm_l" | "dress", Texture>;
+type Parts = Record<"stand" | "support" | "bent" | "leg_l" | "arm_l_fist" | "arm_l", Texture>;
 export class Running {
   readonly view = new Container();
   readonly lower = new Container();
@@ -75,69 +75,137 @@ export class Running {
     this.view.addChild(this.arms[0]!, this.dress, this.arms[1]!);
   }
 
+  /** 上一帧实际画出的脚踝和手臂，换步态或翻身时从这里接。 */
+  readonly limbs = [0, 1].map(() => ({ x: 0, y: 29, foot: 0, upper: 0, lower: 0 }));
+  /** 目标姿势突变时留下的差值，很快衰减到零。 */
+  private readonly carry = [0, 1].map(() => ({ x: 0, y: 0, foot: 0, upper: 0, lower: 0 }));
+  private flip = 0;
+  private moving = false;
+  private clock = 0;
+
   draw(m: HeroMotion, weight: number) {
     const near = sampleStep(m.stride),
       far = sampleStep(m.stride + 0.5);
-    const hip = near.hip * weight + Math.abs(m.launch) * 4 + m.dive * 5;
-    const turn = m.turn * m.turn;
-    const reverse = m.turnAge < 50 ? 1 : -1;
-    const push = Math.sin(Math.min(1, m.shotAge / 128) * Math.PI) * m.fire;
-    const reach = m.fire * (0.68 + 0.32 * push);
+    const rest = 1 - m.dive;
+    const lean = m.ahead(m.lean);
+    const hip = near.hip * weight * (0.6 + 0.4 * m.reach) + m.crouch.value + m.dive * 5;
+    const reach = m.fire * (0.72 + 0.28 * Math.min(1.2, m.thrust.value));
     const sign = m.rear ? 0.45 : -1;
-    const yaw = near.swing * 0.068 * weight;
-    const recoil =
-      m.fire * Math.sin(Math.min(300, m.shotAge) * 0.043 - 1.7) * Math.exp(-Math.max(0, m.shotAge - 86) / 56);
-    const upright = (1 - weight) * (1 - m.dive);
+    const recoil = m.recoil.value * (m.shotAge < 900 ? 1 : 0);
+    const hurt = m.hurt.value * m.knock * m.flip;
+    const upright = (1 - weight) * rest;
     const standing = upright > 0.89;
     const farIndex = standing ? 1 : 0;
     if (this.view.getChildIndex(this.arms[0]!) !== farIndex) this.view.setChildIndex(this.arms[0]!, farIndex);
+
+    // 胯跟腿走，肩晚一点反着拧，两头错开才像在用腰。
+    const hips = near.swing * weight,
+      chest = sampleStep(m.stride - 0.035).swing * weight;
     this.dress.position.set(
-      -4 * (1 - upright) + near.swing * 1.6 * weight + 1.5 * recoil + sign * reach * 3,
+      -4 * lean + hips * 1.6 + 2.2 * recoil + sign * reach * 3 + hurt * 2,
       hip - 5 + upright * 3,
     );
-    this.dress.rotation = -0.11 * weight + yaw * 0.5 + 0.085 * recoil + sign * reach * 0.11;
+    this.dress.rotation = -0.11 * lean + chest * 0.05 + 0.1 * recoil + sign * reach * 0.11 + hurt * 0.1;
     this.dress.scale.set(
       (0.17 + upright * 0.019 + hip * 0.0017) * (1 - 0.44 * m.dive),
       0.16 + upright * 0.033 - hip * 0.002,
     );
-    this.dress.bend(19 * m.skirt.value + 26 * (1 - upright), -6 - 12 * weight - 8 * Math.abs(near.swing) * weight);
+    const drag = m.ahead(m.skirt);
+    this.dress.bend(
+      26 * drag + 10 * drag * weight,
+      -6 - 12 * weight - 8 * Math.abs(near.swing) * weight - 16 * Math.abs(drag - weight),
+      3 + 15 * m.flutter,
+      m.wave - 0.6,
+      13 * chest,
+    );
+
+    const dt = Math.max(0, m.clock - this.clock);
+    this.clock = m.clock;
+    const mirrored = this.flip !== 0 && this.flip !== m.flip;
+    const rebase = this.flip !== 0 && (mirrored || this.moving !== m.moving);
+    this.flip = m.flip;
+    this.moving = m.moving;
+    // 停步时悬空的脚先落地承重，另一只再挪过来。起跑则两脚同时进入步态。
+    const airborne = near.y < far.y ? 1 : 0;
     for (let i = 0; i < 2; i++) {
-      const leg = i ? near : far,
-        hand = leg;
-      // 转身只改变足迹投影，不改变步频、相位或抬脚高度。
-      const lane = (i ? 1 : -1) * reverse;
-      const x = (i ? 2 : -2) * (1 - turn) + lane * 6 * turn + leg.swing * 2 * (1 - turn);
-      // 两脚分时归位，离地的脚先落下，另一脚再调整支撑位置。
-      const first = near.y < far.y ? 1 : 0;
-      const blend = Math.min(1, Math.max(0, (weight - (i === first ? 0.22 : 0)) / (i === first ? 0.78 : 0.8)));
-      const step = 4 * Math.sin(Math.PI * blend);
-      const ax =
-        ((leg.x * (1 - turn) + lane * 11 * turn) * blend + (i ? 14 : -14) * (1 - blend)) * (1 - m.dive) +
-        (i ? 6 : 17) * m.dive;
-      const ay = ((leg.y + leg.x * 0.28 * turn) * blend + 29 * (1 - blend) - step) * (1 - m.dive) + 34 * m.dive;
-      const k = knee(x, hip, ax, ay);
-      k.x = k.x * blend * (1 - turn) + (1 - blend * (1 - turn)) * ax;
+      const leg = i ? near : far;
+      const last = this.limbs[i]!,
+        carry = this.carry[i]!;
+      const home = i === m.front ? -14 : 14;
+      const blend = m.moving
+        ? weight
+        : Math.min(1, Math.max(0, i === airborne ? (weight - 0.42) / 0.58 : weight / 0.62));
+      const lift = m.moving ? 0 : 5 * Math.sin(Math.PI * blend);
+      const ax = (leg.x * m.reach * blend + home * (1 - blend)) * rest + (i ? 6 : 17) * m.dive;
+      const ay = (leg.y * blend + 29 * (1 - blend) - lift) * rest + 34 * m.dive;
+      const turnFoot = leg.foot * blend;
+
+      const arm = sampleStep(m.stride + (i ? 0 : 0.5) - 0.02);
+      const swing = arm.swing * weight;
+      // 前臂比上臂晚半拍，肘像有重量一样甩过去。
+      const bend = sampleStep(m.stride + (i ? 0 : 0.5) - 0.07).bend + 0.16 * (arm.swing - leg.swing);
+      const upper = (i ? 0.5 : 2.64) * (1 - weight) + 1.31 * weight - swing * 1.2;
+      const lower = upper + bend * weight + (i ? 1.98 : -1.98) * (1 - weight);
+
+      if (rebase) {
+        // 镜像后同一处地面在局部坐标里正负相反，再扣掉身体这一帧走过的距离。
+        const side = mirrored ? -1 : 1;
+        carry.x = side * last.x - m.stepX * m.flip - ax;
+        carry.y = last.y - ay;
+        carry.foot = (mirrored ? 0.4 : 1) * last.foot - turnFoot;
+        carry.upper = wrap((mirrored ? Math.PI - last.upper : last.upper) - upper);
+        carry.lower = wrap((mirrored ? Math.PI - last.lower : last.lower) - lower);
+      }
+      const fade = Math.exp(-dt / 38),
+        ease = Math.exp(-dt / 48);
+      if (!rebase) {
+        carry.x *= fade;
+        carry.y *= fade;
+        carry.foot *= fade;
+        carry.upper *= ease;
+        carry.lower *= ease;
+      }
+      const fx = (last.x = ax + carry.x * rest),
+        fy = (last.y = Math.min(ay + carry.y * rest, 34));
+      last.foot = turnFoot + carry.foot;
+      last.upper = upper + carry.upper;
+      last.lower = lower + carry.lower;
+
+      // 骨盆随支撑腿左右起伏，两侧反相。
+      const x = (i ? 2 : -2) + leg.swing * 2 * weight + hurt * 1.5;
+      const k = knee(x, hip - 1.5 * leg.swing * weight, fx, fy);
+      k.x = k.x * weight + (1 - weight) * (fx + (x - fx) * 0.25);
       const foot = this.legs[i]!;
-      const stocking = standing ? (i ? this.parts.bent : this.parts.support) : this.parts.leg_l;
+      const bent = i !== m.front;
+      const stocking = standing ? (bent ? this.parts.bent : this.parts.support) : this.parts.leg_l;
       if (foot.texture !== stocking) foot.texture = stocking;
-      if (standing) foot.stand(ax, ay, !!i);
-      else foot.deform(x, hip, k.x, k.y, ax, ay, Math.PI / 2 + leg.foot * blend * (1 - turn));
-      const fire = i ? m.fire * (1 - m.dive) : 0;
-      const swing = hand.swing * weight;
+      if (standing) foot.stand(fx, fy, bent);
+      else foot.deform(x, hip, k.x, k.y, fx, fy, Math.PI / 2 + last.foot);
+
+      const fire = i ? m.fire * rest : 0;
+      const pull = i ? 0 : m.fire * m.thrust.value * 0.5;
       const shoulderX =
-        (i ? 1 : -11) + upright * (i ? 10 : -2) + swing * 3.2 - fire * (m.rear ? 4 : 10) + sign * reach * 2;
-      const shoulderY = hip - 15 - swing * 2 + fire * (2 * recoil - 3 * Math.sin(m.aim));
-      const upper = (i ? 0.5 : 2.64) * (1 - weight) + 1.31 * weight - swing * 1.16;
-      const lower = upper + hand.bend * weight + (i ? 1.98 : -1.98) * (1 - weight);
+        (i ? 1 : -11) +
+        upright * (i ? 10 : -2) +
+        swing * 4 +
+        2 * recoil -
+        fire * (m.rear ? 4 : 10) +
+        sign * reach * 2 +
+        hurt * 3;
+      const shoulderY = hip - 15 - swing * 2.4 + fire * (2 * recoil - 3 * Math.sin(m.aim));
       // 肩先收后送，前臂绕肘展开；后方目标只转肩，保持手在脸的下方。
       const target = Math.PI + m.aim;
-      const bend = 0.14 + 0.9 * Math.max(0, 1 - m.shotAge / 78) + 0.13 * recoil;
-      const a = (upper * (1 - fire) + (target - bend) * fire) * (1 - m.dive) + (i ? 3.78 : 4.2) * m.dive;
-      const b = (lower * (1 - fire) + (target + bend) * fire) * (1 - m.dive) + (i ? 4.35 : 4.5) * m.dive;
-      const elbowX = shoulderX + (13 + 4 * fire - 3 * upright * (1 - fire)) * Math.cos(a),
-        elbowY = shoulderY + (13 + 4 * fire - 3 * upright * (1 - fire)) * Math.sin(a);
-      const wristX = elbowX + (14 + 6 * fire + 4 * push - 4 * upright * (1 - fire)) * Math.cos(b);
-      const wristY = elbowY + (14 + 6 * fire + 4 * push - 4 * upright * (1 - fire)) * Math.sin(b);
+      const fold = 0.12 + 0.9 * Math.max(0, m.cock.value) + 0.2 * recoil;
+      const flail = m.hurt.value * (i ? 0.8 : -0.8);
+      const a = (last.upper * (1 - fire) + (target - fold) * fire - pull + flail) * rest + (i ? 3.78 : 4.2) * m.dive;
+      const b = (last.lower * (1 - fire) + (target + fold) * fire - pull + flail) * rest + (i ? 4.35 : 4.5) * m.dive;
+      const slack = 3 * upright * (1 - fire);
+      const push = Math.min(1.2, Math.max(0, m.thrust.value)) * fire;
+      const elbowX = shoulderX + (13 + 4 * fire - slack) * Math.cos(a),
+        elbowY = shoulderY + (13 + 4 * fire - slack) * Math.sin(a);
+      const forearm = 14 + 6 * fire + 4 * push - 4 * upright * (1 - fire);
+      const wristX = elbowX + forearm * Math.cos(b);
+      const wristY = elbowY + forearm * Math.sin(b);
       const sleeve = this.arms[i]!;
       const texture = fire > 0.36 || m.dive > 0.35 ? this.parts.arm_l : this.parts.arm_l_fist;
       if (sleeve.texture !== texture) sleeve.texture = texture;
@@ -149,4 +217,9 @@ export class Running {
     }
     return hip;
   }
+}
+
+function wrap(a: number) {
+  a = Math.atan2(Math.sin(a), Math.cos(a));
+  return Math.max(-1.6, Math.min(1.6, a));
 }
