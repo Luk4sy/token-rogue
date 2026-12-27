@@ -5,7 +5,7 @@ import type { HeroRig } from "./heroRig";
 import { hurtFlash } from "./hurtFlash";
 
 /** 画面需要主角提供的部分，正式骨骼和简单图形都满足。 */
-export type Hero = Pick<HeroRig, "view" | "motion" | "bodyActive" | "update" | "destroy"> & {
+export type Hero = Pick<HeroRig, "view" | "motion" | "brow" | "bodyActive" | "update" | "destroy"> & {
   running: { palmX: number; palmY: number };
 };
 
@@ -40,6 +40,10 @@ export class PlainHero implements Hero {
 
   get bodyActive() {
     return this.motion.pose === "run" || this.motion.pose === "idle";
+  }
+
+  get brow() {
+    return { x: this.view.x - 8 * this.motion.look, y: this.view.y - 38 };
   }
 
   update(frame: RenderFrame, x: number, y: number) {

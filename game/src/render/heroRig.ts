@@ -178,6 +178,13 @@ export class HeroRig {
     return this.body.visible;
   }
 
+  /** 额头在场地里的位置，宝石在这里亮。 */
+  get brow() {
+    if (this.motion.frontal && !this.motion.prone) return { x: this.view.x, y: this.view.y - 50 };
+    const head = this.headAt(this.motion.prone);
+    return { x: this.view.x + head.x - 8 * this.motion.look, y: this.view.y + head.y - 12 };
+  }
+
   destroy() {
     this.rim.destroy();
   }

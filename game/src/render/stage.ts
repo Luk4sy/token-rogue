@@ -6,7 +6,9 @@ import { isMob } from "./mobAtlas";
 import { Mobs } from "./mobs";
 import { type Hero, PlainHero } from "./plainHero";
 import { Ball, Dart, Shots } from "./shots";
+import { Ray } from "./ray";
 import { Spirit } from "./spirit";
+import { SurgeFx } from "./surgeFx";
 import { WaterFx } from "./waterFx";
 import { Application, BitmapText, Container, Graphics, Sprite, type Texture } from "pixi.js";
 import type {
@@ -178,6 +180,8 @@ export function createPixiStage(options: PixiStageOptions = {}): StageRenderer {
   let shots: Shots | null = null;
   let water: WaterFx | null = null;
   let spirit: Spirit | null = null;
+  let surge: SurgeFx | null = null;
+  let ray: Ray | null = null;
   let enemyPool: SpritePool | null = null;
   let enemyOverlayPool: SpritePool | null = null;
   let weaponSprites: Sprite[] = [];
@@ -984,6 +988,13 @@ export function createPixiStage(options: PixiStageOptions = {}): StageRenderer {
       }
 
       const beamLayer = new Container();
+      if (textures.surge && textures.whales && water) {
+        fx.simpleSurge = false;
+        fx.wetHits.add("think_ray");
+        surge = new SurgeFx(textures.surge);
+        ray = new Ray(textures.surge, textures.whales, water);
+        beamLayer.addChild(surge.low.view, ray.beams);
+      }
       beamGraphic = new Graphics();
       beamLayer.addChild(beamGraphic);
 
@@ -1022,6 +1033,7 @@ export function createPixiStage(options: PixiStageOptions = {}): StageRenderer {
       const fxParticleLayer = new Container();
       if (mobs) fxParticleLayer.addChild(mobs.fx.view);
       if (water) fxParticleLayer.addChild(water.view);
+      if (surge && ray) fxParticleLayer.addChild(surge.view, ray.gem);
       shockwavePool = new SpritePool(fxParticleLayer, textures.shockwaveRing, MAX_SHOCKWAVES);
       particlePool = new SpritePool(fxParticleLayer, textures.particleDot, MAX_PARTICLES);
 
@@ -1103,7 +1115,9 @@ export function createPixiStage(options: PixiStageOptions = {}): StageRenderer {
       shots?.update(frame, playerX, playerY);
       water?.play(frame, playerX, playerY);
       spirit?.update(frame, playerX, playerY);
-      renderBeamsAndExplosions();
+      surge?.play(frame, playerX, playerY);
+      if (hero) ray?.update(frame, hero.brow, playerX, playerY);
+      if (!ray) renderBeamsAndExplosions();
       mobs?.update(frame, playerX, playerY);
       renderEnemies(state, alpha, playerX, playerY);
       renderOrbitWeapons(state, playerX, playerY);
@@ -1155,6 +1169,8 @@ export function createPixiStage(options: PixiStageOptions = {}): StageRenderer {
       shots = null;
       water = null;
       spirit = null;
+      surge = null;
+      ray = null;
       enemyPool = null;
       enemyOverlayPool = null;
       weaponSprites = [];

@@ -113,6 +113,8 @@ export class FxSystem {
 
   /** 杂兵击杀用菱形和圆环代替。有杂兵图集时关掉，由碎片和水花表现。 */
   simpleKills = true;
+  /** 射线和水爆用圆环和菱形代替。有对应图集时关掉。 */
+  simpleSurge = true;
   /** 这些武器的命中已由水花零件表现，不再撒圆点。有图集时暴击一律用水刺。 */
   readonly wetHits = new Set<WeaponId>();
 
@@ -212,7 +214,7 @@ export class FxSystem {
           if (ev.weaponId === "think_ray") {
             this.spawnBeam(ev.x, ev.y, ev.targetX, ev.targetY, ev.tier);
             // 射线落点小闪光粒子
-            for (let i = 0; i < 4; i++) {
+            for (let i = 0; i < 4 && this.simpleSurge; i++) {
               const angle = Math.random() * Math.PI * 2;
               const speed = 60 + Math.random() * 80;
               this.spawnParticle(
@@ -238,8 +240,8 @@ export class FxSystem {
         }
         case "explosion": {
           this.spawnExplosion(ev.x, ev.y, ev.radius);
-          this.spawnShockwave(ev.x, ev.y, Math.max(12, ev.radius * 0.25), ev.radius, 0xfb5660, 250);
-          for (let i = 0; i < 12; i++) {
+          if (this.simpleSurge) this.spawnShockwave(ev.x, ev.y, Math.max(12, ev.radius * 0.25), ev.radius, 0xfb5660, 250);
+          for (let i = 0; i < 12 && this.simpleSurge; i++) {
             const angle = (Math.PI * 2 * i) / 12 + (Math.random() - 0.5) * 0.25;
             const speed = 110 + Math.random() * 140;
             this.spawnParticle(
