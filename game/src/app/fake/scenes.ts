@@ -141,7 +141,10 @@ export function setupScene(battle: Battle, scene: Scene): GameEvent[] {
       endless(5, [["whale_gun", 1]]);
       battle.maxMobs = 0;
       state.wave.bossesExpected = 2;
-      for (let i = 0; i < 2; i++) addEnemy(battle, "gemini_twin", near(400, 0)).hp = 1e6;
+      for (let i = 0; i < 2; i++) {
+        const twin = addEnemy(battle, "gemini_twin", near(400, 0));
+        twin.hp = twin.maxHp = 1e6;
+      }
       battle.bossAwayTicks = 480;
       state.player.x = state.player.prevX = 300;
       break;
