@@ -41,15 +41,23 @@ const canvas = (width, height, background = "#00000000") =>
       row = Math.floor(i / 4),
       xs = [0, 385, 725, 1070, 1448],
       ys = [0, 380, 727, 1086];
+    const override = ["think_ray", "boom_whale", "xp"].indexOf(key);
     const raw =
-      i < 4
-        ? s("game/public/assets/orbit/" + key + ".png")
-        : s(dir + "source.png").extract({
-            left: xs[col],
-            top: ys[row - 1],
-            width: xs[col + 1] - xs[col],
-            height: ys[row] - ys[row - 1],
-          });
+      override >= 0
+        ? s(dir + "trio.png").extract({
+            left: override * 724,
+            top: 0,
+            width: 724,
+            height: 724,
+          })
+        : i < 4
+          ? s("game/public/assets/orbit/" + key + ".png")
+          : s(dir + "source.png").extract({
+              left: xs[col],
+              top: ys[row - 1],
+              width: xs[col + 1] - xs[col],
+              height: ys[row] - ys[row - 1],
+            });
     const input = await s(await raw.png().toBuffer())
       .trim({ threshold: 14 })
       .resize(120, 120, { fit: "contain", background: "#00000000" })
@@ -84,7 +92,7 @@ const canvas = (width, height, background = "#00000000") =>
   const preview = [];
   for (const [i, key] of names.entries()) {
     const { left, top, w: width, h: height } = parts[key];
-    for (const [j, n] of [24, 40, 64].entries()) {
+    for (const [j, n] of [18, 24, 40, 64].entries()) {
       const input = await s(png)
         .extract({ left, top, width, height })
         .resize(n)
@@ -93,11 +101,11 @@ const canvas = (width, height, background = "#00000000") =>
       preview.push({
         input,
         left: 52 + 100 * (i % 8) - n / 2,
-        top: 52 + Math.floor(i / 8) * 265 + j * 72 - n / 2,
+        top: 52 + Math.floor(i / 8) * 338 + j * 72 - n / 2,
       });
     }
   }
-  await canvas(804, 506, "#111e37")
+  await canvas(804, 660, "#111e37")
     .composite(preview)
     .png()
     .toFile(dir + "sizes.png");
