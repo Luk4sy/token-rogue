@@ -1,6 +1,7 @@
 import { type FC, useEffect, useRef, useState } from "react";
 
 export type BackdropPage = "title" | "shop" | "victory" | "gameover";
+export type BackdropStatus = "loading" | "loaded" | "cached" | "failed";
 
 export interface TitleDynamicLayerSpec {
   readonly kind: "hair" | "fx";
@@ -24,10 +25,14 @@ export const TITLE_DYNAMIC_LAYERS: readonly TitleDynamicLayerSpec[] = [];
 const loadedUrls = new Set<string>();
 const preloadingUrls = new Set<string>();
 
-export function pageBackdropUrl(file: string): string {
+export function assetUrl(relativePath: string): string {
   const base = import.meta.env.BASE_URL ?? "/";
   const normalized = base.endsWith("/") ? base : `${base}/`;
-  return `${normalized}assets/pages/${file}`;
+  return `${normalized}${relativePath.replace(/^\/+/, "")}`;
+}
+
+export function pageBackdropUrl(file: string): string {
+  return assetUrl(`assets/pages/${file}`);
 }
 
 export function isBackdropLoaded(page: BackdropPage): boolean {
@@ -57,7 +62,7 @@ function preloadPages(pages: readonly BackdropPage[]): void {
   }
 }
 
-type LoadStatus = "loading" | "loaded" | "cached" | "failed";
+type LoadStatus = BackdropStatus;
 
 interface DynamicLayerProps {
   spec: TitleDynamicLayerSpec;
@@ -117,6 +122,8 @@ export interface PageBackdropProps {
   page: BackdropPage;
   /** 通知父组件底图是否已就绪（供开始页切换文字标题视觉隐藏） */
   onLoadedChange?: (loaded: boolean) => void;
+  /** 通知父组件底图完整加载状态（loading / loaded / cached / failed） */
+  onStatusChange?: (status: BackdropStatus) => void;
   /** 强制压暗（如第 8 批商店/结算页）；开始页窄屏 (<1024px) 由 CSS 媒体查询自动压暗 */
   dimmed?: boolean;
   /** 可选覆盖动态层名单，默认读取 TITLE_DYNAMIC_LAYERS */
@@ -128,6 +135,7 @@ export interface PageBackdropProps {
 export const PageBackdrop: FC<PageBackdropProps> = ({
   page,
   onLoadedChange,
+  onStatusChange,
   dimmed = false,
   dynamicLayers = page === "title" ? TITLE_DYNAMIC_LAYERS : [],
   preloadList = PRELOAD_PAGES,
@@ -157,6 +165,10 @@ export const PageBackdrop: FC<PageBackdropProps> = ({
   useEffect(() => {
     onLoadedChange?.(isReady);
   }, [isReady, onLoadedChange]);
+
+  useEffect(() => {
+    onStatusChange?.(status);
+  }, [status, onStatusChange]);
 
   useEffect(() => {
     if (page === "title" && isReady && preloadList.length > 0) {

@@ -67,24 +67,53 @@ describe("PageBackdrop 与开始页背景回退", () => {
     expect(cachedHeading.classList.contains("ui-sr-only-wide")).toBe(true);
   });
 
-  test("底图加载失败后移除破图、保持文字标题可见，开始按钮与焦点不受影响", () => {
+  test("底图加载失败后移除破图、左栏显示主角立绘且标题在下；立绘也失败时只剩标题，按钮与焦点不受影响", () => {
     const { actions, startRun, cue } = makeActions();
     render(<TitleScreen settings={defaultSettings} actions={actions} />);
 
     const startBtn = screen.getByTestId("title-start");
     expect(document.activeElement).toBe(startBtn);
+    // 加载中不显示立绘
+    expect(screen.queryByTestId("title-fallback-hero")).toBeNull();
 
+    // 底图加载失败 -> 移除背景图、左栏出现主角立绘
     fireEvent.error(screen.getByTestId("page-backdrop-img-title"));
 
     expect(screen.queryByTestId("page-backdrop-img-title")).toBeNull();
     expect(screen.getByTestId("page-backdrop-title").getAttribute("data-status")).toBe("failed");
+
+    const hero = screen.getByTestId("title-fallback-hero");
+    expect(hero.getAttribute("src")).toMatch(/\/assets\/deepseek\.png$/);
+    expect(hero.getAttribute("aria-hidden")).toBe("true");
+    expect(hero.getAttribute("alt")).toBe("");
+
     const heading = screen.getByRole("heading", { name: "大肥鱼战斗爽" });
     expect(heading.classList.contains("ui-sr-only-wide")).toBe(false);
     expect(document.activeElement).toBe(startBtn);
 
+    // 立绘也加载失败 -> 移除立绘，文字标题仍在
+    fireEvent.error(hero);
+    expect(screen.queryByTestId("title-fallback-hero")).toBeNull();
+    expect(screen.getByRole("heading", { name: "大肥鱼战斗爽" })).toBe(heading);
+    expect(heading.classList.contains("ui-sr-only-wide")).toBe(false);
+
     fireEvent.click(startBtn);
     expect(startRun).toHaveBeenCalledTimes(1);
     expect(cue).toHaveBeenCalledWith("click");
+  });
+
+  test("底图加载成功与命中缓存时均不显示回退立绘", () => {
+    const { actions } = makeActions();
+    const { unmount } = render(<TitleScreen settings={defaultSettings} actions={actions} />);
+
+    expect(screen.queryByTestId("title-fallback-hero")).toBeNull();
+    fireEvent.load(screen.getByTestId("page-backdrop-img-title"));
+    expect(screen.queryByTestId("title-fallback-hero")).toBeNull();
+
+    unmount();
+    render(<TitleScreen settings={defaultSettings} actions={actions} />);
+    expect(screen.getByTestId("page-backdrop-title").getAttribute("data-status")).toBe("cached");
+    expect(screen.queryByTestId("title-fallback-hero")).toBeNull();
   });
 
   test("底图尚未加载完成时直接点「开始战斗」正常进入游戏", () => {
