@@ -7,7 +7,7 @@ import { Pieces } from "./pieces";
 
 export const GROK_RED = 0xff4d6d;
 /** 主角身体图的外框，相对判定圆心。 */
-const HERO: Box = [-32, -70, 32, 41];
+export const HERO: Box = [-32, -70, 32, 41];
 /** 两个判定圈的边缘离得这么近就亮。 */
 const RING_NEAR = 40;
 const SCRAPE_MS = 105;

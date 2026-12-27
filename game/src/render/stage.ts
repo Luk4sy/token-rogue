@@ -17,6 +17,7 @@ import { Pods } from "./pods";
 import { Queen } from "./queen";
 import { Ray } from "./ray";
 import { Spirit } from "./spirit";
+import { Twins } from "./twins";
 import { SurgeFx } from "./surgeFx";
 import { WaterFx } from "./waterFx";
 import { Application, BitmapText, Container, Graphics, Sprite, type Texture } from "pixi.js";
@@ -52,8 +53,8 @@ import {
 const WEAPON_ORBIT_RADIUS = 88;
 /** 离画面边这么远以外的不画。最长的是回旋大肥鱼的水尾，再加上震屏。 */
 const NEARBY = 90;
-/** 女王连斧头带翅膀伸得最远的距离，加上震屏。 */
-const QUEEN_REACH = 150;
+/** Boss 连武器、翅膀和星刃伸得最远的距离，加上震屏。 */
+const BOSS_REACH = 150;
 
 function lerp(prev: number, curr: number, alpha: number): number {
   return prev + (curr - prev) * alpha;
@@ -194,6 +195,7 @@ export function createPixiStage(options: PixiStageOptions = {}): StageRenderer {
   let beamGraphic: Graphics | null = null;
   let mobs: Mobs | null = null;
   let queen: Queen | null = null;
+  let twins: Twins | null = null;
   let shots: Shots | null = null;
   let water: WaterFx | null = null;
   let spirit: Spirit | null = null;
@@ -548,7 +550,20 @@ export function createPixiStage(options: PixiStageOptions = {}): StageRenderer {
       if (!camera.sees(x, y, NEARBY)) continue;
 
       if (shot.faction === "enemy") {
-        if (shot.kind === "enemy_star") {
+        const star = textures.bossFx?.textures.star;
+        if (shot.kind === "enemy_star" && star) {
+          // 红球垫底，和炮台红球同一套危险色；白芯四角星盖在上面，实边不超出判定圆。
+          const base = enemyProjPool.acquire(textures.enemyOrb);
+          base.position.set(x, y);
+          base.scale.set(orbScale(shot.radius));
+          base.rotation = 0;
+          base.alpha = 0.8;
+          const sprite = enemyProjPool.acquire(star);
+          sprite.position.set(x, y);
+          sprite.scale.set((shot.radius * 2) / star.width);
+          sprite.rotation = fx.elapsedMs * 0.004 + shot.id;
+          sprite.alpha = 1;
+        } else if (shot.kind === "enemy_star") {
           const sprite = enemyProjPool.acquire(textures.enemyStar);
           sprite.position.set(x, y);
           const pulse = 1 + 0.04 * Math.sin(fx.elapsedMs * 0.022 + shot.id);
@@ -597,6 +612,10 @@ export function createPixiStage(options: PixiStageOptions = {}): StageRenderer {
     enemyProjPool.end();
   };
 
+  /** 有自己图集和动作的怪不走下面的旧画法。 */
+  const drawnByRig = (enemyId: EnemyId) =>
+    enemyId === "grok_elite" ? !!queen : enemyId === "gemini_twin" ? !!twins : !!mobs && isMob(enemyId);
+
   const renderEnemies = (
     state: DeepReadonly<GameState>,
     alpha: number,
@@ -609,7 +628,7 @@ export function createPixiStage(options: PixiStageOptions = {}): StageRenderer {
 
     // 1. 波末撤走的敌人原地单个淡出（保留真实剪影，向天空淡青漂浮收缩，与爆散击杀截然不同）
     for (const ghost of fx.fadeGhosts) {
-      if (!ghost.active || (mobs && isMob(ghost.enemyId)) || (queen && ghost.enemyId === "grok_elite") || !camera.sees(ghost.x, ghost.y, NEARBY)) continue;
+      if (!ghost.active || drawnByRig(ghost.enemyId) || !camera.sees(ghost.x, ghost.y, NEARBY)) continue;
       const t = ghost.ageMs / ghost.lifeMs;
       const tex = enemyTextureOf(textures, ghost.enemyId, ghost.bossIndex, false, false);
       const sprite = enemyPool.acquire(tex);
@@ -623,7 +642,7 @@ export function createPixiStage(options: PixiStageOptions = {}): StageRenderer {
 
     // 2. 存活敌人（弹窗虫 / 广告炮台 / 胖史莱姆 / Grok 4 态 / Gemini 双子 0金1紫粉）
     for (const e of state.enemies) {
-      if ((mobs && isMob(e.enemyId)) || (queen && e.enemyId === "grok_elite")) continue;
+      if (drawnByRig(e.enemyId)) continue;
       const x = lerp(e.prevX, e.x, alpha);
       const y = lerp(e.prevY, e.y, alpha);
       if (!camera.sees(x, y, NEARBY)) continue;
@@ -880,6 +899,7 @@ export function createPixiStage(options: PixiStageOptions = {}): StageRenderer {
   /** 这只 Boss 现在画出来的身体外框。 */
   const bossBox = (e: DeepReadonly<GameState>["enemies"][number]): Box => {
     if (queen && e.enemyId === "grok_elite") return queen.rig.box;
+    if (twins && e.enemyId === "gemini_twin") return twins.seats[e.bossIndex === 1 ? 1 : 0].rig.box;
     const { width, height } = enemyTextureOf(textures!, e.enemyId, e.bossIndex, false);
     const scale = e.radius / enemyBaseRadius(e.enemyId) / 2;
     return [-width * scale, -height * scale, width * scale, height * scale];
@@ -1064,6 +1084,15 @@ export function createPixiStage(options: PixiStageOptions = {}): StageRenderer {
         enemyLayer.addChild(queen.bits.view);
         edgeLayer.addChild(queen.ring);
       }
+      if (textures.gemini) {
+        twins = new Twins(textures.gemini, textures.bossFx);
+        fx.twinTops = twins.tops;
+        if (twins.fx) enemyLayer.addChild(twins.fx.low.view);
+        enemyLayer.addChild(twins.view, twins.glows);
+        if (twins.fx) enemyLayer.addChild(twins.fx.near.view, twins.fx.top.view);
+        enemyLayer.addChild(twins.bits.view);
+        edgeLayer.addChild(twins.rings);
+      }
       enemyPool = new SpritePool(enemyLayer, textures.popupBug, 72);
       enemyOverlayPool = new SpritePool(enemyLayer, textures.muzzleFlare, 32);
       if (textures.mobs) {
@@ -1202,7 +1231,12 @@ export function createPixiStage(options: PixiStageOptions = {}): StageRenderer {
       if (queen) {
         fx.queenTop = queen.headroom;
         if (queen.slammed) fx.bumpShake(4);
-        if (!camera.sees(queen.rig.x, queen.rig.y, QUEEN_REACH)) queen.view.visible = false;
+        if (!camera.sees(queen.rig.x, queen.rig.y, BOSS_REACH)) queen.view.visible = false;
+      }
+      twins?.update(frame, playerX, playerY);
+      if (twins) {
+        fx.twinTops = twins.tops;
+        for (const { rig } of twins.seats) if (!camera.sees(rig.x, rig.y, BOSS_REACH)) rig.view.visible = false;
       }
       arrows?.update(frame, camera, bossBox);
       renderEnemies(state, alpha, playerX, playerY);
@@ -1229,6 +1263,7 @@ export function createPixiStage(options: PixiStageOptions = {}): StageRenderer {
       hero?.destroy();
       mobs?.destroy();
       queen?.destroy();
+      twins?.destroy();
       spirit?.destroy();
       shots?.destroy();
       if (textures) {
@@ -1259,6 +1294,7 @@ export function createPixiStage(options: PixiStageOptions = {}): StageRenderer {
       beamGraphic = null;
       mobs = null;
       queen = null;
+      twins = null;
       shots = null;
       water = null;
       spirit = null;

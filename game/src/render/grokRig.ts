@@ -33,16 +33,16 @@ const RUSH_BOX: Box = [-46, -42, 80, 38];
 
 /** 以下姿势数字的单位都是四分之一逻辑像素，原点是判定圆心，脸朝左。 */
 type Spot = { x: number; y: number };
-const turn = (x: number, y: number, degrees: number, dx: number, dy: number): Spot => {
+export const turn = (x: number, y: number, degrees: number, dx: number, dy: number): Spot => {
   const c = Math.cos(degrees * RAD),
     s = Math.sin(degrees * RAD);
   return { x: x + dx * c - dy * s, y: y + dy * c + dx * s };
 };
-const approach = (from: number, to: number, ms: number, tau: number) => to + (from - to) * Math.exp(-ms / tau);
+export const approach = (from: number, to: number, ms: number, tau: number) => to + (from - to) * Math.exp(-ms / tau);
 const ease = (q: number) => q * q * (3 - 2 * q);
 
 /** 一个零件，摆放时用姿势倍率乘上图集倍率和镜像。 */
-class Bone {
+export class Bone {
   readonly node: Sprite;
   private readonly side: number;
   constructor(

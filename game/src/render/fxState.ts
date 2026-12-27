@@ -121,6 +121,8 @@ export class FxSystem {
   shakeMagnitude = 0;
   /** 女王有自己的动作和特效时，这里不再画她的冲击波和碎片，数字从她头顶冒出。 */
   queenTop: number | null = null;
+  /** 双子同上，按编号各记各的。 */
+  twinTops: readonly [number, number] | null = null;
   /** 画面中线的地图坐标，主角受伤的数字往画面里侧偏。 */
   midX = ARENA_WIDTH / 2;
   shakeX = 0;
@@ -266,7 +268,7 @@ export class FxSystem {
           this.enemyFlashMs.set(ev.id, 95);
           const stagger = this.nextEnemyTextStagger(ev.id);
           const textX = ev.x + stagger.offsetX + (Math.random() - 0.5) * 6;
-          let textY = ev.y - (ev.enemyId === "grok_elite" ? (this.queenTop ?? 18) : 18) + stagger.offsetY;
+          let textY = ev.y - (this.drawnTop(ev.enemyId, ev.id) ?? 18) + stagger.offsetY;
           // 暴击数字更大，挤在一起时往上摞，最多摞四层。
           if (ev.crit)
             for (let i = 0; i < 4 && this.critNear(textX, textY); i++) textY -= CRIT_LINE;
@@ -298,7 +300,7 @@ export class FxSystem {
         case "enemy_killed": {
           killedIds.add(ev.id);
           const tracked = this.prevEnemies.get(ev.id);
-          if (ev.enemyId === "grok_elite" && this.queenTop !== null) this.bumpShake(7.5);
+          if (this.drawnTop(ev.enemyId, ev.id) !== null) this.bumpShake(7.5);
           else if (isBossEnemy(ev.enemyId)) {
             // Boss 击杀：明显比杂兵隆重的多层冲击波与金彩碎片，但画在敌弹下层不挡弹幕
             const primary =
@@ -354,7 +356,7 @@ export class FxSystem {
         }
         case "boss_dashed": {
           const boss = state.enemies.find((e) => e.id === ev.id);
-          if (boss && !(ev.enemyId === "grok_elite" && this.queenTop !== null)) {
+          if (boss && this.drawnTop(ev.enemyId, ev.id) === null) {
             const color = ev.enemyId === "gemini_twin" ? getTwinColor(boss.bossIndex) : 0xef4444;
             this.spawnShockwave(boss.x, boss.y, 18, 66, color, 260);
           }
@@ -594,6 +596,13 @@ export class FxSystem {
     if (this.beams.some((b) => b.active)) return true;
     if (this.explosions.some((ex) => ex.active)) return true;
     return false;
+  }
+
+  /** 有自己图集的 Boss 头顶离圆心多高，其他怪返回 null。 */
+  private drawnTop(enemyId: EnemyId, id: EntityId) {
+    if (enemyId === "grok_elite") return this.queenTop;
+    if (enemyId !== "gemini_twin" || !this.twinTops) return null;
+    return this.twinTops[this.prevEnemies.get(id)?.bossIndex === 1 ? 1 : 0];
   }
 
   private critNear(x: number, y: number) {
