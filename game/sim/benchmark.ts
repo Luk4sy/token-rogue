@@ -15,13 +15,14 @@ g.dispatch({
 });
 const s = g.getState() as GameState;
 s.wave = { ...s.wave, wave: 5, bossesExpected: 2, bossesSpawned: 2 };
+const { x: cx, y: cy } = s.player;
 function body(x: number, y: number, radius: number) {
   return { x, y, prevX: x, prevY: y, id: s.nextEntityId++, radius };
 }
 for (let i = 0; i < 62; i++) {
   const twin = i >= 60;
-  const x = twin ? 700 + 100 * (i - 60) : 100 + 110 * (i % 10),
-    y = twin ? 380 : 100 + 110 * Math.floor(i / 10);
+  const x = twin ? cx + 100 + 100 * (i - 60) : cx - 500 + 110 * (i % 10),
+    y = twin ? cy : cy - 280 + 110 * Math.floor(i / 10);
   s.enemies.push({
     ...body(x, y, twin ? 26 : 15),
     enemyId: twin ? "gemini_twin" : "popup_bug",
@@ -39,7 +40,7 @@ for (let i = 0; i < 62; i++) {
 }
 for (let i = 0; i < 10; i++)
   s.turrets.push({
-    ...body(500 + 20 * i, 380, 0),
+    ...body(cx - 100 + 20 * i, cy, 0),
     slot: Math.floor(i / 2) as SlotIndex,
     tier: 4,
     ticksLeft: 120,
@@ -50,7 +51,11 @@ for (let i = 0; i < 10; i++)
 for (let i = 0; i < 150; i++) {
   const hostile = i >= 100;
   s.projectiles.push({
-    ...body(100 + 110 * (i % 10), 100 + 110 * (Math.floor(i / 10) % 6), 7),
+    ...body(
+      cx - 500 + 110 * (i % 10),
+      cy - 280 + 110 * (Math.floor(i / 10) % 6),
+      7,
+    ),
     kind: hostile ? "enemy_star" : "whale",
     faction: hostile ? "enemy" : "player",
     vx: hostile ? 210 : 430,
@@ -67,7 +72,7 @@ for (let i = 0; i < 150; i++) {
 }
 for (let i = 0; i < 200; i++)
   s.pickups.push({
-    ...body(100 + 50 * (i % 20), 100 + 55 * Math.floor(i / 20), 0),
+    ...body(cx - 500 + 50 * (i % 20), cy - 280 + 55 * Math.floor(i / 20), 0),
     kind: i % 2 ? "xp" : "gold",
     value: 1,
     attracted: true,

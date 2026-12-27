@@ -1,3 +1,4 @@
+import { inSight } from "./sight";
 import {
   WALKABLE as bounds,
   TICKS_PER_SECOND as Hz,
@@ -54,6 +55,10 @@ export function grok(f: Frame, e: EnemyState, born: boolean) {
   if (!born && --e.actionTicks === 0) {
     switch (e.action) {
       case "move": {
+        if (!inSight(p, e)) {
+          e.actionTicks = 1;
+          break;
+        }
         e.action = "aim";
         e.actionTicks = ticks(def.aimSec);
         const d = Math.hypot(p.x - e.x, p.y - e.y);
@@ -118,8 +123,10 @@ export function twins(f: Frame, firstNewId: number) {
   if (!a) return;
   const duration = ticks(def.swapDashSec);
   if (b) {
-    const left =
+    let left =
       b.id >= firstNewId ? ticks(def.swapIntervalSec) : a.swapCooldownTicks - 1;
+    if (left === 0 && (!inSight(s.player, a) || !inSight(s.player, b)))
+      left = 1;
     a.swapCooldownTicks = b.swapCooldownTicks = left;
     if (left === 0) {
       for (const e of pair) {
@@ -158,7 +165,10 @@ export function twins(f: Frame, firstNewId: number) {
     const dx = e.x - s.player.x,
       dy = e.y - s.player.y,
       d = Math.hypot(dx, dy);
-    const step = def.moveSpeed / Hz,
+    const step =
+        (def.catchUp && d > def.catchUp.distance
+          ? def.catchUp.speed
+          : def.moveSpeed) / Hz,
       ux = d ? dx / d : 1,
       uy = d ? dy / d : 0;
     const radial =

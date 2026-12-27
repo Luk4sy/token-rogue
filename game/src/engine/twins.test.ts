@@ -2,6 +2,9 @@ import { expect, test } from "vitest";
 import { gameContent } from "../data";
 import { createEngine } from "./index";
 import type { GameState, GameEvent, EnemyState } from "../contract/types";
+import { ARENA_WIDTH, ARENA_HEIGHT } from "../contract/types";
+const cx = ARENA_WIDTH / 2,
+  cy = ARENA_HEIGHT / 2;
 const idle = { moveX: 0, moveY: 0, dash: false, pointer: null };
 function start() {
   const c = structuredClone(gameContent);
@@ -82,34 +85,38 @@ test("改点延迟时按实际落地编号；只到场一只被杀不通关，�
   until(300);
   expect(g.getUiSnapshot().hud.bosses.map((b) => b.index)).toEqual([1]);
 });
-function align(y = 380) {
+function align(y = cy) {
   const a = start();
   a.until(629);
   const { s } = a;
   s.projectiles = [];
   s.player.invulnTicks = s.player.knockbackTicks = 0;
-  Object.assign(s.player, { x: 600, y });
+  Object.assign(s.player, { x: cx, y });
   s.enemies.forEach((e, i) => {
-    e.x = 100 + i * 1000;
-    e.y = 380;
+    e.x = cx + (i ? 500 : -500);
+    e.y = cy;
   });
   return a;
 }
-test.each([380, 418, 418.01])(
+test.each([cy, cy + 38, cy + 38.01])(
   "换位 54+21 tick，换位期间开火计时暂停，线段碰撞 y=%f",
   (y) => {
     const { s, until } = align(y);
     const cooldown = s.enemies.map((e) => e.shotCooldownTicks);
     expect(until(630).filter((e) => e.type === "dash_warned")).toHaveLength(1);
-    expect(s.telegraphs[0]).toMatchObject({ x1: 100, x2: 1100, ticksLeft: 54 });
+    expect(s.telegraphs[0]).toMatchObject({
+      x1: cx - 500,
+      x2: cx + 500,
+      ticksLeft: 54,
+    });
     until(683);
-    expect(s.enemies.map((e) => e.x)).toEqual([100, 1100]);
+    expect(s.enemies.map((e) => e.x)).toEqual([cx - 500, cx + 500]);
     expect(until(684).filter((e) => e.type === "boss_dashed")).toHaveLength(2);
     expect(s.telegraphs).toEqual([]);
     const hits = until(704).filter((e) => e.type === "player_hit");
-    expect(hits).toHaveLength(y <= 418 ? 1 : 0);
-    expect(s.enemies[0]!.x).toBeCloseTo(1100, 6);
-    expect(s.enemies[1]!.x).toBeCloseTo(100, 6);
+    expect(hits).toHaveLength(y <= cy + 38 ? 1 : 0);
+    expect(s.enemies[0]!.x).toBeCloseTo(cx + 500, 6);
+    expect(s.enemies[1]!.x).toBeCloseTo(cx - 500, 6);
     expect(s.enemies.map((e) => e.shotCooldownTicks)).toEqual(cooldown);
     until(1019);
     expect(s.telegraphs).toHaveLength(0);
@@ -128,7 +135,7 @@ test.each([630, 685])(
     const survivor = s.enemies[0]!;
     expect(survivor.action).toBe(n === 630 ? "move" : "dash");
     until(704);
-    if (n === 685) expect(survivor.x).toBeCloseTo(100, 5);
+    if (n === 685) expect(survivor.x).toBeCloseTo(cx - 500, 5);
     const shots: number[] = [];
     while (s.tick < 1400) {
       const events = g.step(idle);
@@ -145,16 +152,16 @@ test.each([1, 100])(
     until(240);
     s.wave.ticksLeft = left;
     s.player.hp = 1;
-    for (const e of s.enemies) Object.assign(e, { x: 700, y: 380, hp: 1 });
+    for (const e of s.enemies) Object.assign(e, { x: cx + 100, y: cy, hp: 1 });
     s.weapons[0] = { weaponId: "think_ray", tier: 4, cooldownTicks: 0 };
     s.projectiles.push({
       id: s.nextEntityId++,
       kind: "enemy_star",
       faction: "enemy",
-      x: 600,
-      y: 380,
-      prevX: 600,
-      prevY: 380,
+      x: cx,
+      y: cy,
+      prevX: cx,
+      prevY: cy,
       radius: 8,
       vx: 210,
       vy: 0,

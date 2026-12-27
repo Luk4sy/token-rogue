@@ -7,6 +7,9 @@ import type {
 } from "../contract/types";
 import { gameContent } from "../data";
 import { createEngine } from "./index";
+import { ARENA_WIDTH, ARENA_HEIGHT } from "../contract/types";
+const cx = ARENA_WIDTH / 2,
+  cy = ARENA_HEIGHT / 2;
 
 const idle = { moveX: 0, moveY: 0, dash: false, pointer: null };
 function twoWaves(): GameContent {
@@ -49,10 +52,10 @@ function upgrades() {
   s.goldCarry = 3700;
   s.pickups.push({
     id: s.nextEntityId++,
-    x: 600,
-    y: 380,
-    prevX: 600,
-    prevY: 380,
+    x: cx,
+    y: cy,
+    prevX: cx,
+    prevY: cy,
     kind: "xp",
     value: 90,
     attracted: true,
@@ -120,10 +123,10 @@ test("跨波保留成长、朝向和统计，重置战场、位置、冷却、�
   ]);
   expect(s.player).toEqual({
     ...old.player,
-    x: 600,
-    y: 380,
-    prevX: 600,
-    prevY: 380,
+    x: cx,
+    y: cy,
+    prevX: cx,
+    prevY: cy,
     hp: old.player.stats.maxHp,
     moving: false,
     dashTicks: 0,
@@ -168,10 +171,10 @@ test("跨波保留成长、朝向和统计，重置战场、位置、冷却、�
   });
   s.pickups.push({
     id: s.nextEntityId++,
-    x: 600,
-    y: 380,
-    prevX: 600,
-    prevY: 380,
+    x: cx,
+    y: cy,
+    prevX: cx,
+    prevY: cy,
     kind: "xp",
     value: 70,
     attracted: true,
