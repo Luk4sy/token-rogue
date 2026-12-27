@@ -7,6 +7,7 @@ import { PauseModal } from "./PauseModal";
 import { ResultScreen } from "./ResultScreen";
 import { ShopScreen } from "./ShopScreen";
 import { TitleScreen } from "./TitleScreen";
+import { preloadIconAtlas } from "./UiIcon";
 import { WAVE_BANNER_TEXT } from "./labels";
 import "./styles.css";
 
@@ -52,6 +53,11 @@ export const GameUi: FC<GameUiProps> = ({ snapshot, settings, actions }) => {
     }, WAVE_BANNER_MS);
     return () => window.clearTimeout(timer);
   }, [phase, runId, wave]);
+
+  // 图标图集仅 68KB，在进入游戏（含开始页）时即刻加载
+  useEffect(() => {
+    preloadIconAtlas();
+  }, []);
 
   // 进入战斗后在后台空闲预加载商店/升级、通关、阵亡背景图，不拖慢开始页首开，也不在战斗中造成卡顿
   useEffect(() => {

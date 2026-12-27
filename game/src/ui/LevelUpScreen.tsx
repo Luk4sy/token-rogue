@@ -9,6 +9,7 @@ import type {
 } from "../contract/types";
 import { buildStatRows, REJECT_LABEL, UPGRADE_TIER_META } from "./labels";
 import { PageBackdrop } from "./PageBackdrop";
+import { UiIcon, UPGRADE_STAT_ICON } from "./UiIcon";
 
 /** 每次新升级选项出现后及切入商店后的短暂防误触保护时长（ms） */
 export const UPGRADE_INPUT_GUARD_MS = 280;
@@ -175,9 +176,11 @@ export const LevelUpScreen: FC<LevelUpScreenProps> = ({ hud, stats, upgrade, act
                   onClick={() => onChoose(opt.index)}
                 >
                   <div className="ui-upgrade-top">
-                    <span className="ui-upgrade-icon" aria-hidden="true">
-                      {opt.icon}
-                    </span>
+                    <UiIcon
+                      id={UPGRADE_STAT_ICON[opt.stat]}
+                      size={36}
+                      className="ui-upgrade-icon"
+                    />
                     <span
                       className="ui-tier-badge"
                       style={{ color: tierMeta.color, backgroundColor: tierMeta.bg }}
