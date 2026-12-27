@@ -135,7 +135,7 @@ describe("FxSystem 战斗特效与重开清空", () => {
     expect(fx.hasResidualEffects()).toBe(true);
     expect(fx.particles.some((p) => p.active)).toBe(true);
     expect(fx.floatingTexts.some((t) => t.active)).toBe(true);
-    expect(fx.dashGhosts.some((g) => g.active)).toBe(true);
+    expect(fx.shockwaves.some((g) => g.active && g.lifeMs === 220)).toBe(true);
     expect(fx.enemyFlashMs.size).toBeGreaterThan(0);
     expect(fx.shakeMagnitude).toBeGreaterThan(0);
 
@@ -156,7 +156,6 @@ describe("FxSystem 战斗特效与重开清空", () => {
     expect(fx.hasResidualEffects()).toBe(false);
     expect(fx.particles.filter((p) => p.active)).toHaveLength(0);
     expect(fx.floatingTexts.filter((t) => t.active)).toHaveLength(0);
-    expect(fx.dashGhosts.filter((g) => g.active)).toHaveLength(0);
     expect(fx.fadeGhosts.filter((f) => f.active)).toHaveLength(0);
     expect(fx.shockwaves.filter((s) => s.active)).toHaveLength(0);
     expect(fx.enemyFlashMs.size).toBe(0);

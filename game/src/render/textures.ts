@@ -1,3 +1,5 @@
+import { loadAquarium, ORB_RADIUS } from "./aquarium";
+import { loadHero } from "./heroRig";
 import { Assets, BitmapFont, Graphics, type Renderer, type Texture } from "pixi.js";
 import type { WeaponId } from "../contract/types";
 import { TIER_COLORS, TIER_GLOWS, TWIN_COLORS } from "./visualModel";
@@ -7,8 +9,8 @@ export const DAMAGE_FONT_NAME = "ai-rogue-dmg-font";
 type PerTierTextures = readonly [Texture, Texture, Texture, Texture];
 
 export interface StageTextures {
-  hero: Texture;
-  heroFallback: boolean;
+  aquarium: Awaited<ReturnType<typeof loadAquarium>>;
+  hero: Awaited<ReturnType<typeof loadHero>>;
 
   // 五种敌人（含受击白闪与 Grok 硬直态、双子 0/1 固定配色）
   popupBug: Texture;
@@ -25,7 +27,7 @@ export interface StageTextures {
   geminiTwinFlash: Texture;
 
   // 四种环绕武器 × 四品阶
-  weapons: Record<WeaponId, PerTierTextures>;
+  weapons: Record<WeaponId, [Texture, Texture]>;
 
   // 友方分身炮台底座与炮管（按品阶）
   turretBases: PerTierTextures;
@@ -85,13 +87,6 @@ function bake(renderer: Renderer, draw: (g: Graphics) => void): Texture {
   return texture;
 }
 
-function buildFallbackHero(renderer: Renderer): Texture {
-  return bake(renderer, (g) => {
-    g.circle(0, 0, 28).fill({ color: 0x2563eb }).stroke({ color: 0xe0f2fe, width: 3 });
-    g.circle(-8, -5, 4).fill(0xffffff);
-    g.circle(8, -5, 4).fill(0xffffff);
-  });
-}
 
 // ───────────── 五种敌人矢量剪影 ─────────────
 
@@ -269,56 +264,8 @@ function buildGeminiTwin(renderer: Renderer, palette: "gold" | "magenta" | "flas
 
 // ───────────── 四种环绕武器 × 四品阶 ─────────────
 
-function drawTierHalo(g: Graphics, tierIndex: number): void {
-  const color = TIER_COLORS[tierIndex] ?? 0xcbd5e1;
-  const glow = TIER_GLOWS[tierIndex] ?? 0x94a3b8;
-  g.circle(0, 0, 15).fill({ color: glow, alpha: 0.15 + tierIndex * 0.04 }).stroke({
-    color,
-    width: tierIndex >= 3 ? 2.6 : 2,
-    alpha: 0.92,
-  });
-  if (tierIndex >= 2) {
-    // 紫/红高阶额外外细环增强品阶辨识
-    g.circle(0, 0, 18.5).stroke({ color, width: 1.2, alpha: 0.5 });
-  }
-}
-
-function buildOrbitWeapon(renderer: Renderer, weaponId: WeaponId, tierIndex: number): Texture {
-  const color = TIER_COLORS[tierIndex] ?? 0xcbd5e1;
-  return bake(renderer, (g) => {
-    drawTierHalo(g, tierIndex);
-
-    switch (weaponId) {
-      case "whale_gun":
-        // 🐋 圆滚水炮枪口（朝向 +X）
-        g.roundRect(-9, -5.5, 16, 11, 5.5).fill(0x0f2544).stroke({ color, width: 1.8 });
-        g.roundRect(5, -3.5, 8, 7, 2.5).fill(color);
-        g.circle(1, -1.5, 1.8).fill(0xffffff);
-        break;
-      case "think_ray":
-        // ⚡ 叉状闪电棱镜激光器（尖锐双叉 + 能量尖晶）
-        g.poly([-10, -3, 2, -9, 12, -4, 5, 0, 12, 4, 2, 9, -10, 3])
-          .fill(0x17143b)
-          .stroke({ color, width: 1.8 });
-        g.poly([4, 0, 14, -2.5, 17, 0, 14, 2.5]).fill(0xffffff);
-        g.circle(1, 0, 3.2).fill(color);
-        break;
-      case "boom_whale":
-        // 🌀 弯月大肥鱼回旋镖（明显弯曲月牙剪影）
-        g.poly([-9, -10, 4, -8, 12, 0, 4, 8, -9, 10, 0, 4, 3, 0, 0, -4])
-          .fill(color)
-          .stroke({ color: 0xffffff, width: 1.5 });
-        g.circle(5, -2.2, 1.7).fill(0x0b1a30);
-        break;
-      case "mini_turret":
-        // 🛰️ 迷你卫星炮台信标（十字支架 + 中心雷达圆顶）
-        g.moveTo(-10, -10).lineTo(10, 10).stroke({ color, width: 2.2, cap: "round" });
-        g.moveTo(10, -10).lineTo(-10, 10).stroke({ color, width: 2.2, cap: "round" });
-        g.circle(0, 0, 6.5).fill(0x0c2440).stroke({ color, width: 2 });
-        g.circle(0, 0, 2.8).fill(0xffffff);
-        break;
-    }
-  });
+async function loadOrbit(base: string, id: WeaponId) {
+  return Promise.all([Assets.load<Texture>(base+id+".png"), Assets.load<Texture>(base+id+"_rim.png")]);
 }
 
 // ───────────── 友方分身炮台（底座 + 旋转炮管）─────────────
@@ -405,16 +352,14 @@ function buildTurretShot(renderer: Renderer, tierIndex: number): Texture {
   });
 }
 
-/** 广告炮台红球：实心主体紧贴判定半径 r=7（外留淡光晕），黑白靶心对比在混战与灰度下都最醒目 */
+/** 红球最外实边与判定半径一致。外部只有透明光晕，主体不随时间缩放。 */
 function buildEnemyOrb(renderer: Renderer): Texture {
   return bake(renderer, (g) => {
-    // 柔和淡光晕（不误导判定范围，但在密集混战中保持高辨识度）
-    g.circle(0, 0, 12.2).fill({ color: 0xff2a55, alpha: 0.22 });
-    // 实心主体收至接近判定半径 7（含描边外缘约 7.4）
-    g.circle(0, 0, 6.8).fill(0xff3b5c).stroke({ color: 0xffd6de, width: 1.3 });
-    // 暗黑对比环 + 极亮白芯（转灰度后仍呈清晰黑白靶心）
-    g.circle(0, 0, 4.9).fill(0x1a030a);
-    g.circle(0, 0, 3.2).fill(0xffffff);
+    for (const r of [14, 11, 9]) g.circle(0, 0, r).fill({ color: 0xff264a, alpha: 0.12 });
+    g.circle(0, 0, ORB_RADIUS).fill(0x160521);
+    g.circle(0, 0, 5.65).fill(0xff2444);
+    g.circle(0, 0, 4.4).fill(0xff6871);
+    g.circle(0, 0, 3.8).fill(0xffffff);
   });
 }
 
@@ -522,17 +467,12 @@ export async function createStageTextures(renderer: Renderer): Promise<StageText
   ensureDamageFont();
 
   const base = import.meta.env.BASE_URL || "/";
-  const heroUrl = `${base.endsWith("/") ? base : `${base}/`}assets/deepseek.png`;
-
-  let hero: Texture;
-  let heroFallback = false;
-  try {
-    hero = await Assets.load<Texture>(heroUrl);
-  } catch (error) {
-    console.warn("加载主角贴图失败，使用兜底图形:", heroUrl, error);
-    hero = buildFallbackHero(renderer);
-    heroFallback = true;
-  }
+  const root = base.replace(/\/?$/, "/") + "assets/";
+  const [aquarium, hero, whale_gun, think_ray, boom_whale, mini_turret] = await Promise.all([
+    loadAquarium(root), loadHero(root), loadOrbit(root+"orbit/", "whale_gun"), loadOrbit(root+"orbit/", "think_ray"),
+    loadOrbit(root+"orbit/", "boom_whale"), loadOrbit(root+"orbit/", "mini_turret"),
+  ]);
+  const weapons = { whale_gun, think_ray, boom_whale, mini_turret };
 
   const popupBug = buildPopupBug(renderer, false);
   const popupBugFlash = buildPopupBug(renderer, true);
@@ -546,13 +486,6 @@ export async function createStageTextures(renderer: Renderer): Promise<StageText
   const geminiTwin0 = buildGeminiTwin(renderer, "gold");
   const geminiTwin1 = buildGeminiTwin(renderer, "magenta");
   const geminiTwinFlash = buildGeminiTwin(renderer, "flash");
-
-  const weapons: Record<WeaponId, PerTierTextures> = {
-    whale_gun: makePerTier(renderer, (r, i) => buildOrbitWeapon(r, "whale_gun", i)),
-    think_ray: makePerTier(renderer, (r, i) => buildOrbitWeapon(r, "think_ray", i)),
-    boom_whale: makePerTier(renderer, (r, i) => buildOrbitWeapon(r, "boom_whale", i)),
-    mini_turret: makePerTier(renderer, (r, i) => buildOrbitWeapon(r, "mini_turret", i)),
-  };
 
   const turretBases = makePerTier(renderer, buildTurretBase);
   const turretBarrels = makePerTier(renderer, buildTurretBarrel);
@@ -587,10 +520,6 @@ export async function createStageTextures(renderer: Renderer): Promise<StageText
     geminiTwin0,
     geminiTwin1,
     geminiTwinFlash,
-    ...weapons.whale_gun,
-    ...weapons.think_ray,
-    ...weapons.boom_whale,
-    ...weapons.mini_turret,
     ...turretBases,
     ...turretBarrels,
     ...whaleShots,
@@ -609,11 +538,12 @@ export async function createStageTextures(renderer: Renderer): Promise<StageText
     dizzyStar,
     chargeAura,
   ];
-  if (heroFallback) generated.push(hero);
+
 
   return {
+    aquarium,
     hero,
-    heroFallback,
+
     popupBug,
     popupBugFlash,
     adTurret,
@@ -645,6 +575,7 @@ export async function createStageTextures(renderer: Renderer): Promise<StageText
     dizzyStar,
     chargeAura,
     destroy() {
+      hero.destroy();
       for (const tex of generated) tex.destroy(true);
     },
   };

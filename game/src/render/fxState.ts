@@ -4,7 +4,6 @@ import { getTwinColor, isBossEnemy } from "./visualModel";
 
 export const MAX_PARTICLES = 220;
 export const MAX_FLOATING_TEXTS = 72;
-export const MAX_DASH_GHOSTS = 16;
 export const MAX_BOSS_GHOSTS = 24;
 export const MAX_FADE_GHOSTS = 64;
 export const MAX_SHOCKWAVES = 32;
@@ -36,15 +35,6 @@ export interface FxFloatingText {
   lifeMs: number;
   text: string;
   kind: FloatingTextKind;
-}
-
-export interface FxDashGhost {
-  active: boolean;
-  x: number;
-  y: number;
-  flipX: number;
-  ageMs: number;
-  lifeMs: number;
 }
 
 export interface FxBossGhost {
@@ -123,7 +113,6 @@ const ENEMY_TEXT_STAGGER_X_OFFSETS = [0, 20, -20, 30, -30] as const;
 export class FxSystem {
   readonly particles: FxParticle[] = [];
   readonly floatingTexts: FxFloatingText[] = [];
-  readonly dashGhosts: FxDashGhost[] = [];
   readonly bossGhosts: FxBossGhost[] = [];
   readonly fadeGhosts: FxFadeGhost[] = [];
   readonly shockwaves: FxShockwave[] = [];
@@ -139,12 +128,10 @@ export class FxSystem {
   elapsedMs = 0;
 
   private lastRunId: number | null = null;
-  private dashGhostTimerMs = 0;
   private bossGhostTimerMs = 0;
   private footstepTimerMs = 0;
   private particleCursor = 0;
   private textCursor = 0;
-  private dashCursor = 0;
   private bossGhostCursor = 0;
   private fadeCursor = 0;
   private shockwaveCursor = 0;
@@ -163,9 +150,6 @@ export class FxSystem {
       this.floatingTexts.push({
         active: false, x: 0, y: 0, vx: 0, vy: 0, ageMs: 0, lifeMs: 1, text: "", kind: "normal",
       });
-    }
-    for (let i = 0; i < MAX_DASH_GHOSTS; i++) {
-      this.dashGhosts.push({ active: false, x: 0, y: 0, flipX: 1, ageMs: 0, lifeMs: 1 });
     }
     for (let i = 0; i < MAX_BOSS_GHOSTS; i++) {
       this.bossGhosts.push({
@@ -198,7 +182,6 @@ export class FxSystem {
   reset(): void {
     for (const p of this.particles) p.active = false;
     for (const t of this.floatingTexts) t.active = false;
-    for (const g of this.dashGhosts) g.active = false;
     for (const b of this.bossGhosts) b.active = false;
     for (const f of this.fadeGhosts) f.active = false;
     for (const s of this.shockwaves) s.active = false;
@@ -212,12 +195,11 @@ export class FxSystem {
     this.shakeMagnitude = 0;
     this.shakeX = 0;
     this.shakeY = 0;
-    this.dashGhostTimerMs = 0;
     this.bossGhostTimerMs = 0;
     this.footstepTimerMs = 0;
   }
 
-  update(frame: RenderFrame, playerX: number, playerY: number, playerFlipX: number): void {
+  update(frame: RenderFrame, playerX: number, playerY: number, _playerFlipX?: number): void {
     const { state, events } = frame;
     const dtMs = Math.min(Math.max(frame.deltaMs, 0), MAX_DT_MS);
     const dtSec = dtMs / 1000;
@@ -387,7 +369,6 @@ export class FxSystem {
           break;
         }
         case "player_dashed": {
-          this.spawnDashGhost(playerX, playerY, playerFlipX);
           this.spawnShockwave(ev.x, ev.y, 12, 46, 0x67e8f9, 220);
           const backAngle = Math.atan2(-ev.dirY, -ev.dirX);
           for (let i = 0; i < 8; i++) {
@@ -398,7 +379,7 @@ export class FxSystem {
               ev.y,
               Math.cos(backAngle + spread) * speed,
               Math.sin(backAngle + spread) * speed,
-              220 + Math.random() * 140,
+              185 + Math.random() * 60,
               4 + Math.random() * 3,
               i % 2 === 0 ? 0x67e8f9 : 0xe0f2fe,
               "dot",
@@ -408,7 +389,7 @@ export class FxSystem {
           break;
         }
         case "player_hit": {
-          this.spawnFloatingText(ev.x, ev.y - 34, `-${ev.damage}`, "player_hit");
+          this.spawnFloatingText(ev.x + (ev.x < 600 ? 47 : -47), ev.y - 48, `-${ev.damage}`, "player_hit");
           this.spawnShockwave(ev.x, ev.y, 14, 58, 0xfb7185, 260);
           for (let i = 0; i < 10; i++) {
             const angle = Math.random() * Math.PI * 2;
@@ -500,34 +481,17 @@ export class FxSystem {
 
     this.elapsedMs += dtMs;
 
-    // 持续态特效：主角冲刺残影、奔跑脚底水花、Boss 冲锋残影
+    // 持续态特效：奔跑脚底水花、Boss 冲锋残影
     const isActivePhase = state.phase === "playing" || state.phase === "wave_sweep";
     if (isActivePhase) {
-      if (state.player.dashTicks > 0) {
-        this.dashGhostTimerMs -= dtMs;
-        if (this.dashGhostTimerMs <= 0) {
-          this.dashGhostTimerMs = 24;
-          this.spawnDashGhost(playerX, playerY, playerFlipX);
-          this.spawnParticle(
-            playerX + (Math.random() - 0.5) * 14,
-            playerY + (Math.random() - 0.5) * 14,
-            -state.player.dashDirX * 45 + (Math.random() - 0.5) * 35,
-            -state.player.dashDirY * 45 + (Math.random() - 0.5) * 35,
-            210,
-            4,
-            0x67e8f9,
-            "dot",
-          );
-        }
-      } else {
-        this.dashGhostTimerMs = 0;
+      if (!state.player.dashTicks) {
         if (state.player.moving) {
           this.footstepTimerMs -= dtMs;
           if (this.footstepTimerMs <= 0) {
             this.footstepTimerMs = 75;
             this.spawnParticle(
               playerX + (Math.random() - 0.5) * 16,
-              playerY + 24,
+              playerY + 33,
               -state.player.facingX * 28 + (Math.random() - 0.5) * 24,
               -12 - Math.random() * 18,
               240 + Math.random() * 80,
@@ -601,12 +565,6 @@ export class FxSystem {
       t.vy *= Math.pow(0.2, dtSec);
     }
 
-    for (const g of this.dashGhosts) {
-      if (!g.active) continue;
-      g.ageMs += dtMs;
-      if (g.ageMs >= g.lifeMs) g.active = false;
-    }
-
     for (const b of this.bossGhosts) {
       if (!b.active) continue;
       b.ageMs += dtMs;
@@ -657,7 +615,6 @@ export class FxSystem {
     if (this.enemyFlashMs.size > 0 || this.turretRecoilMs.size > 0) return true;
     if (this.particles.some((p) => p.active)) return true;
     if (this.floatingTexts.some((t) => t.active)) return true;
-    if (this.dashGhosts.some((g) => g.active)) return true;
     if (this.bossGhosts.some((b) => b.active)) return true;
     if (this.fadeGhosts.some((f) => f.active)) return true;
     if (this.shockwaves.some((s) => s.active)) return true;
@@ -733,17 +690,6 @@ export class FxSystem {
     slot.lifeMs = kind === "crit" ? 620 : kind === "player_hit" ? 680 : 480;
     slot.text = text;
     slot.kind = kind;
-  }
-
-  private spawnDashGhost(x: number, y: number, flipX: number): void {
-    const slot = this.dashGhosts[this.dashCursor]!;
-    this.dashCursor = (this.dashCursor + 1) % MAX_DASH_GHOSTS;
-    slot.active = true;
-    slot.x = x;
-    slot.y = y;
-    slot.flipX = flipX;
-    slot.ageMs = 0;
-    slot.lifeMs = 210;
   }
 
   private spawnBossGhost(
