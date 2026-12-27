@@ -43,7 +43,17 @@ const save = async (s, name, q) =>
   await save(blank().composite(slices), "shop_bg", 88);
   const fx = async (left, width, w, h) =>
     src("pagefx").extract({ left, top: 0, width, height: 724 }).resize(w, h, { fit: "fill" }).png().toBuffer();
-  const water = await fx(0, 703, 494, 556);
+  // 右侧破窗的左框从 (1760,291) 延伸至 (1750,405)，水头藏到框后。
+  const water = await fx(0, 703, 456, 609);
+  const masked = await sharp(water).raw().toBuffer();
+  for (let y = 0; y < 609; y++) {
+    for (let x = 0; x < 456; x++) {
+      const u = 1348 + x, v = 277 + y;
+      const d = Math.max(1760 - (v - 291) * 0.085 - u, 292 - (u - 1760) * 0.30 - v, v - 405 + (u - 1750) * 0.19);
+      masked[(y * 456 + x) * 4 + 3] *= Math.min(1, Math.max(0, d), Math.max(0, (v - 299) / 12));
+    }
+  }
+  const stream = await sharp(masked, { raw: { width: 456, height: 609, channels: 4 } }).png().toBuffer();
   const clean = async (w, h) => {
     const raw = await sharp(await fx(850, 485, w, h))
       .ensureAlpha()
@@ -57,7 +67,7 @@ const save = async (s, name, q) =>
   const confetti = await clean(336, 292),
     streamers = await clean(301, 404);
   const whale = await fx(1590, 459, 196, 309);
-  await save(blank().composite([{ input: water, left: 1372, top: 330 }]), "victory_water", 80);
+  await save(blank().composite([{ input: stream, left: 1348, top: 277 }]), "victory_water", 80);
   await save(
     blank().composite([
       { input: confetti, left: 100, top: 9 },
