@@ -179,7 +179,7 @@ game/
 
 **视野框**：以玩家圆心为中心的 `SIGHT_WIDTH × SIGHT_HEIGHT`，碰到 `0..ARENA_WIDTH`、`0..ARENA_HEIGHT` 就整体往里移，不缩小。敌人在不在框里按圆心算，含边界。
 - 刷怪点取视野框和 `WALKABLE` 的交集，首次选点、换点和 Boss 都一样；换点的随机候选也只在交集里取。
-- 框外的炮台和双子，`shotCooldownTicks` 照减，但最低停在 `Math.round(enemyHoldFireSec * 60)`（18），进框后从那里继续。画面在 `0 < shotCooldownTicks ≤ 18` 时亮开火预备，所以框外停在 18 时也会亮，这时敌人多半在屏幕外。
+- 框外的炮台和双子，`shotCooldownTicks` 照减，但最低停在 `Math.round(enemyHoldFireSec * 60)`（18），进框后从那里继续。已低于 18 时离框也退回 18，不保留余数。画面在 `0 < shotCooldownTicks ≤ 18` 时亮开火预备，所以框外停在 18 时也会亮，这时敌人多半在屏幕外。
 - 框外的 Grok 停在 `move`，`actionTicks` 停在 1 继续追；双子只要有一只在框外，两只的 `swapCooldownTicks` 就停在 1。条件满足的那个 tick 立即开始。
 - 已经开始的瞄准、冲锋和换位照常做完，不看视野框。
 - Boss 追赶：Grok 和双子在 `move` 时，离玩家超过 `catchUp.distance` 就把移速换成 `catchUp.speed`。
@@ -214,6 +214,7 @@ game/
 | v1.1 补充 | 2026-12-27 | 只加说明，类型不变：掉落的 `radius` 恒为 0，不能用来决定画多大；`secondsPlayed` 向下取整 |
 | v1.3 | 2026-12-27 | 新增必填字段 `enemy_hit.tier`，供画面按品阶区分命中特效。没有新增事件，没有改名或删除，不影响规则和数值 |
 | **v2** | 2026-12-27 | 大地图。**改值**：`ARENA_WIDTH / HEIGHT` 改为 `1800 × 1140`，`WALKABLE` 同步，开波位置改为 `(900, 570)`。**改含义**：`ARENA_*` 不再等于屏幕大小；`toArena` 要算上镜头，画面外返回 `null`。新增常量 `VIEW_*`、`CAMERA`、`SIGHT_*`；新增 `BossCatchUp` 和可选字段 `grok_elite.catchUp`、`gemini_twin.catchUp`、`rules.enemyHoldFireSec`、`rules.enemyShotMaxDist`。事件、状态和快照没有变 |
+| v2 补充 | 2026-12-27 | 上面四个可选字段的数据已填好，改为必填；写明框外开火倒计时已低于 18 时退回 18 |
 
 v1.2 各方要补的：假引擎、引擎和 UI 已补齐，`src/app/realEngine.test.ts` 检查引擎给出的真实值；美术用 `bossIndex` 区分双子配色。
 
@@ -221,8 +222,8 @@ v1.3 各方要补的：假引擎和引擎已补齐，`engine/weapons.test.ts` �
 
 v2 各方要补的：
 - 假引擎、线框画面已补齐。线框镜头在 `src/app/dev/camera.ts`，可以对照，但 `render` 不能导入它。
-- 玩法程序：在数据表填四个可选字段（`420 / 200`、`0.3`、`900`），引擎按上面的“视野框”一节实现。填好后主程把字段改为必填。
-- 动作：镜头、`toArena`，以及所有把 `ARENA_*` 当屏幕大小用的地方。
+- 玩法程序：已补齐，`engine/sight.test.ts` 检查视野框、停火、追赶和敌弹移除。
+- 动作：已补齐，镜头在 `src/render/camera.ts`，Boss 灯光、边光和箭头在 `src/render/bossScene.ts`。
 - UI、音效：不用改。
 
 已接受的取舍：`getState()` 用活引用换性能，只靠类型约束只读；不提供直接设置状态的入口，边界用例用自定义 `GameContent` 或引擎内部测试工具构造。

@@ -181,8 +181,7 @@ export type EnemyDef =
       dashSpeed: number;
       dashDamage: number;
       restSec: number;
-      /** v2 新增；数据表补上后改为必填 */
-      catchUp?: BossCatchUp;
+      catchUp: BossCatchUp;
     })
   | (EnemyDefBase<"gemini_twin"> & {
       /** intervalSec 为单只的间隔，两只错开半个周期 */
@@ -192,8 +191,7 @@ export type EnemyDef =
       swapIntervalSec: number;
       swapWarnSec: number;
       swapDashSec: number;
-      /** v2 新增；数据表补上后改为必填 */
-      catchUp?: BossCatchUp;
+      catchUp: BossCatchUp;
     });
 export type EnemyTable = { [K in EnemyId]: Extract<EnemyDef, { id: K }> };
 
@@ -229,10 +227,10 @@ export interface RulesDef {
   spawnWarningSec: number;
   spawnMinPlayerDist: number;
   spawnRetryCandidates: number;
-  /** 敌人在视野框外时，开火倒计时最低停在这里，进框后才继续。v2 新增；数据表补上后改为必填 */
-  enemyHoldFireSec?: number;
-  /** 敌弹离玩家超过这个距离就移除。v2 新增；数据表补上后改为必填 */
-  enemyShotMaxDist?: number;
+  /** 敌人在视野框外时，开火倒计时最低停在这里（已低于它也退回来），进框后才继续 */
+  enemyHoldFireSec: number;
+  /** 敌弹离玩家超过这个距离就移除 */
+  enemyShotMaxDist: number;
   /** 存活敌人（含 Boss）加预警的合计上限；只限制杂兵刷出，逐只判断 */
   maxAliveEnemies: number;
   sweepSec: number;
