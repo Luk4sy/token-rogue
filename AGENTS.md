@@ -10,8 +10,8 @@
 | [策划案](大肥鱼战斗爽-策划案.md) | 一页看懂范围与方向；与 Spec 冲突时以 Spec 为准 | 主策 |
 | [引擎接口契约](docs/contract/engine-contract.md) | 模块边界、`types.ts`、步长、随机数、事件。**v1.3 已冻结**，变更办法见其第 6 节 | 主程 |
 | 完整 5 波任务单：[总览](docs/tasks/mvp-overview.md) / [玩法程序](docs/tasks/mvp-gameplay.md) / [美术](docs/tasks/mvp-art.md) / [UI](docs/tasks/mvp-ui.md) / [音效](docs/tasks/mvp-audio.md) | 功能已完成；预览场景和性能口径仍以总览为准 | 主程 |
-| [美术总清单](docs/design/2026-12-27-art-checklist.md) | 机房水族馆风格的 38 项美术：做成什么样、何时触发、怎么验收 | 主策 |
-| [美术 2.0 任务单](docs/tasks/art-v2.md) | **当前阶段**：分 9 批的顺序、技术做法、素材规格、页面背景接法 | 主程 |
+| [美术总清单](docs/design/2026-12-27-art-checklist.md) | 机房水族馆风格的 41 项美术：做成什么样、何时触发、怎么验收 | 主策 |
+| [美术 2.0 任务单](docs/tasks/art-v2.md) | **当前阶段**：分 10 批的顺序、技术做法、素材规格、页面背景接法 | 主程 |
 | `docs/tasks/greybox-*.md` | 灰盒阶段的任务单，已完成，只作记录 | 主程 |
 
 只供参考、不得当作基准：两份 `大肥鱼战斗爽-*.html`（手感原型与蓝图快照）。`archive/` 是停用的旧方案，不要取用其中内容。
