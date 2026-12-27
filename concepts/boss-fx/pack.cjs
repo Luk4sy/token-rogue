@@ -127,7 +127,7 @@ async function cut(src, [left, top, width, height], brightness = 1) {
       ["strip", 243, 40, 75, 29],
       ["rack", 126, 41, 82, 57],
     ]) {
-      const buf = await s("game/public/assets/aquarium/top.webp")
+      const buf = await s("concepts/aquarium/archive/top.webp")
         .extract({ left, top, width: w, height: h })
         .ensureAlpha()
         .raw()
