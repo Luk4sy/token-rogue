@@ -4,7 +4,6 @@ import { getTwinColor, isBossEnemy } from "./visualModel";
 
 export const MAX_PARTICLES = 220;
 export const MAX_FLOATING_TEXTS = 72;
-export const MAX_BOSS_GHOSTS = 24;
 export const MAX_FADE_GHOSTS = 64;
 export const MAX_SHOCKWAVES = 32;
 export const MAX_BEAMS = 24;
@@ -35,17 +34,6 @@ export interface FxFloatingText {
   lifeMs: number;
   text: string;
   kind: FloatingTextKind;
-}
-
-export interface FxBossGhost {
-  active: boolean;
-  x: number;
-  y: number;
-  enemyId: "grok_elite" | "gemini_twin";
-  bossIndex: number;
-  rotation: number;
-  ageMs: number;
-  lifeMs: number;
 }
 
 export interface FxFadeGhost {
@@ -109,11 +97,10 @@ const ENEMY_TEXT_STAGGER_WINDOW_MS = 320;
 const ENEMY_TEXT_STAGGER_Y_STEP = 24;
 const ENEMY_TEXT_STAGGER_X_OFFSETS = [0, 20, -20, 30, -30] as const;
 
-/** 纯表现特效状态（粒子、飘字、闪白、光束、爆破圈、Boss 击杀与冲锋残影、波末撤走淡出、震屏），与 Pixi 解耦便于单测 */
+/** 纯表现特效状态（粒子、飘字、闪白、光束、爆破圈、Boss 击杀、波末撤走淡出、震屏），与 Pixi 解耦便于单测 */
 export class FxSystem {
   readonly particles: FxParticle[] = [];
   readonly floatingTexts: FxFloatingText[] = [];
-  readonly bossGhosts: FxBossGhost[] = [];
   readonly fadeGhosts: FxFadeGhost[] = [];
   readonly shockwaves: FxShockwave[] = [];
   readonly beams: FxBeam[] = [];
@@ -128,11 +115,9 @@ export class FxSystem {
   elapsedMs = 0;
 
   private lastRunId: number | null = null;
-  private bossGhostTimerMs = 0;
   private footstepTimerMs = 0;
   private particleCursor = 0;
   private textCursor = 0;
-  private bossGhostCursor = 0;
   private fadeCursor = 0;
   private shockwaveCursor = 0;
   private beamCursor = 0;
@@ -149,11 +134,6 @@ export class FxSystem {
     for (let i = 0; i < MAX_FLOATING_TEXTS; i++) {
       this.floatingTexts.push({
         active: false, x: 0, y: 0, vx: 0, vy: 0, ageMs: 0, lifeMs: 1, text: "", kind: "normal",
-      });
-    }
-    for (let i = 0; i < MAX_BOSS_GHOSTS; i++) {
-      this.bossGhosts.push({
-        active: false, x: 0, y: 0, enemyId: "grok_elite", bossIndex: 0, rotation: 0, ageMs: 0, lifeMs: 1,
       });
     }
     for (let i = 0; i < MAX_FADE_GHOSTS; i++) {
@@ -182,7 +162,6 @@ export class FxSystem {
   reset(): void {
     for (const p of this.particles) p.active = false;
     for (const t of this.floatingTexts) t.active = false;
-    for (const b of this.bossGhosts) b.active = false;
     for (const f of this.fadeGhosts) f.active = false;
     for (const s of this.shockwaves) s.active = false;
     for (const beam of this.beams) beam.active = false;
@@ -195,7 +174,6 @@ export class FxSystem {
     this.shakeMagnitude = 0;
     this.shakeX = 0;
     this.shakeY = 0;
-    this.bossGhostTimerMs = 0;
     this.footstepTimerMs = 0;
   }
 
@@ -357,13 +335,6 @@ export class FxSystem {
           if (boss) {
             const color = ev.enemyId === "gemini_twin" ? getTwinColor(boss.bossIndex) : 0xef4444;
             this.spawnShockwave(boss.x, boss.y, 18, 66, color, 260);
-            this.spawnBossGhost(
-              boss.x,
-              boss.y,
-              ev.enemyId,
-              boss.bossIndex,
-              Math.atan2(boss.dirY, boss.dirX),
-            );
           }
           this.bumpShake(3.0);
           break;
@@ -481,7 +452,7 @@ export class FxSystem {
 
     this.elapsedMs += dtMs;
 
-    // 持续态特效：奔跑脚底水花、Boss 冲锋残影
+    // 持续态特效：奔跑脚底水花
     const isActivePhase = state.phase === "playing" || state.phase === "wave_sweep";
     if (isActivePhase) {
       if (!state.player.dashTicks) {
@@ -501,19 +472,6 @@ export class FxSystem {
             );
           }
         }
-      }
-
-      // Boss 冲锋/换位突进残影
-      this.bossGhostTimerMs -= dtMs;
-      if (this.bossGhostTimerMs <= 0) {
-        let spawnedAny = false;
-        for (const e of state.enemies) {
-          if (e.action === "dash" && (e.enemyId === "grok_elite" || e.enemyId === "gemini_twin")) {
-            this.spawnBossGhost(e.x, e.y, e.enemyId, e.bossIndex, Math.atan2(e.dirY, e.dirX));
-            spawnedAny = true;
-          }
-        }
-        if (spawnedAny) this.bossGhostTimerMs = 34;
       }
     }
 
@@ -565,12 +523,6 @@ export class FxSystem {
       t.vy *= Math.pow(0.2, dtSec);
     }
 
-    for (const b of this.bossGhosts) {
-      if (!b.active) continue;
-      b.ageMs += dtMs;
-      if (b.ageMs >= b.lifeMs) b.active = false;
-    }
-
     for (const f of this.fadeGhosts) {
       if (!f.active) continue;
       f.ageMs += dtMs;
@@ -615,7 +567,6 @@ export class FxSystem {
     if (this.enemyFlashMs.size > 0 || this.turretRecoilMs.size > 0) return true;
     if (this.particles.some((p) => p.active)) return true;
     if (this.floatingTexts.some((t) => t.active)) return true;
-    if (this.bossGhosts.some((b) => b.active)) return true;
     if (this.fadeGhosts.some((f) => f.active)) return true;
     if (this.shockwaves.some((s) => s.active)) return true;
     if (this.beams.some((b) => b.active)) return true;
@@ -690,25 +641,6 @@ export class FxSystem {
     slot.lifeMs = kind === "crit" ? 620 : kind === "player_hit" ? 680 : 480;
     slot.text = text;
     slot.kind = kind;
-  }
-
-  private spawnBossGhost(
-    x: number,
-    y: number,
-    enemyId: "grok_elite" | "gemini_twin",
-    bossIndex: number,
-    rotation: number,
-  ): void {
-    const slot = this.bossGhosts[this.bossGhostCursor]!;
-    this.bossGhostCursor = (this.bossGhostCursor + 1) % MAX_BOSS_GHOSTS;
-    slot.active = true;
-    slot.x = x;
-    slot.y = y;
-    slot.enemyId = enemyId;
-    slot.bossIndex = bossIndex;
-    slot.rotation = rotation;
-    slot.ageMs = 0;
-    slot.lifeMs = 210;
   }
 
   private spawnFadeGhost(

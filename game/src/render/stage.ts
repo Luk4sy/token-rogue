@@ -12,7 +12,6 @@ import type {
 import { WEAPON_SLOT_COUNT } from "../contract/types";
 import {
   FxSystem,
-  MAX_BOSS_GHOSTS,
   MAX_FLOATING_TEXTS,
   MAX_PARTICLES,
   MAX_SHOCKWAVES,
@@ -161,13 +160,13 @@ export function createPixiStage(options: PixiStageOptions = {}): StageRenderer {
   let arenaRoot: Container | null = null;
   let arenaMask: Graphics | null = null;
   let telegraphGraphic: Graphics | null = null;
+  let telegraphEdge: Graphics | null = null;
   let pickupPool: SpritePool | null = null;
   let turretBasePool: SpritePool | null = null;
   let turretBarrelPool: SpritePool | null = null;
   let turretRingGraphic: Graphics | null = null;
   let playerProjPool: SpritePool | null = null;
   let beamGraphic: Graphics | null = null;
-  let bossGhostPool: SpritePool | null = null;
   let enemyPool: SpritePool | null = null;
   let enemyOverlayPool: SpritePool | null = null;
   let weaponSprites: Sprite[] = [];
@@ -208,11 +207,12 @@ export function createPixiStage(options: PixiStageOptions = {}): StageRenderer {
   /**
    * 渲染刷怪预警红叉与 Boss 冲锋/换位预警线：
    * 预警线严格使用 telegraph 的 (x1, y1)、(x2, y2) 和 width，两端半圆半径 = width / 2，
-   * 绝不自行延长或缩短。
+   * 绝不自行延长或缩短。填充、中线、箭头和红叉贴地，只有边界线画在人和怪上面。
    */
   const renderTelegraphs = (state: DeepReadonly<GameState>) => {
-    if (!telegraphGraphic) return;
+    if (!telegraphGraphic || !telegraphEdge) return;
     telegraphGraphic.clear();
+    telegraphEdge.clear();
 
     // 1. Boss 冲锋红线 / 双子换位线（精确胶囊范围 + 醒目描边 + 内部箭头）
     for (const tele of state.telegraphs) {
@@ -249,7 +249,7 @@ export function createPixiStage(options: PixiStageOptions = {}): StageRenderer {
       const borderAlpha = 0.78 + pulse * 0.22;
 
       if (cap.length > 0.001) {
-        telegraphGraphic
+        telegraphEdge
           .moveTo(cap.x1 + nx * r, cap.y1 + ny * r)
           .lineTo(cap.x2 + nx * r, cap.y2 + ny * r)
           .moveTo(cap.x1 - nx * r, cap.y1 - ny * r)
@@ -259,11 +259,11 @@ export function createPixiStage(options: PixiStageOptions = {}): StageRenderer {
         // 起点与终点精确半圆外弧（先 moveTo 到弧起点，避免与上一笔连出内部斜线）
         const startA1 = cap.angle + Math.PI / 2;
         const startA2 = cap.angle - Math.PI / 2;
-        telegraphGraphic
+        telegraphEdge
           .moveTo(cap.x1 + Math.cos(startA1) * r, cap.y1 + Math.sin(startA1) * r)
           .arc(cap.x1, cap.y1, r, startA1, cap.angle + (Math.PI * 3) / 2)
           .stroke({ color: isSwap ? TWIN_COLORS[0] : borderColor, width: 2.8, alpha: borderAlpha });
-        telegraphGraphic
+        telegraphEdge
           .moveTo(cap.x2 + Math.cos(startA2) * r, cap.y2 + Math.sin(startA2) * r)
           .arc(cap.x2, cap.y2, r, startA2, cap.angle + Math.PI / 2)
           .stroke({ color: isSwap ? TWIN_COLORS[1] : borderColor, width: 2.8, alpha: borderAlpha });
@@ -293,7 +293,7 @@ export function createPixiStage(options: PixiStageOptions = {}): StageRenderer {
             .stroke({ color: 0xffffff, width: 2.4, alpha: 0.72 + pulse * 0.25, cap: "round", join: "round" });
         }
       } else {
-        telegraphGraphic.circle(cap.x1, cap.y1, r).stroke({ color: borderColor, width: 2.8, alpha: borderAlpha });
+        telegraphEdge.circle(cap.x1, cap.y1, r).stroke({ color: borderColor, width: 2.8, alpha: borderAlpha });
       }
     }
 
@@ -584,25 +584,11 @@ export function createPixiStage(options: PixiStageOptions = {}): StageRenderer {
     playerX: number,
     playerY: number,
   ) => {
-    if (!enemyPool || !enemyOverlayPool || !bossGhostPool || !textures) return;
+    if (!enemyPool || !enemyOverlayPool || !textures) return;
     enemyPool.begin();
     enemyOverlayPool.begin();
-    bossGhostPool.begin();
 
-    // 1. Boss 冲锋 / 换位突进残影
-    for (const ghost of fx.bossGhosts) {
-      if (!ghost.active) continue;
-      const t = ghost.ageMs / ghost.lifeMs;
-      const tex = enemyTextureOf(textures, ghost.enemyId, ghost.bossIndex, false, false);
-      const sprite = bossGhostPool.acquire(tex);
-      sprite.position.set(ghost.x, ghost.y);
-      sprite.scale.set(1.06 - t * 0.18);
-      sprite.rotation = ghost.enemyId === "grok_elite" ? 0 : ghost.rotation * 0.1;
-      sprite.tint = ghost.enemyId === "gemini_twin" ? getTwinColor(ghost.bossIndex) : 0xff4d6d;
-      sprite.alpha = (1 - t) * 0.48;
-    }
-
-    // 2. 波末撤走淡出的敌人残影（保留真实剪影，向天空淡青漂浮收缩，与爆散击杀截然不同）
+    // 1. 波末撤走的敌人原地单个淡出（保留真实剪影，向天空淡青漂浮收缩，与爆散击杀截然不同）
     for (const ghost of fx.fadeGhosts) {
       if (!ghost.active) continue;
       const t = ghost.ageMs / ghost.lifeMs;
@@ -616,7 +602,7 @@ export function createPixiStage(options: PixiStageOptions = {}): StageRenderer {
       sprite.alpha = (1 - t) * 0.65;
     }
 
-    // 3. 存活敌人（弹窗虫 / 广告炮台 / 胖史莱姆 / Grok 4 态 / Gemini 双子 0金1紫粉）
+    // 2. 存活敌人（弹窗虫 / 广告炮台 / 胖史莱姆 / Grok 4 态 / Gemini 双子 0金1紫粉）
     for (const e of state.enemies) {
       const x = lerp(e.prevX, e.x, alpha);
       const y = lerp(e.prevY, e.y, alpha);
@@ -775,7 +761,6 @@ export function createPixiStage(options: PixiStageOptions = {}): StageRenderer {
 
     enemyPool.end();
     enemyOverlayPool.end();
-    bossGhostPool.end();
   };
 
   /** 渲染 6 槽环绕武器：四种武器各有清晰剪影 + 四品阶光圈配色 */
@@ -859,7 +844,9 @@ export function createPixiStage(options: PixiStageOptions = {}): StageRenderer {
       buildHitboxGraphic(p.radius,brightness,hitboxGraphic);
     }
     hitboxGraphic.position.set(playerX, playerY);
-    hitboxGraphic.visible = state.phase !== "title";
+    // 阵亡和通关已脱离战斗，圈会盖住坐倒时的嘴。
+    const pose = hero.motion.pose;
+    hitboxGraphic.visible = state.phase !== "title" && pose !== "death" && pose !== "victory";
 
   };
 
@@ -975,13 +962,15 @@ export function createPixiStage(options: PixiStageOptions = {}): StageRenderer {
       arenaRoot.mask = arenaMask;
       pixi.stage.addChild(arenaMask, arenaRoot);
 
-      // 按美术 2.0 将预警置于角色上方（保证敌方弹幕与预警线绝对清晰）
       floorLayer = new Aquarium(textures.aquarium);
 
       // 2. 地面红叉刷怪预警 / Grok 与 Gemini 冲锋换位预警线
       const telegraphLayer = new Container();
       telegraphGraphic = new Graphics();
       telegraphLayer.addChild(telegraphGraphic);
+      const edgeLayer = new Container();
+      telegraphEdge = new Graphics();
+      edgeLayer.addChild(telegraphEdge);
 
       // 3. 掉落 Token 经验豆与金币
       const pickupLayer = new Container();
@@ -1001,10 +990,7 @@ export function createPixiStage(options: PixiStageOptions = {}): StageRenderer {
       beamGraphic = new Graphics();
       beamLayer.addChild(beamGraphic);
 
-      // 5. Boss 冲锋残影、普通怪与精英/Boss、状态叠加、6 槽环绕武器
-      const bossGhostLayer = new Container();
-      bossGhostPool = new SpritePool(bossGhostLayer, textures.grokElite, MAX_BOSS_GHOSTS);
-
+      // 5. 普通怪与精英/Boss、状态叠加、6 槽环绕武器
       const enemyLayer = new Container();
       enemyPool = new SpritePool(enemyLayer, textures.popupBug, 72);
       enemyOverlayPool = new SpritePool(enemyLayer, textures.muzzleFlare, 32);
@@ -1022,7 +1008,7 @@ export function createPixiStage(options: PixiStageOptions = {}): StageRenderer {
         return s;
       });
 
-      // 6. 冲刺残影 + DeepSeek 主角精灵与脚底微光圈
+      // 6. DeepSeek 主角精灵与脚底微光圈
 
       const playerLayer = new Container();
       footAuraSprite = new Sprite(textures.floorAura);
@@ -1058,16 +1044,16 @@ export function createPixiStage(options: PixiStageOptions = {}): StageRenderer {
 
       arenaRoot.addChild(
         floorLayer,
+        telegraphLayer,
         pickupLayer,
         turretLayer,
         playerProjLayer,
         beamLayer,
-        bossGhostLayer,
         enemyLayer,
         weaponLayer,
         playerLayer,
         fxParticleLayer,
-        telegraphLayer,
+        edgeLayer,
         hitboxLayer,
         enemyProjLayer,
         floatingTextLayer,
@@ -1146,13 +1132,13 @@ export function createPixiStage(options: PixiStageOptions = {}): StageRenderer {
       arenaRoot = null;
       arenaMask = null;
       telegraphGraphic = null;
+      telegraphEdge = null;
       pickupPool = null;
       turretBasePool = null;
       turretBarrelPool = null;
       turretRingGraphic = null;
       playerProjPool = null;
       beamGraphic = null;
-      bossGhostPool = null;
       enemyPool = null;
       enemyOverlayPool = null;
       weaponSprites = [];

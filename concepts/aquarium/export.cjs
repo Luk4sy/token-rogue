@@ -15,29 +15,44 @@ async function main() {
   await sharp(floor, { raw: { width: 1299, height: 788, channels: 3 } })
     .webp({ quality: 93 })
     .toFile(dest + "floor.webp");
-  for (const [name, x, y, w, h] of [
-    ["left", 0, 143, 72, 701],
-    ["right", 1504, 143, 72, 701],
-  ])
-    await cut("arena", x, y, w, h)
-      .webp({ quality: 93 })
-      .toFile(dest + name + ".webp");
-  for (const [name, y, h, cy, ch, height] of [
-    ["top", 0, 61, 0, 144, 136],
-    ["bottom", 941, 57, 839, 159, 96],
+
+  // 两侧整条导出后按契约位置切开，边界落在同一条连续的管线上。
+  const sides = [];
+  for (const [name, x] of [
+    ["left", 0],
+    ["right", 1504],
   ]) {
-    const slices = await Promise.all(
-      [
-        [0, cy, 167, ch, 167],
-        [167, y, 1242, h, 2066],
-        [1409, cy, 167, ch, 167],
-      ].map(([x, t, w, hh, width]) =>
-        cut("arena", x, t, w, hh).resize(width, height, { fit: "fill" }).png().toBuffer(),
-      ),
+    const pipe = await sharp(a + "drain.png")
+      .flop(x > 0)
+      .resize(100, 148, { fit: "fill" })
+      .png()
+      .toBuffer();
+    const strip = await cut("arena", x, 143, 72, 701)
+      .resize(104, 1288, { fit: "fill" })
+      .extend({ top: 136, bottom: 96, left: 0, right: 0, extendWith: "mirror" })
+      .png()
+      .toBuffer();
+    const side = await sharp(strip)
+      .composite([112, 1270].map((top) => ({ input: pipe, left: 2, top })))
+      .png()
+      .toBuffer();
+    sides.push(side);
+    await sharp(side)
+      .extract({ left: 0, top: 136, width: 104, height: 1288 })
+      .webp({ quality: 96 })
+      .toFile(dest + name + ".webp");
+  }
+  for (const [name, y, h, x, width, top, height] of [
+    ["top", 0, 56, 107, 1363, 0, 136],
+    ["bottom", 943, 55, 168, 1240, 1424, 96],
+  ]) {
+    const rail = await cut("arena", x, y, width, h).resize(2192, height, { fit: "fill" }).png().toBuffer();
+    const caps = await Promise.all(
+      sides.map((side) => sharp(side).extract({ left: 0, top, width: 104, height }).png().toBuffer()),
     );
     await empty(2400, height)
-      .composite(slices.map((input, i) => ({ input, left: [0, 167, 2233][i], top: 0 })))
-      .webp({ quality: 94 })
+      .composite([caps[0], rail, caps[1]].map((input, i) => ({ input, left: [0, 104, 2296][i], top: 0 })))
+      .webp({ quality: 96 })
       .toFile(dest + name + ".webp");
   }
   const { data, info } = await cut("water", 0, 0, 1774, 540)

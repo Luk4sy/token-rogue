@@ -311,7 +311,6 @@ describe("FxSystem 战斗特效与重开清空", () => {
     expect(activeBeams[0]!.x2).toBe(760);
     expect(activeExplosions).toHaveLength(1);
     expect(activeExplosions[0]!.radius).toBe(70);
-    expect(fx.bossGhosts.some((g) => g.active)).toBe(true);
     expect(fx.shockwaves.filter((s) => s.active).length).toBeGreaterThanOrEqual(4);
     expect(fx.particles.filter((p) => p.active).length).toBeGreaterThanOrEqual(28);
     expect(fx.turretRecoilMs.size).toBe(1);
@@ -333,7 +332,6 @@ describe("FxSystem 战斗特效与重开清空", () => {
     expect(fx.hasResidualEffects()).toBe(false);
     expect(fx.beams.filter((b) => b.active)).toHaveLength(0);
     expect(fx.explosions.filter((e) => e.active)).toHaveLength(0);
-    expect(fx.bossGhosts.filter((g) => g.active)).toHaveLength(0);
     expect(fx.shockwaves.filter((s) => s.active)).toHaveLength(0);
     expect(fx.particles.filter((p) => p.active)).toHaveLength(0);
     expect(fx.turretRecoilMs.size).toBe(0);

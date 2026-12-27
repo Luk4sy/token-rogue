@@ -27,7 +27,7 @@ for (let f of fs.readdirSync(src))
 (async () => {
   const rects = [],
     json = {},
-    old = require("../../../../game/public/assets/hero/hero.json");
+    old = require("../atlas-old/hero.json");
   for (const [name, pivot] of Object.entries(p)) {
     const path = src + "hero_" + name + ".png";
     const { data, info } = await S(path)
