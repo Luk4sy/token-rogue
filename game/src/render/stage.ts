@@ -1,3 +1,4 @@
+import { Ambient } from "./ambient";
 import { Aquarium, orbScale } from "./aquarium";
 import { BossFx } from "./bossFx";
 import { BossArrows, BossLights } from "./bossScene";
@@ -16,6 +17,7 @@ import { Orb } from "./orb";
 import { Pods } from "./pods";
 import { Queen } from "./queen";
 import { Ray } from "./ray";
+import { BeadTails, FootRings, sweepArc } from "./smallWater";
 import { Spirit } from "./spirit";
 import { Twins } from "./twins";
 import { SurgeFx } from "./surgeFx";
@@ -183,11 +185,14 @@ export function createPixiStage(options: PixiStageOptions = {}): StageRenderer {
   let arrows: BossArrows | null = null;
 
   let floorLayer: Aquarium | null = null;
+  let ambient: Ambient | null = null;
   let arenaRoot: Container | null = null;
   let arenaMask: Graphics | null = null;
   let telegraphGraphic: Graphics | null = null;
   let telegraphEdge: Graphics | null = null;
   let pickupPool: SpritePool | null = null;
+  let beadTails: BeadTails | null = null;
+  let footRings: FootRings | null = null;
   let turretBasePool: SpritePool | null = null;
   let turretBarrelPool: SpritePool | null = null;
   let turretRingGraphic: Graphics | null = null;
@@ -392,12 +397,15 @@ export function createPixiStage(options: PixiStageOptions = {}): StageRenderer {
   ) => {
     if (!pickupPool || !textures) return;
     pickupPool.begin();
+    beadTails?.begin();
     const isSweep = state.phase === "wave_sweep";
     const sweepRatio = isSweep ? Math.min(1, state.wave.sweepTicksLeft / 54) : 0;
 
     for (const p of state.pickups) {
       let x = lerp(p.prevX, p.x, alpha);
       let y = lerp(p.prevY, p.y, alpha);
+      let stepX = p.x - p.prevX;
+      let stepY = p.y - p.prevY;
 
       if (isSweep) {
         const dx = playerX - x;
@@ -405,9 +413,13 @@ export function createPixiStage(options: PixiStageOptions = {}): StageRenderer {
         const dist = Math.hypot(dx, dy);
         if (dist > 4) {
           const side = p.id % 2 === 0 ? 1 : -1;
-          const arcAmp = Math.sin(sweepRatio * Math.PI) * Math.min(42, dist * 0.22) * side;
+          const arcAmp = sweepArc(sweepRatio, dist) * side;
           x += (-dy / dist) * arcAmp;
           y += (dx / dist) * arcAmp;
+          // 水尾顺着弧线走，不是直指主角。
+          const before = sweepArc(Math.min(1, sweepRatio + 1 / 54), dist + Math.hypot(stepX, stepY)) * side;
+          stepX += (-dy / dist) * (arcAmp - before);
+          stepY += (dx / dist) * (arcAmp - before);
         }
       } else if (!p.attracted) {
         y += Math.sin(fx.elapsedMs * 0.006 + p.id * 1.7) * 2.2;
@@ -420,8 +432,10 @@ export function createPixiStage(options: PixiStageOptions = {}): StageRenderer {
       const scale = p.attracted ? 1.08 : 0.94 + 0.05 * Math.sin(fx.elapsedMs * 0.008 + p.id);
       sprite.scale.set(scale);
       sprite.alpha = 0.92;
+      if (p.attracted) beadTails?.add(x, y, stepX, stepY);
     }
     pickupPool.end();
+    beadTails?.end();
   };
 
   /** 渲染友方分身炮台：青蓝友方外观 + 炮口朝 aimX/aimY + 最后 1.5s（<= 90 tick）闪烁 */
@@ -1019,6 +1033,7 @@ export function createPixiStage(options: PixiStageOptions = {}): StageRenderer {
       pixi.stage.addChild(arenaMask, arenaRoot);
 
       floorLayer = new Aquarium(textures.aquarium);
+      if (textures.ambient) ambient = new Ambient(textures.ambient, textures.aquarium);
       lights = new BossLights(textures.aquarium, textures.bossFx);
       arrows = new BossArrows(textures.aquarium.textures.arrow ?? null);
 
@@ -1032,6 +1047,10 @@ export function createPixiStage(options: PixiStageOptions = {}): StageRenderer {
 
       // 3. 掉落 Token 经验豆与金币
       const pickupLayer = new Container();
+      if (textures.whales) {
+        beadTails = new BeadTails(textures.whales);
+        pickupLayer.addChild(beadTails.view);
+      }
       pickupPool = new SpritePool(pickupLayer, textures.xpPickup, 128);
 
       // 4. 友方炮台、半透明友方弹道与射线/爆破圈
@@ -1122,6 +1141,11 @@ export function createPixiStage(options: PixiStageOptions = {}): StageRenderer {
       footAuraSprite.anchor.set(0.5);
       hero = textures.hero ? new HeroRig(textures.hero) : new PlainHero();
       footLayer.addChild(footAuraSprite);
+      if (textures.bossFx?.textures.ring) {
+        footRings = new FootRings(textures.bossFx);
+        fx.simpleSteps = false;
+        footLayer.addChild(footRings.rings.view);
+      }
       playerLayer.addChild(hero.view);
       if (fountain) {
         playerLayer.addChildAt(fountain.back, 0);
@@ -1160,6 +1184,7 @@ export function createPixiStage(options: PixiStageOptions = {}): StageRenderer {
 
       arenaRoot.addChild(
         floorLayer,
+        ...(ambient ? [ambient.view] : []),
         lights.walls,
         lights.edge,
         ...(spirit ? [spirit.view] : []),
@@ -1212,11 +1237,13 @@ export function createPixiStage(options: PixiStageOptions = {}): StageRenderer {
 
       floorLayer?.update(frame, camera);
       lights?.update(frame, camera);
+      ambient?.update(frame, camera, lights?.amount ?? 0);
       renderTelegraphs(state);
       renderPickups(state, alpha, playerX, playerY);
       renderTurrets(state, alpha);
       pods?.update(frame);
       renderPlayer(frame, playerX, playerY);
+      if (hero) footRings?.update(frame, hero.motion, playerX, playerY);
       renderProjectiles(state, alpha);
       if (hero) leanBody(hero.motion.lean.value);
       shots?.update(frame, playerX, playerY);
@@ -1280,6 +1307,7 @@ export function createPixiStage(options: PixiStageOptions = {}): StageRenderer {
       }
       hostEl = null;
       floorLayer = null;
+      ambient = null;
       lights = null;
       arrows = null;
       arenaRoot = null;
@@ -1287,6 +1315,8 @@ export function createPixiStage(options: PixiStageOptions = {}): StageRenderer {
       telegraphGraphic = null;
       telegraphEdge = null;
       pickupPool = null;
+      beadTails = null;
+      footRings = null;
       turretBasePool = null;
       turretBarrelPool = null;
       turretRingGraphic = null;

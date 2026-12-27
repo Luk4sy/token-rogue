@@ -21,6 +21,9 @@ export async function loadBossFx(root: string): Promise<PartAtlas | null> {
   (["splash", "ring"] as const).forEach((name, i) => {
     const source = water[i]?.source;
     if (!source) return;
+    // 主角脚下的小水环把它缩得很小，没有逐级缩图会闪。
+    source.autoGenerateMipmaps = true;
+    source.updateMipmaps();
     const { width: w, height: h } = source;
     atlas.data.parts[name] = { x: 0, y: 0, w, h, left: 0, top: 0, pivot: [w, h] };
     atlas.textures[name] = new Texture({ source, frame: new Rectangle(0, 0, w, h) });

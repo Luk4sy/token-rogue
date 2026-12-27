@@ -115,6 +115,8 @@ export class FxSystem {
   simpleKills = true;
   /** 射线、水爆、炮台落地和受伤用圆环和菱形代替。有对应图集时关掉。 */
   simpleSurge = true;
+  /** 跑步时脚边撒圆点。有水环图时关掉。 */
+  simpleSteps = true;
   /** 这些武器的命中已由水花零件表现，不再撒圆点。有图集时暴击一律用水刺。 */
   readonly wetHits = new Set<WeaponId>();
 
@@ -479,7 +481,7 @@ export class FxSystem {
     // 持续态特效：奔跑脚底水花
     const isActivePhase = state.phase === "playing" || state.phase === "wave_sweep";
     if (isActivePhase) {
-      if (!state.player.dashTicks) {
+      if (this.simpleSteps && !state.player.dashTicks) {
         if (state.player.moving) {
           this.footstepTimerMs -= dtMs;
           if (this.footstepTimerMs <= 0) {
