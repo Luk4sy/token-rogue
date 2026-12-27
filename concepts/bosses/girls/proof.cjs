@@ -13,13 +13,16 @@ require("../../deepseek/hero-v2/tools/common.cjs")(async (p, url) => {
   );
   await p.goto(url + "mob-check");
   p.on("console", (msg) => {
-    if (msg.text().includes("holes")) console.log(msg.text());
+    if (msg.text().includes("holes") || msg.text().includes("lane"))
+      console.log(msg.text());
   });
   const result = await p.evaluate(
     async (sources) => {
       const { createRenderer } = await import("/src/render/index.ts"),
         { createFakeEngine } = await import("/src/app/fake/FakeEngine.ts"),
         { gameContent } = await import("/src/data/index.ts");
+      const { computeViewport } = await import("/src/render/viewport.ts");
+      const viewport = computeViewport(1200, 760);
       const r = createRenderer();
       await r.mount(document.querySelector("div"));
       const engine = createFakeEngine("mobs");
@@ -69,7 +72,7 @@ require("../../deepseek/hero-v2/tools/common.cjs")(async (p, url) => {
         [475, 333],
         [300, 198],
         [604, 595],
-        [330, 551],
+        [288, 493],
         [893, 443],
         [891, 585],
       ])
@@ -207,11 +210,14 @@ require("../../deepseek/hero-v2/tools/common.cjs")(async (p, url) => {
           });
           r.render({ state, events: [], alpha: 1, deltaMs: 16 });
           c.drawImage(canvas, 0, 0, 1200, 760);
+          const laneY =
+            viewport.offsetY + viewport.scale * state.telegraphs[0].y1;
+          console.log("lane", laneY);
           for (const [x, y] of [
             [400, 213],
             [941, 235],
             [485, 435],
-            [793, 611],
+            [793, 639],
             [913, 409],
             [642, 250],
           ])
@@ -260,12 +266,12 @@ require("../../deepseek/hero-v2/tools/common.cjs")(async (p, url) => {
             draw(
               rush,
               dx + sign * (rad + 38 - rw / 2),
-              536,
+              laneY,
               rw,
               rh,
               twin && (i ? j === 1 : j === 0),
             );
-            circle(dx, 536);
+            circle(dx, laneY);
           }
           result[name + "-" + (i ? "B" : "A")] = sheet
             .toDataURL()
@@ -314,7 +320,7 @@ async function load() {
             )
               data.fill(0, b, b + 4);
           }
-        const body = await sharp(data, {
+        let body = await sharp(data, {
           raw: { width, height: 512, channels: 4 },
         })
           .trim({ threshold: 15 })
@@ -328,6 +334,35 @@ async function load() {
           })
           .png()
           .toBuffer();
+        if (key === "gemini-B" && k === 2) {
+          // 扑击时收束星刃，移到身后。保持纵向包围盒不变，避免人物随配件缩小。
+          const { width: bw, height: bh } = await sharp(body).metadata();
+          const blades = await sharp(dir + "stream-blades.png")
+            .extract({ left: 130, top: j ? 532 : 54, width: 1262, height: 447 })
+            .resize(245, 138, { fit: "fill" })
+            .modulate({ brightness: 0.75 })
+            .flop(Boolean(j))
+            .png()
+            .toBuffer();
+          body = await sharp({
+            create: {
+              width: bw + 118,
+              height: bh,
+              channels: 4,
+              background: "#00000000",
+            },
+          })
+            .composite([
+              {
+                input: blades,
+                left: j ? 0 : bw - 127,
+                top: Math.round(bh * 0.4),
+              },
+              { input: body, left: j ? 118 : 0, top: 0 },
+            ])
+            .png()
+            .toBuffer();
+        }
         const rim = await sharp(body)
           .extractChannel(3)
           .erode(3)
