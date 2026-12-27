@@ -1,7 +1,7 @@
 const s = require("../../deepseek/hero-v2/tools/node_modules/sharp"),
   fs = require("fs");
-const root = "game/public/assets/aquarium/",
-  dir = root + "big/",
+const root = "concepts/aquarium/archive/",
+  dir = "game/public/assets/aquarium/big/",
   src = "concepts/aquarium/big/";
 const { border } = require("../../../game/public/assets/boss-fx/boss-fx.json");
 const layout = {
@@ -13,7 +13,7 @@ const layout = {
   lights: [],
   marks: [],
   arrow: { inset: 28, width: 24, height: 17, alphaMin: 0.6 },
-  edge: { depth: 40, alpha: 0.11 },
+  edge: { depth: 40, alpha: 0.2 },
 };
 const crop = (name, left, top, width, height) =>
   s(root + name + ".webp").extract({

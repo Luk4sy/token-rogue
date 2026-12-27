@@ -94,5 +94,10 @@ const dir = "game/public/assets/aquarium/big/",
       peak = Math.max(peak, sum / n);
     }
   console.log({ mean: total / 3392 / 2048, peakBlock: peak });
-  assert(total / 3392 / 2048 <= 0.18 && layout.edge.alpha <= 0.15);
+  assert(total / 3392 / 2048 <= 0.18);
+  const { channels } = await s(dir + "edge.webp").stats();
+  const textureAlpha = channels[3].max / 255;
+  const effectiveAlpha = textureAlpha * layout.edge.alpha;
+  console.log({ textureAlpha, layerAlpha: layout.edge.alpha, effectiveAlpha });
+  assert(effectiveAlpha >= 0.1 && effectiveAlpha <= 0.15, "S11 边光实际峰值须在 10%～15% 之间");
 })();
