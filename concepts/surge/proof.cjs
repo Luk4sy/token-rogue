@@ -246,11 +246,14 @@ require("../deepseek/hero-v2/tools/common.cjs")(async (p, url) => {
             if (middle > 0) part("blade", cap, 0, 0, middle / 16, scale, alpha, tint);
             part("tip", length, 0, 0, -cap / 32, scale, alpha, tint);
           };
-          line(1.04, data.tiers[i].tint, 0.9);
-          line(0.7, null, 0.72);
+          line(i === 3 ? 0.96 : 1.04, data.tiers[i].tint, i === 3 ? 0.68 : 0.9);
+          line(i === 3 ? 0.78 : 0.7, null, 1);
         });
         tier("gem", i, x, y);
-        if (i === 3) draw("star", x - 6, y - 9);
+        if (i === 3) {
+          draw("star", x - 6, y - 9);
+          draw("star", X - 26, Y - 9, 0, 0.82);
+        }
       }
       paint({ c, draw, shot, spirit, mob, part, tier, stream, turret, orb, beam });
       result[name] = el.toDataURL().split(",")[1];

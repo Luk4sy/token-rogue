@@ -39,3 +39,7 @@ circles 给的是子图内像素坐标，边界以像素格边计，采样点为
 核对图从 gameContent 读取水爆 70 与四阶水弹 7，绿色线标出真实圆边。外圈水刺向内收，圆外没有非透明像素。
 
 仓库根目录执行 node concepts/surge/pack.cjs 导出，node concepts/surge/verify.cjs 检查图集、引用、圆边与水刀接缝。将 HERO_DEV 指向本地 Vite 地址，带尾斜杠，运行 node concepts/surge/proof.cjs 重建截图。依赖沿用 concepts/deepseek/hero-v2/tools。动态效果、帧率、真实事件顺序及游戏加载仍待动作岗位验证。
+
+### 红阶射线的叠色次序
+
+tip 和 blade 的刀身保持原图青白，白色 tint、alpha 1。只染色后方的轮廓副本。红阶示意中后层纵向比例 0.96、颜色 #fb5660、alpha 0.68，前层纵向比例 0.78，单侧露出约 0.63 逻辑像素。两层长度相同。两端金星复用 whales 的 star。不要给整个射线容器加红色 tint。炮台、鲸鱼和回旋鱼也仅染 _rim，水泡弹保持青蓝。
