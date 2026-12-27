@@ -858,6 +858,8 @@
   gap: 3px;
   height: 34px;
   padding: 4px 10px;
+  min-width: 0;
+  overflow: hidden;
 }
 
 .ui-boss-head {
@@ -869,9 +871,17 @@
   font-weight: 800;
   line-height: 1.1;
   white-space: nowrap;
+  min-width: 0;
+}
+
+.ui-boss-name {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 
 .ui-boss-hp {
+  flex-shrink: 0;
   font-variant-numeric: tabular-nums;
   color: #f8fafc;
 }
@@ -1556,6 +1566,25 @@
     padding: 0 7px;
     gap: 4px;
     font-size: 12px;
+  }
+
+  .ui-hud-bottom {
+    grid-template-columns: auto minmax(0, 1fr);
+    gap: 8px;
+  }
+
+  .ui-boss-list {
+    justify-self: end;
+    width: 100%;
+  }
+
+  .ui-boss-list.is-twins {
+    width: min(560px, 100%);
+    gap: 8px;
+  }
+
+  .ui-boss-bar {
+    padding: 4px 8px;
   }
 
   .ui-shop {
