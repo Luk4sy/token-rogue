@@ -58,10 +58,6 @@ export class HeroMotion {
 
   aim = 0;
   rear = false;
-  fromBehind = false;
-  shotX = 0;
-  shotY = 0;
-  shotKind = "";
   shotAngle = 0;
   shotAge = Infinity;
   fire = 0;
@@ -142,10 +138,6 @@ export class HeroMotion {
       }
       if (e.type === "weapon_fired" && e.weaponId !== "mini_turret" && this.shotAge >= 110) {
         this.shotAngle = Math.atan2(e.targetY - e.y, e.targetX - e.x);
-        this.fromBehind = Math.cos(this.shotAngle) * this.flip > 0.12;
-        this.shotX = e.x;
-        this.shotY = e.y;
-        this.shotKind = e.weaponId;
         this.shotAge = 0;
         this.released = false;
         // 手已经伸着时只轻轻一缩，连发像连续推掌。

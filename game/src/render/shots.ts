@@ -1,0 +1,185 @@
+import { Container, type Sprite } from "pixi.js";
+import type { DeepReadonly, EntityId, ProjectileKind, ProjectileState, RenderFrame, Tier } from "../contract/types";
+import { bodyEdge, Launch } from "./launch";
+import type { PartAtlas } from "./partAtlas";
+import { Trim } from "./trim";
+
+type Flying = DeepReadonly<ProjectileState>;
+
+/** 一颗友方弹丸的画面。原点是真实圆心，内部按红阶大小画，再用真实半径缩放。 */
+export abstract class Shot {
+  readonly view = new Container();
+  /** 朝飞行方向，不跟身体打转。 */
+  protected readonly flow = new Container();
+  protected readonly trim: Trim;
+  abstract readonly kind: ProjectileKind;
+  /** 图按这个半径画。 */
+  protected abstract readonly drawn: number;
+  protected abstract readonly tail: number;
+  id: EntityId = -1;
+  heading = 0;
+  clock = 0;
+  x = 0;
+  y = 0;
+  radius = 0;
+  protected seed = 0;
+  protected flown = 0;
+  private readonly launch = new Launch();
+
+  constructor(atlas: PartAtlas) {
+    this.trim = new Trim(atlas);
+  }
+
+  protected abstract readonly rims: readonly Sprite[];
+
+  begin(shot: Flying, x: number, y: number, bodyX: number, bodyY: number) {
+    this.id = shot.id;
+    this.seed = (shot.id * 0.61803399) % 1;
+    this.clock = this.flown = 0;
+    this.x = x;
+    this.y = y;
+    this.heading = Math.atan2(shot.vy, shot.vx);
+    this.trim.wear((shot.tier ?? 1) as Tier, this.rims);
+    const [ahead, edge] = this.clearance(x, y, bodyX, bodyY);
+    this.launch.begin(shot.returning ? Infinity : ahead, edge);
+  }
+
+  /** 真实位置沿飞行方向离身体中心多远，以及身体边缘在哪。 */
+  private clearance(x: number, y: number, bodyX: number, bodyY: number) {
+    const cos = Math.cos(this.heading),
+      sin = Math.sin(this.heading);
+    return [(x - bodyX) * cos + (y - bodyY) * sin, bodyEdge(this.heading) + 5] as const;
+  }
+
+  update(shot: Flying, x: number, y: number, bodyX: number, bodyY: number, dt: number) {
+    const travel = Math.hypot(x - this.x, y - this.y);
+    this.x = x;
+    this.y = y;
+    this.clock += dt;
+    this.flown += travel;
+    this.heading = Math.atan2(shot.vy, shot.vx);
+    this.radius = shot.radius;
+    const [ahead, edge] = this.clearance(x, y, bodyX, bodyY);
+    const push = shot.returning ? 0 : this.launch.offset(ahead, edge, travel, dt);
+    const cos = Math.cos(this.heading);
+    this.view.position.set(x + cos * push, y + Math.sin(this.heading) * push);
+    const out = Math.min(1, this.launch.out);
+    this.view.scale.set((shot.radius / this.drawn) * (0.35 + 0.65 * out * (2 - out)));
+    this.flow.rotation = this.heading;
+    // 往左飞时上下翻过来，肚子仍朝下。
+    this.flow.scale.y = cos < 0 ? -1 : 1;
+    this.trim.draw(this.clock, this.seed, this.tail, this.drawn, this.flown);
+    this.pose(shot, dt);
+  }
+
+  protected abstract pose(shot: Flying, dt: number): void;
+}
+
+/** 小鲸鱼：尾鳍拍水，身体跟着反向扭，胸鳍慢半拍划。 */
+export class Dart extends Shot {
+  readonly kind = "whale";
+  protected readonly drawn = 14;
+  protected readonly tail = 16;
+  protected readonly rims: Sprite[];
+  private readonly body = new Container();
+  /** 尾、身、鳍，各带一片剪影。 */
+  private readonly pairs: [Sprite, Sprite][];
+
+  constructor(atlas: PartAtlas) {
+    super(atlas);
+    const pose = atlas.pose("whale_gun");
+    this.rims = pose.map(({ part }) => atlas.sprite(part + "_rim"));
+    const inks = pose.map(({ part }) => atlas.sprite(part));
+    // 剪影全部垫在最下面，关节处才不露边。
+    this.body.addChild(...this.rims, ...inks);
+    this.pairs = this.rims.map((rim, i) => [rim, inks[i]!]);
+    pose.forEach(({ x, y }, i) => this.pairs[i]!.forEach((s) => s.position.set(x, y)));
+    this.flow.addChild(this.trim.behind, this.body, this.trim.front);
+    this.view.addChild(this.flow);
+  }
+
+  protected pose() {
+    const beat = this.clock * 0.027 + this.seed * 6.28;
+    const turns = [0.5 * Math.sin(beat), 0, 0.45 * Math.sin(beat - 1.3) + 0.12];
+    this.body.rotation = -0.1 * Math.sin(beat - 0.5);
+    this.body.y = 0.9 * Math.sin(beat - 0.9);
+    this.pairs.forEach((pair, i) => pair.forEach((s) => (s.rotation = turns[i]!)));
+  }
+}
+
+type Maker = (atlas: PartAtlas) => Shot;
+
+/** 场上的友方弹丸：按编号认领，离场归还复用。 */
+export class Shots {
+  readonly view = new Container();
+  readonly live = new Map<EntityId, Shot>();
+  /** 本帧刚消失的，命中事件要用它们的方向。 */
+  readonly gone: Shot[] = [];
+  private readonly spare = new Map<ProjectileKind, Shot[]>();
+  private runId = -1;
+
+  constructor(
+    private readonly atlas: PartAtlas,
+    private readonly makers: Partial<Record<ProjectileKind, Maker>>,
+  ) {}
+
+  handles(kind: ProjectileKind) {
+    return kind in this.makers;
+  }
+
+  /** 已建对象数，用来核对反复重开时不增长。 */
+  get size() {
+    return this.live.size + this.gone.length + [...this.spare.values()].reduce((n, list) => n + list.length, 0);
+  }
+
+  private release(shot: Shot) {
+    shot.view.visible = false;
+    const list = this.spare.get(shot.kind);
+    if (list) list.push(shot);
+    else this.spare.set(shot.kind, [shot]);
+  }
+
+  update({ state, events, alpha, deltaMs }: RenderFrame, bodyX: number, bodyY: number) {
+    for (const shot of this.gone.splice(0)) this.release(shot);
+    if (state.runId !== this.runId || events.some((e) => e.type === "run_started")) {
+      for (const shot of this.live.values()) this.release(shot);
+      this.live.clear();
+      this.runId = state.runId;
+    }
+    const dt = state.phase === "paused" ? 0 : Math.min(50, Math.max(0, deltaMs));
+    const present = new Set<EntityId>();
+    for (const p of state.projectiles) {
+      const make = this.makers[p.kind];
+      if (!make || p.faction !== "player") continue;
+      present.add(p.id);
+      const x = p.prevX + (p.x - p.prevX) * alpha,
+        y = p.prevY + (p.y - p.prevY) * alpha;
+      let shot = this.live.get(p.id);
+      if (!shot) {
+        shot = this.spare.get(p.kind)?.pop();
+        if (!shot) this.view.addChild((shot = make(this.atlas)).view);
+        shot.view.visible = true;
+        shot.begin(p, x, y, bodyX, bodyY);
+        this.live.set(p.id, shot);
+      }
+      shot.update(p, x, y, bodyX, bodyY, dt);
+    }
+    for (const [id, shot] of this.live) {
+      if (present.has(id)) continue;
+      this.live.delete(id);
+      shot.view.visible = false;
+      this.gone.push(shot);
+    }
+  }
+
+  /** 打中 (x, y) 的那颗弹丸，找不到返回 undefined。 */
+  striker(kind: ProjectileKind, x: number, y: number) {
+    let best: Shot | undefined,
+      near = 90;
+    for (const shot of [...this.gone, ...this.live.values()]) {
+      const d = shot.kind === kind ? Math.hypot(shot.x - x, shot.y - y) : Infinity;
+      if (d < near) [near, best] = [d, shot];
+    }
+    return best;
+  }
+}

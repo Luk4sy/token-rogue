@@ -1,9 +1,12 @@
 import { Aquarium, orbScale } from "./aquarium";
 import { Danger } from "./danger";
 import { HeroRig } from "./heroRig";
+import { leanBody } from "./launch";
 import { isMob } from "./mobAtlas";
 import { Mobs } from "./mobs";
 import { type Hero, PlainHero } from "./plainHero";
+import { Dart, Shots } from "./shots";
+import { WaterFx } from "./waterFx";
 import { Application, BitmapText, Container, Graphics, Sprite, type Texture } from "pixi.js";
 import type {
   DeepReadonly,
@@ -171,6 +174,8 @@ export function createPixiStage(options: PixiStageOptions = {}): StageRenderer {
   let playerProjPool: SpritePool | null = null;
   let beamGraphic: Graphics | null = null;
   let mobs: Mobs | null = null;
+  let shots: Shots | null = null;
+  let water: WaterFx | null = null;
   let enemyPool: SpritePool | null = null;
   let enemyOverlayPool: SpritePool | null = null;
   let weaponSprites: Sprite[] = [];
@@ -496,22 +501,8 @@ export function createPixiStage(options: PixiStageOptions = {}): StageRenderer {
     }
   };
 
-  // 只调整本次施法对应的友方弹丸，短暂从掌前出水，再与引擎轨迹汇合。
-  // 通过出生点和方向关联，已在飞行的弹丸、炮台、回程及所有敌弹不变。
-  let launchId = -1;
-  let originX=0,originY=0;
   const renderProjectiles = (state: DeepReadonly<GameState>, alpha: number) => {
     if (!playerProjPool || !enemyProjPool || !textures) return;
-    const motion=hero?.motion;
-    if(motion?.shotAge===0) {
-      launchId=-1;
-      for(const shot of state.projectiles) {
-        if(shot.sourceWeapon!==motion.shotKind || shot.returning || shot.faction!=="player")continue;
-        if(Math.hypot(shot.prevX-motion.shotX,shot.prevY-motion.shotY)>30)continue;
-        const dot=shot.vx*Math.cos(motion.shotAngle)+shot.vy*Math.sin(motion.shotAngle);
-        if(dot>Math.hypot(shot.vx,shot.vy)*.995) launchId=Math.max(launchId,shot.id);
-      }
-    }
     playerProjPool.begin();
     enemyProjPool.begin();
 
@@ -519,18 +510,9 @@ export function createPixiStage(options: PixiStageOptions = {}): StageRenderer {
       state.projectiles.length > CROWDED_PROJECTILE_THRESHOLD ? CROWDED_PLAYER_SHOT_ALPHA : 0.96;
 
     for (const shot of state.projectiles) {
-      let x = lerp(shot.prevX, shot.x, alpha);
-      let y = lerp(shot.prevY, shot.y, alpha);
-      if (hero && motion && shot.id===launchId && shot.faction==="player" && !shot.returning && motion.shotAge<180 && hero.bodyActive && !motion.fromBehind) {
-        const t=Math.max(0,(motion.shotAge-50)/130);
-        if (motion.shotAge<=70) {
-          originX=hero.view.x+hero.running.palmX+Math.cos(motion.shotAngle)*12;
-          originY=hero.view.y+hero.running.palmY+Math.sin(motion.shotAngle)*12;
-        }
-        if (motion.shotAge<50) continue;
-        x=lerp(originX,x,t)+Math.sin(t*Math.PI)*8*Math.cos(motion.shotAngle);
-        y=lerp(originY,y,t)+Math.sin(t*Math.PI)*8*Math.sin(motion.shotAngle);
-      }
+      if (shot.faction === "player" && shots?.handles(shot.kind)) continue;
+      const x = lerp(shot.prevX, shot.x, alpha);
+      const y = lerp(shot.prevY, shot.y, alpha);
 
       if (shot.faction === "enemy") {
         if (shot.kind === "enemy_star") {
@@ -990,6 +972,12 @@ export function createPixiStage(options: PixiStageOptions = {}): StageRenderer {
 
       const playerProjLayer = new Container();
       playerProjPool = new SpritePool(playerProjLayer, textures.whaleShots[0], 128);
+      if (textures.whales) {
+        shots = new Shots(textures.whales, { whale: (atlas) => new Dart(atlas) });
+        water = new WaterFx(textures.whales, shots);
+        fx.wetHits.add("whale_gun");
+        playerProjLayer.addChild(shots.view);
+      }
 
       const beamLayer = new Container();
       beamGraphic = new Graphics();
@@ -1029,6 +1017,7 @@ export function createPixiStage(options: PixiStageOptions = {}): StageRenderer {
       // 战斗粒子与冲击波（含 Boss 击杀特效：严格置于判定点与敌弹之下，绝不挡弹幕）
       const fxParticleLayer = new Container();
       if (mobs) fxParticleLayer.addChild(mobs.fx.view);
+      if (water) fxParticleLayer.addChild(water.view);
       shockwavePool = new SpritePool(fxParticleLayer, textures.shockwaveRing, MAX_SHOCKWAVES);
       particlePool = new SpritePool(fxParticleLayer, textures.particleDot, MAX_PARTICLES);
 
@@ -1105,6 +1094,9 @@ export function createPixiStage(options: PixiStageOptions = {}): StageRenderer {
       renderTurrets(state, alpha);
       renderPlayer(frame, playerX, playerY);
       renderProjectiles(state, alpha);
+      if (hero) leanBody(hero.motion.lean.value);
+      shots?.update(frame, playerX, playerY);
+      water?.play(frame, playerX, playerY);
       renderBeamsAndExplosions();
       mobs?.update(frame, playerX, playerY);
       renderEnemies(state, alpha, playerX, playerY);
@@ -1153,6 +1145,8 @@ export function createPixiStage(options: PixiStageOptions = {}): StageRenderer {
       playerProjPool = null;
       beamGraphic = null;
       mobs = null;
+      shots = null;
+      water = null;
       enemyPool = null;
       enemyOverlayPool = null;
       weaponSprites = [];

@@ -1,4 +1,4 @@
-import type { EnemyId, EntityId, RenderFrame, Tier } from "../contract/types";
+import type { EnemyId, EntityId, RenderFrame, Tier, WeaponId } from "../contract/types";
 import { WEAPON_SLOT_COUNT } from "../contract/types";
 import { getTwinColor, isBossEnemy } from "./visualModel";
 
@@ -111,6 +111,8 @@ export class FxSystem {
 
   /** 杂兵击杀用菱形和圆环代替。有杂兵图集时关掉，由碎片和水花表现。 */
   simpleKills = true;
+  /** 这些武器的命中已由水花零件表现，不再撒圆点。 */
+  readonly wetHits = new Set<WeaponId>();
 
   shakeMagnitude = 0;
   shakeX = 0;
@@ -262,7 +264,7 @@ export class FxSystem {
             ev.crit ? "crit" : "normal",
             stagger.driftVx,
           );
-          const count = ev.crit ? 6 : 3;
+          const count = this.wetHits.has(ev.weaponId) ? 0 : ev.crit ? 6 : 3;
           for (let i = 0; i < count; i++) {
             const angle = Math.random() * Math.PI * 2;
             const speed = (ev.crit ? 115 : 80) + Math.random() * 95;
