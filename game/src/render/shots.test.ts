@@ -4,7 +4,7 @@ import { describe, expect, it } from "vitest";
 import type { GameEvent, GameState, ProjectileState, RenderFrame } from "../contract/types";
 import { bodyEdge, Launch } from "./launch";
 import { PartAtlas } from "./partAtlas";
-import { Dart, Shots } from "./shots";
+import { Ball, Dart, Shots } from "./shots";
 import { MAX_WATER, WaterFx } from "./waterFx";
 
 const data = JSON.parse(readFileSync("public/assets/whales/whales.json", "utf8"));
@@ -14,7 +14,7 @@ export const flying = (id: number, vx: number, vy: number, o: Partial<Projectile
   ({ id, kind: "whale", faction: "player", x: 600, y: 380, prevX: 600, prevY: 380, vx, vy, radius: 10, tier: 1, returning: false, ...o }) as ProjectileState;
 
 function world(projectiles: ProjectileState[]) {
-  const shots = new Shots(atlas, { whale: (a) => new Dart(a) });
+  const shots = new Shots(atlas, { whale: (a) => new Dart(a), boomerang: (a) => new Ball(a) });
   const fx = new WaterFx(atlas, shots);
   const state = { runId: 1, phase: "playing", projectiles, enemies: [] as unknown[] };
   const show = (deltaMs: number, events: GameEvent[] = [], alpha = 1) => {
@@ -126,5 +126,30 @@ describe("小鲸鱼", () => {
       expect(shots.view.children.length).toBe(40);
     }
     expect(fx.view.children.length).toBe(MAX_WATER);
+  });
+});
+
+describe("回旋大肥鱼", () => {
+  const spin = (hz: number) => {
+    const p = flying(5, 380, 0, { kind: "boomerang", radius: 30, tier: 4 });
+    const { shots, fx, show } = world([p]);
+    const hit = { type: "enemy_hit", id: 1, enemyId: "popup_bug", x: 620, y: 380, damage: 1, crit: false, weaponId: "boom_whale", tier: 4 } as GameEvent;
+    let rings = 0;
+    for (let i = 0; i <= hz; i++) {
+      if (i === hz / 2) {
+        p.returning = true;
+        p.vx = -460;
+      }
+      const strike = i === hz / 4 || i === (hz * 3) / 4;
+      const before = fx.active.length;
+      show(i ? 1000 / hz : 0, strike ? [hit] : []);
+      if (strike) rings += Number(fx.active.length > before);
+    }
+    return { rings, end: JSON.parse(shape(shots.live.get(5)!.view)) as number[] };
+  };
+  it("去回各拍出一圈水环，60、120、180Hz 转到同一角度", () => {
+    const [a, b, c] = [60, 120, 180].map(spin);
+    expect(a!.rings).toBe(2);
+    for (const other of [b!, c!]) other.end.forEach((v, i) => expect(Math.abs(v - a!.end[i]!)).toBeLessThan(0.12));
   });
 });

@@ -28,14 +28,18 @@ export class WaterFx extends Pieces {
     this.base.y = bodyY;
     this.update(state.phase === "paused" ? 0 : Math.min(50, Math.max(0, deltaMs)));
     for (const e of events.slice(start + 1)) {
-      if (e.type === "weapon_fired" && e.weaponId === "whale_gun") this.jet(Math.atan2(e.targetY - e.y, e.targetX - e.x), e.tier);
+      if (e.type === "weapon_fired" && (e.weaponId === "whale_gun" || e.weaponId === "boom_whale"))
+        this.jet(Math.atan2(e.targetY - e.y, e.targetX - e.x), e.tier);
       if (e.type !== "enemy_hit") continue;
-      if (e.weaponId === "whale_gun") {
-        const shot = this.shots.striker("whale", e.x, e.y);
-        const angle = shot ? shot.heading : Math.atan2(e.y - bodyY, e.x - bodyX);
-        const depth = 0.55 * (state.enemies.find((m) => m.id === e.id)?.radius ?? 15);
-        this.slap(e.x - Math.cos(angle) * depth, e.y - Math.sin(angle) * depth, angle, 0.95 + 0.12 * e.tier);
-      }
+      if (e.weaponId !== "whale_gun" && e.weaponId !== "boom_whale") continue;
+      const boom = e.weaponId === "boom_whale";
+      const shot = this.shots.striker(boom ? "boomerang" : "whale", e.x, e.y);
+      const angle = shot ? shot.heading : Math.atan2(e.y - bodyY, e.x - bodyX);
+      const depth = 0.55 * (state.enemies.find((m) => m.id === e.id)?.radius ?? 15);
+      const x = e.x - Math.cos(angle) * depth,
+        y = e.y - Math.sin(angle) * depth;
+      if (boom) this.ring(x, y, angle, 0.72 + 0.07 * e.tier, e.id);
+      else this.slap(x, y, angle, 0.95 + 0.12 * e.tier);
     }
   }
 
@@ -66,6 +70,17 @@ export class WaterFx extends Pieces {
       const a = back + side * 1.1;
       this.add("bubble", {
         x, y, vx: Math.cos(a) * 170, vy: Math.sin(a) * 170, gravity: 240, from: 0.55 * size, to: 0.2, life: 240, fade: 0.6,
+      });
+    }
+  }
+
+  /** 大肥鱼拍中：一圈水环荡开。去程、回程各命中一次，就各有一圈。 */
+  ring(x: number, y: number, angle: number, size: number, seed: number) {
+    this.add("ring", { x, y, angle: seed * 2.4, spin: 1.6, from: 0.4 * size, to: 1.1 * size, life: 250, fade: 0.35 });
+    for (const side of [-1, 1]) {
+      const a = angle + side * 1.5;
+      this.add("bubble", {
+        x, y, vx: Math.cos(a) * 210, vy: Math.sin(a) * 210, gravity: 200, from: 0.8 * size, to: 0.2, life: 260, fade: 0.6,
       });
     }
   }

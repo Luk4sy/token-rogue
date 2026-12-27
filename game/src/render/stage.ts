@@ -5,7 +5,7 @@ import { leanBody } from "./launch";
 import { isMob } from "./mobAtlas";
 import { Mobs } from "./mobs";
 import { type Hero, PlainHero } from "./plainHero";
-import { Dart, Shots } from "./shots";
+import { Ball, Dart, Shots } from "./shots";
 import { WaterFx } from "./waterFx";
 import { Application, BitmapText, Container, Graphics, Sprite, type Texture } from "pixi.js";
 import type {
@@ -973,9 +973,9 @@ export function createPixiStage(options: PixiStageOptions = {}): StageRenderer {
       const playerProjLayer = new Container();
       playerProjPool = new SpritePool(playerProjLayer, textures.whaleShots[0], 128);
       if (textures.whales) {
-        shots = new Shots(textures.whales, { whale: (atlas) => new Dart(atlas) });
+        shots = new Shots(textures.whales, { whale: (atlas) => new Dart(atlas), boomerang: (atlas) => new Ball(atlas) });
         water = new WaterFx(textures.whales, shots);
-        fx.wetHits.add("whale_gun");
+        fx.wetHits.add("whale_gun").add("boom_whale");
         playerProjLayer.addChild(shots.view);
       }
 
