@@ -998,6 +998,7 @@ export function createPixiStage(options: PixiStageOptions = {}): StageRenderer {
       const enemyLayer = new Container();
       if (textures.mobs) {
         mobs = new Mobs(textures.mobs);
+        fx.simpleKills = false;
         enemyLayer.addChild(mobs.view);
       }
       enemyPool = new SpritePool(enemyLayer, textures.popupBug, 72);

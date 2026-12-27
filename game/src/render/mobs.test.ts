@@ -3,8 +3,8 @@ import { readFileSync } from "node:fs";
 import { beforeAll, describe, expect, it } from "vitest";
 import type { EnemyState, GameEvent, GameState, RenderFrame } from "../contract/types";
 import { MobAtlas, type MobId } from "./mobAtlas";
-import { MAX_PIECES, WATERLINE } from "./mobFx";
-import { type Mob, Mobs, paddle, RISE_MS, Slime, Turret } from "./mobs";
+import { KILL_MS, MAX_PIECES, WATERLINE } from "./mobFx";
+import { Bug, type Mob, Mobs, paddle, RISE_MS, Slime, Turret } from "./mobs";
 
 const data = JSON.parse(readFileSync("public/assets/mobs/mobs.json", "utf8"));
 const RADIUS: Record<MobId, number> = { popup_bug: 15, fat_slime: 24, ad_turret: 18 };
@@ -205,5 +205,59 @@ describe("杂兵离场", () => {
     expect(mobs.fx.active.some((p) => p.sprite.texture.frame.y === data.parts.burst.top)).toBe(false);
     for (let i = 0; i < 40; i++) show(16);
     expect(mobs.size).toBe(1);
+  });
+});
+
+describe("击杀与开火特效", () => {
+  const named = (mobs: Mobs, test: RegExp) =>
+    mobs.fx.active.filter((p) =>
+      Object.entries(data.parts as Record<string, { left: number; top: number }>).some(
+        ([name, r]) => test.test(name) && r.left === p.sprite.texture.frame.x && r.top === p.sprite.texture.frame.y,
+      ),
+    ).length;
+
+  it.each([
+    ["popup_bug", 6],
+    ["fat_slime", 2],
+    ["ad_turret", 2],
+  ] as const)("%s 碎成 %i 块弹窗碎片，0.35 秒内消失", (kind, shards) => {
+    const e = enemy(1, kind);
+    const { mobs, state, show } = world([e]);
+    for (let i = 0; i < 60; i++) show(16);
+    state.enemies = [];
+    show(0, [killed(e)]);
+    expect(named(mobs, /^shard/)).toBe(shards);
+    expect(named(mobs, /^burst$/)).toBe(1);
+    expect(mobs.live.size).toBe(0);
+    for (let t = 0; t < KILL_MS; t += 10) show(10);
+    expect(mobs.fx.active).toHaveLength(0);
+  });
+
+  it("碎片轨迹与刷新率无关", () => {
+    const spots = [60, 120, 180].map((hz) => {
+      const e = enemy(3, "popup_bug");
+      const { mobs, state, show } = world([e]);
+      state.enemies = [];
+      show(0, [killed(e)]);
+      for (let i = 0; i < hz / 5; i++) show(1000 / hz);
+      return mobs.fx.active.map((p) => [p.sprite.x, p.sprite.y]).flat();
+    });
+    for (const list of spots.slice(1)) list.forEach((v, i) => expect(v).toBeCloseTo(spots[0]![i]!, 3));
+  });
+
+  it("重开后没有残留碎片", () => {
+    const e = enemy(1, "ad_turret");
+    const { mobs, state, show } = world([e]);
+    show(16, [killed(e)]);
+    state.runId = 2;
+    state.enemies = [];
+    show(16);
+    expect(mobs.fx.active).toHaveLength(0);
+  });
+
+  it("虫有六条腿，炮台有三条腿", () => {
+    const atlas = new MobAtlas(data, Texture.WHITE.source);
+    expect(new Bug(atlas).legs).toHaveLength(6);
+    expect(new Turret(atlas).legs).toHaveLength(3);
   });
 });

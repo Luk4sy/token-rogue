@@ -288,6 +288,7 @@ export class Turret extends Mob {
   readonly recoil = new Spring(30, 0.34);
   private readonly mount: { x: number; y: number };
   private readonly rest: { x: number; y: number };
+  private readonly muzzle: number;
   /** 喇叭朝向，弧度。 */
   aim = 0;
   private firedMs = 0;
@@ -301,6 +302,7 @@ export class Turret extends Mob {
     const pose = atlas.pose("turret_move");
     this.mount = pose.find((p) => p.part === "horn")!;
     this.rest = pose.find((p) => p.part === "base")!;
+    this.muzzle = atlas.joint("horn", "muzzle").x;
     this.view.addChild(...this.legs.map((l) => l.node), this.base, this.horn, this.glow);
   }
 
@@ -311,11 +313,15 @@ export class Turret extends Mob {
     this.recoil.value = this.recoil.speed = 0;
   }
 
-  /** 沿真实弹道方向开火。 */
+  /** 沿真实弹道方向开火，返回喇叭口的位置。 */
   fire(angle: number) {
     this.aim = angle;
     this.firedMs = 90;
     this.recoil.kick(1);
+    return {
+      x: this.x + this.mount.x + Math.cos(angle) * this.muzzle,
+      y: this.y + this.mount.y + Math.sin(angle) * this.muzzle,
+    };
   }
 
   protected pose(e: DeepReadonly<EnemyState>, dt: number, alpha: number, target: number) {
@@ -434,6 +440,7 @@ export class Mobs {
     for (const event of events.slice(start + 1)) {
       if (event.type !== "enemy_killed" || !isMob(event.enemyId)) continue;
       const mob = this.live.get(event.id);
+      this.fx.kill(event.enemyId, event.x, event.y, fract(event.id * 0.61803399), mob instanceof Turret ? mob.aim || 0 : 0);
       if (mob) this.release(mob);
       this.live.delete(event.id);
     }
@@ -454,7 +461,8 @@ export class Mobs {
         if (event.type === "enemy_hit" && event.id === e.id) mob.hit(playerX, playerY);
         if (event.type === "enemy_fired" && event.id === e.id && mob instanceof Turret) {
           const angle = shotAngle(state, event.x, event.y) ?? Math.atan2(playerY - event.y, playerX - event.x);
-          mob.fire(angle);
+          const mouth = mob.fire(angle);
+          this.fx.shout(mouth.x, mouth.y, angle);
         }
       }
       const wasRising = mob.view.parent === this.rising;
