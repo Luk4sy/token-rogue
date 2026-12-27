@@ -55,7 +55,10 @@ body 的 pivot 是 (580,831)，缩放 110/1222。Running 的两个容器置于 (
 T=concepts/deepseek/hero-v2/tools
 HTTPS_PROXY=http://127.0.0.1:7890 HTTP_PROXY=http://127.0.0.1:7890 npm ci --prefix "$T" --no-audit --no-fund
 for task in pack stand slices water; do node "$T/$task.cjs" || exit 1; done
-for group in hero orbit water; do diff -qr "game/public/assets/$group" ".cache/hero-v2/$group"; done
+for file in hero.json hero.png bent.png support.png blink.png calm.png shout.png stand.png surf.png; do
+  cmp "$T/../atlas-old/$file" ".cache/hero-v2/hero/$file" || exit 1
+done
+for group in orbit water; do diff -qr "game/public/assets/$group" ".cache/hero-v2/$group"; done
 ```
 
 另开终端在 game 中运行 `npm run dev -- --host 127.0.0.1 --port 61650 --strictPort`。若端口已用，改用空闲端口并同步下方地址。所有网址保留末尾斜线。
@@ -64,23 +67,23 @@ for group in hero orbit water; do diff -qr "game/public/assets/$group" ".cache/h
 T=concepts/deepseek/hero-v2/tools
 export HERO_DEV=http://127.0.0.1:61650/
 export HERO_PREVIEW=http://127.0.0.1:57759/
-node "$T/measure.cjs"
+# measure.cjs 和 check-rig.js 已停用，旧骨骼私有字段不再适用。
 node "$T/capture.cjs" calm poise fire glide
 node "$T/zoom.cjs"
 node "$T/play.cjs"
 node "$T/stress.cjs"
 ```
 
-- measure 使用本目录 check-rig.js，真实 GameDriver 与引擎，伪随机输入 30 秒共 1800 帧，检查可见身体、手脚数量、透明度与宽度。整张滑行图按一个完整人计。再以模拟 60 和 120 Hz 的时间戳各取 300 帧，记录膝、手、头发代表顶点的世界坐标到 CSV。测试依赖当前私有字段与网格拓扑。整体镜像会带来单帧世界坐标大位移，零重复不代表零跳变。没有实测物理 120 Hz 显示器。
+- 【旧版，已停用】measure 使用本目录 check-rig.js，真实 GameDriver 与引擎，伪随机输入 30 秒共 1800 帧，检查可见身体、手脚数量、透明度与宽度。整张滑行图按一个完整人计。再以模拟 60 和 120 Hz 的时间戳各取 300 帧，记录膝、手、头发代表顶点的世界坐标到 CSV。测试依赖当前私有字段与网格拓扑。整体镜像会带来单帧世界坐标大位移，零重复不代表零跳变。没有实测物理 120 Hz 显示器。
 - capture 也支持 unified、run-fire、orbit、hit、celebrate、death、victory。每个名字对应一个逐帧 PNG 目录和一份 60 fps MP4。zoom 读取前述四组帧并导出四倍检查图。不可把试验录像视为真人游玩结果。
 - play 在正式入口按键实测。stress 在 1280×720、DPR 2 Chrome 中对 stress 场景采集 30 秒 RAF 间隔，并保存 bullets 灰度图。sharpness 用 HERO_BASE 指向旧版 Vite 开发服务，与 HERO_DEV 比较两种分辨率和两种 DPR 的待机、跑步。
 - 当前仍需独立验证重开后显存、贴边阵亡、商店合成跨波播放、后四动作与最新素材。开场页底图属于后批次，纯静态服务请求 title_bg.webp 可能返回 404，界面走默认背景。未修改 UI。
 
-## 候选精简图集（尚未接入）
+## 运行图集与旧素材归档
 
-游戏目录 hero/compact.png 配 compact.json。新图为 1424×1372，PNG 2,399,072 字节，JSON 12,520 字节，合计 2,411,592 字节。按 RGBA8 × 4/3 估算完整 mipmap 约 10.42 MB（9.94 MiB）。旧十张 PNG 共 4,046,019 字节，约 14.63 MB（13.96 MiB）。两组只应加载一组。当前保留旧文件和原有加载方式。
+游戏目录 hero/compact.png 配 compact.json。新图为 1424×1372，PNG 2,399,072 字节，JSON 12,520 字节，合计 2,411,592 字节。按 RGBA8 × 4/3 估算完整 mipmap 约 10.42 MB（9.94 MiB）。旧十张 PNG 共 4,046,019 字节，约 14.63 MB（13.96 MiB）。运行时只加载 compact。其余源件见 [atlas-old](atlas-old/)，其中 hit.png、reactions.json、reactions.png 不由上面四个脚本生成。
 
-根目录执行 node concepts/deepseek/hero-v2/tools/compact.cjs，逐行复制原 RGBA 到新位置，无缩放无旋转。重新解码后逐件与旧图逐通道比较，30 件差异均为 0，含完全透明处的 RGB。脚本依赖本次提交所保留的旧素材。两套后发、尾巴、呆毛尺寸和关节一样，实测像素不同，因此保留两套。图集四边各留 3 像素。运行时请保留原 mipmap、过滤设置和网格局部坐标，注意 MeshPlane 子纹理 UV 要用图集内矩形，不要直接把整张图传给网格。
+根目录执行 node concepts/deepseek/hero-v2/tools/compact.cjs，逐行复制原 RGBA 到新位置，无缩放无旋转。重新解码后逐件与旧图逐通道比较，30 件差异均为 0，含完全透明处的 RGB。此命令读取 atlas-old/ 并覆盖运行图集，建议在独立工作树执行。两套后发、尾巴、呆毛尺寸和关节一样，实测像素不同，因此保留两套。图集四边各留 3 像素。运行时请保留原 mipmap、过滤设置和网格局部坐标，注意 MeshPlane 子纹理 UV 要用图集内矩形，不要直接把整张图传给网格。
 
 compact.json 的 parts 沿用旧裁切规则，mapping 提供下表映射。poses 完整保留 reactions.json，profile 单列在根节点，只含定位元数据。四张侧脸沿用 profile 的原件坐标。stand、surf 的 pivot 为原锚点的两倍，除以 2 仍是 (163,97)、(300,195)。support、bent 继续由 Skin.stand 顶点定位，无独立 pivot。旧 hero.png 的其他图像未收入，切换前请移除对这些旧纹理的加载依赖。
 
