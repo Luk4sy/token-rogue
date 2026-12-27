@@ -97,6 +97,8 @@ const ENEMY_TEXT_STAGGER_WINDOW_MS = 320;
 const ENEMY_TEXT_STAGGER_Y_STEP = 24;
 const ENEMY_TEXT_STAGGER_X_OFFSETS = [0, 20, -20, 30, -30] as const;
 
+const CRIT_LINE = 25;
+
 /** 纯表现特效状态（粒子、飘字、闪白、光束、爆破圈、Boss 击杀、波末撤走淡出、震屏），与 Pixi 解耦便于单测 */
 export class FxSystem {
   readonly particles: FxParticle[] = [];
@@ -111,7 +113,7 @@ export class FxSystem {
 
   /** 杂兵击杀用菱形和圆环代替。有杂兵图集时关掉，由碎片和水花表现。 */
   simpleKills = true;
-  /** 这些武器的命中已由水花零件表现，不再撒圆点。 */
+  /** 这些武器的命中已由水花零件表现，不再撒圆点。有图集时暴击一律用水刺。 */
   readonly wetHits = new Set<WeaponId>();
 
   shakeMagnitude = 0;
@@ -257,14 +259,20 @@ export class FxSystem {
         case "enemy_hit": {
           this.enemyFlashMs.set(ev.id, 95);
           const stagger = this.nextEnemyTextStagger(ev.id);
+          const textX = ev.x + stagger.offsetX + (Math.random() - 0.5) * 6;
+          let textY = ev.y - 18 + stagger.offsetY;
+          // 暴击数字更大，挤在一起时往上摞，最多摞四层。
+          if (ev.crit)
+            for (let i = 0; i < 4 && this.critNear(textX, textY); i++) textY -= CRIT_LINE;
           this.spawnFloatingText(
-            ev.x + stagger.offsetX + (Math.random() - 0.5) * 6,
-            ev.y - 18 + stagger.offsetY,
+            textX,
+            textY,
             ev.crit ? `${ev.damage}!` : `${ev.damage}`,
             ev.crit ? "crit" : "normal",
             stagger.driftVx,
           );
-          const count = this.wetHits.has(ev.weaponId) ? 0 : ev.crit ? 6 : 3;
+          const wet = ev.crit ? this.wetHits.size > 0 : this.wetHits.has(ev.weaponId);
+          const count = wet ? 0 : ev.crit ? 6 : 3;
           for (let i = 0; i < count; i++) {
             const angle = Math.random() * Math.PI * 2;
             const speed = (ev.crit ? 115 : 80) + Math.random() * 95;
@@ -579,6 +587,12 @@ export class FxSystem {
     if (this.beams.some((b) => b.active)) return true;
     if (this.explosions.some((ex) => ex.active)) return true;
     return false;
+  }
+
+  private critNear(x: number, y: number) {
+    return this.floatingTexts.some(
+      (t) => t.active && t.kind === "crit" && Math.abs(t.x - x) < 44 && Math.abs(t.y - y) < CRIT_LINE - 1,
+    );
   }
 
   private bumpShake(magnitude: number): void {

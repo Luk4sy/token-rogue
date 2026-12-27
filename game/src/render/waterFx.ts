@@ -5,6 +5,8 @@ import { Pieces } from "./pieces";
 import type { Shots } from "./shots";
 
 export const MAX_WATER = 256;
+/** 一帧里最多画几簇暴击水刺。 */
+const MAX_CRITS = 8;
 
 /** 主角武器的一次性水花：出手水柱、命中拍水。 */
 export class WaterFx extends Pieces {
@@ -27,10 +29,12 @@ export class WaterFx extends Pieces {
     this.base.x = bodyX;
     this.base.y = bodyY;
     this.update(state.phase === "paused" ? 0 : Math.min(50, Math.max(0, deltaMs)));
+    let crits = 0;
     for (const e of events.slice(start + 1)) {
       if (e.type === "weapon_fired" && (e.weaponId === "whale_gun" || e.weaponId === "boom_whale"))
         this.jet(Math.atan2(e.targetY - e.y, e.targetX - e.x), e.tier);
       if (e.type !== "enemy_hit") continue;
+      if (e.crit && crits++ < MAX_CRITS) this.spikes(e.x, e.y, Math.atan2(e.y - bodyY, e.x - bodyX), e.id);
       if (e.weaponId !== "whale_gun" && e.weaponId !== "boom_whale") continue;
       const boom = e.weaponId === "boom_whale";
       const shot = this.shots.striker(boom ? "boomerang" : "whale", e.x, e.y);
@@ -83,5 +87,19 @@ export class WaterFx extends Pieces {
         x, y, vx: Math.cos(a) * 210, vy: Math.sin(a) * 210, gravity: 200, from: 0.8 * size, to: 0.2, life: 260, fade: 0.6,
       });
     }
+  }
+
+  /** 暴击：三根水刺从击中处向外扎开，中间一颗金星。 */
+  spikes(x: number, y: number, angle: number, seed: number) {
+    const turn = ((seed * 0.61803399) % 1) * 0.5 - 0.25;
+    for (let i = 0; i < 3; i++) {
+      const a = angle + turn + (i - 1) * 0.62;
+      const cos = Math.cos(a),
+        sin = Math.sin(a);
+      this.add(`spike_${i + 1}`, {
+        x: x + cos * 9, y: y + sin * 9, vx: cos * 190, vy: sin * 190, drag: 9, angle: a, from: 0.6, to: 1.5, life: 230, fade: 0.55,
+      });
+    }
+    this.add("star", { x, y: y - 6, angle: turn, spin: 3, from: 0.6, to: 1.7, life: 200, fade: 0.5 });
   }
 }

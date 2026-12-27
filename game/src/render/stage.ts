@@ -886,8 +886,9 @@ export function createPixiStage(options: PixiStageOptions = {}): StageRenderer {
 
       const pop = t < 0.16 ? 0.72 + (t / 0.16) * 0.42 : 1.14 - Math.min(0.18, (t - 0.16) * 0.35);
       if (item.kind === "crit") {
-        label.tint = 0xfde047;
-        label.scale.set(0.95 * pop);
+        label.tint = 0xffd23f;
+        // 弹过头再缩回来，约 0.2 秒站稳。
+        label.scale.set(0.9 * (1 - Math.exp(-item.ageMs / 75) * Math.cos(item.ageMs * 0.03)));
       } else if (item.kind === "player_hit") {
         label.tint = 0xfb7185;
         label.scale.set(0.84 * pop);

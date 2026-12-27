@@ -365,4 +365,17 @@ describe("FxSystem 战斗特效与重开清空", () => {
     expect(fades.find((f) => f.enemyId === "grok_elite")).toBeDefined();
     expect(fades.find((f) => f.enemyId === "gemini_twin")?.bossIndex).toBe(1);
   });
+
+  it("挤在一起的怪同时吃暴击，数字往上摞开不重叠", () => {
+    const fx = new FxSystem();
+    fx.wetHits.add("whale_gun");
+    const events = [0, 1, 2, 3].map(
+      (i): GameEvent => ({ type: "enemy_hit", tier: 4, id: 70 + i, enemyId: "popup_bug", x: 650 + i * 5, y: 380, damage: 140, crit: true, weaponId: "whale_gun" }),
+    );
+    fx.update({ state: makeState(), events, alpha: 0, deltaMs: 0 }, 600, 380);
+    const texts = fx.floatingTexts.filter((t) => t.active);
+    expect(texts).toHaveLength(4);
+    for (const a of texts)
+      for (const b of texts) if (a !== b) expect(Math.abs(a.x - b.x) >= 44 || Math.abs(a.y - b.y) >= 24).toBe(true);
+  });
 });
