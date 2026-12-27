@@ -75,3 +75,45 @@ node "$T/stress.cjs"
 - capture 也支持 unified、run-fire、orbit、hit、celebrate、death、victory。每个名字对应一个逐帧 PNG 目录和一份 60 fps MP4。zoom 读取前述四组帧并导出四倍检查图。不可把试验录像视为真人游玩结果。
 - play 在正式入口按键实测。stress 在 1280×720、DPR 2 Chrome 中对 stress 场景采集 30 秒 RAF 间隔，并保存 bullets 灰度图。sharpness 用 HERO_BASE 指向旧版 Vite 开发服务，与 HERO_DEV 比较两种分辨率和两种 DPR 的待机、跑步。
 - 当前仍需独立验证重开后显存、贴边阵亡、商店合成跨波播放、后四动作与最新素材。开场页底图属于后批次，纯静态服务请求 title_bg.webp 可能返回 404，界面走默认背景。未修改 UI。
+
+## 候选精简图集（尚未接入）
+
+游戏目录 hero/compact.png 配 compact.json。新图为 1424×1372，PNG 2,399,072 字节，JSON 12,520 字节，合计 2,411,592 字节。按 RGBA8 × 4/3 估算完整 mipmap 约 10.42 MB（9.94 MiB）。旧十张 PNG 共 4,046,019 字节，约 14.63 MB（13.96 MiB）。两组只应加载一组。当前保留旧文件和原有加载方式。
+
+根目录执行 node concepts/deepseek/hero-v2/tools/compact.cjs，逐行复制原 RGBA 到新位置，无缩放无旋转。重新解码后逐件与旧图逐通道比较，30 件差异均为 0，含完全透明处的 RGB。脚本依赖本次提交所保留的旧素材。两套后发、尾巴、呆毛尺寸和关节一样，实测像素不同，因此保留两套。图集四边各留 3 像素。运行时请保留原 mipmap、过滤设置和网格局部坐标，注意 MeshPlane 子纹理 UV 要用图集内矩形，不要直接把整张图传给网格。
+
+compact.json 的 parts 沿用旧裁切规则，mapping 提供下表映射。poses 完整保留 reactions.json，profile 单列在根节点，只含定位元数据。四张侧脸沿用 profile 的原件坐标。stand、surf 的 pivot 为原锚点的两倍，除以 2 仍是 (163,97)、(300,195)。support、bent 继续由 Skin.stand 顶点定位，无独立 pivot。旧 hero.png 的其他图像未收入，切换前请移除对这些旧纹理的加载依赖。
+
+| 旧文件 / 部件 | compact.json 新键 | compact.png 左、上、宽、高 |
+| --- | --- | --- |
+| hero.png / profile | profile | 只用定位 |
+| hero.png/hair_back | parts.side_hair_back | 609, 3, 454, 310 |
+| hero.png/tail | parts.side_tail | 1195, 218, 213, 215 |
+| hero.png/ahoge | parts.side_ahoge | 1196, 1239, 135, 75 |
+| hero.png/leg_l | parts.side_leg_l | 1195, 766, 95, 207 |
+| hero.png/arm_l | parts.side_arm_l | 1195, 439, 215, 100 |
+| hero.png/arm_l_fist | parts.side_arm_l_fist | 3, 1216, 192, 100 |
+| reactions.png/head_hit | parts.head_hit | 463, 319, 360, 293 |
+| reactions.png/head_happy | parts.head_happy | 829, 319, 360, 293 |
+| reactions.png/head_dizzy | parts.head_dizzy | 463, 618, 360, 293 |
+| reactions.png/head_win | parts.head_win | 3, 625, 360, 293 |
+| reactions.png/hair_back | parts.hair_back | 3, 309, 454, 310 |
+| reactions.png/tail | parts.tail | 1195, 545, 213, 215 |
+| reactions.png/skirt | parts.skirt | 829, 618, 360, 143 |
+| reactions.png/torso | parts.torso | 1250, 1132, 161, 101 |
+| reactions.png/ahoge | parts.ahoge | 1009, 1286, 135, 75 |
+| reactions.png/arm_r | parts.arm_r | 1009, 1059, 103, 100 |
+| reactions.png/arm_l_fist | parts.arm_l_fist | 1009, 1192, 181, 88 |
+| reactions.png/arm_l | parts.arm_l | 323, 1209, 205, 90 |
+| reactions.png/leg_l | parts.leg_l | 369, 625, 70, 196 |
+| reactions.png/leg_sit | parts.leg_sit | 534, 1209, 146, 160 |
+| reactions.png/cup | parts.cup | 1250, 979, 166, 147 |
+| reactions.png/ahoge_drop | parts.ahoge_drop | 201, 1216, 115, 85 |
+| calm.png | parts.calm | 829, 767, 314, 286 |
+| blink.png | parts.blink | 369, 917, 314, 286 |
+| hit.png | parts.hit | 3, 924, 314, 286 |
+| shout.png | parts.shout | 689, 1059, 314, 286 |
+| surf.png | parts.surf | 3, 3, 600, 300 |
+| stand.png | parts.stand | 1069, 3, 326, 209 |
+| support.png | parts.support | 1296, 766, 95, 207 |
+| bent.png | parts.bent | 1149, 979, 95, 207 |
