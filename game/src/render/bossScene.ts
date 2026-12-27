@@ -3,6 +3,7 @@ import { ARENA_WIDTH, VIEW_HEIGHT, VIEW_WIDTH, type DeepReadonly, type RenderFra
 import type { AquariumArt } from "./aquarium";
 import type { Camera } from "./camera";
 import type { PartAtlas } from "./partAtlas";
+import type { Box } from "./grokRig";
 import { getTwinColor, isBossEnemy } from "./visualModel";
 
 /** 灯和边光亮起、收掉各用的时间。 */
@@ -113,11 +114,11 @@ export interface Mark {
   alpha: number;
 }
 
-/** 屏幕外的东西该在哪画箭头，坐标从画面左上角算起。身体还露着一点就返回 null。 */
-export function markFor(camera: Camera, x: number, y: number, halfWidth: number, halfHeight: number): Mark | null {
+/** 屏幕外的东西该在哪画箭头，坐标从画面左上角算起。box 是身体相对 (x, y) 的外框，还露着一点就返回 null。 */
+export function markFor(camera: Camera, x: number, y: number, [left, top, right, bottom]: Box): Mark | null {
   const sx = x - camera.left,
     sy = y - camera.top;
-  const beyond = Math.max(-sx - halfWidth, sx - halfWidth - VIEW_WIDTH, -sy - halfHeight, sy - halfHeight - VIEW_HEIGHT);
+  const beyond = Math.max(-sx - right, sx + left - VIEW_WIDTH, -sy - bottom, sy + top - VIEW_HEIGHT);
   if (beyond < 0) return null;
   const { inset, alphaMin } = ARROW;
   const ax = Math.max(inset, Math.min(VIEW_WIDTH - inset, sx)),
@@ -159,12 +160,12 @@ export class BossArrows {
     this.view.addChild(...this.arrows);
   }
 
-  /** half 给出这只 Boss 画出来的半宽和半高。 */
-  update({ state, alpha }: DeepReadonly<RenderFrame>, camera: Camera, half: (e: State["enemies"][number]) => readonly [number, number]) {
+  /** box 给出这只 Boss 画出来的身体外框，不算武器和翅膀。 */
+  update({ state, alpha }: DeepReadonly<RenderFrame>, camera: Camera, box: (e: State["enemies"][number]) => Box) {
     const found: { mark: Mark; tint: number }[] = [];
     for (const e of state.enemies) {
       if (!isBossEnemy(e.enemyId)) continue;
-      const mark = markFor(camera, e.prevX + (e.x - e.prevX) * alpha, e.prevY + (e.y - e.prevY) * alpha, ...half(e));
+      const mark = markFor(camera, e.prevX + (e.x - e.prevX) * alpha, e.prevY + (e.y - e.prevY) * alpha, box(e));
       if (mark) found.push({ mark, tint: e.enemyId === "gemini_twin" ? getTwinColor(e.bossIndex) : GROK });
     }
     if (found.length > 1) spread(found[0]!.mark, found[1]!.mark);

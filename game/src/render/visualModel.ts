@@ -29,6 +29,22 @@ export function isBossEnemy(enemyId: EnemyId): boolean {
   return enemyId === "grok_elite" || enemyId === "gemini_twin";
 }
 
+/**
+ * 命中水花画在哪。Boss 的身体盖住整个判定圈，水花放在圈上朝着主角的那一点；其他怪返回 null，由各特效自己贴边。
+ */
+export function bossImpact(
+  hit: { enemyId: EnemyId; x: number; y: number },
+  radius: number,
+  bodyX: number,
+  bodyY: number,
+): { x: number; y: number } | null {
+  if (!isBossEnemy(hit.enemyId)) return null;
+  const dx = bodyX - hit.x,
+    dy = bodyY - hit.y;
+  const far = Math.hypot(dx, dy) || 1;
+  return { x: hit.x + (dx / far) * radius, y: hit.y + (dy / far) * radius };
+}
+
 /** 严格按 bossIndex 返回双子配色，死掉一只后另一只编号与配色都不变 */
 export function getTwinColor(bossIndex: number): number {
   return bossIndex === 1 ? TWIN_COLORS[1] : TWIN_COLORS[0];

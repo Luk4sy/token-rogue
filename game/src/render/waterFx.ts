@@ -2,6 +2,7 @@ import type { RenderFrame } from "../contract/types";
 import { bodyEdge } from "./launch";
 import type { PartAtlas } from "./partAtlas";
 import { Pieces } from "./pieces";
+import { bossImpact } from "./visualModel";
 import type { Shots } from "./shots";
 
 export const MAX_WATER = 256;
@@ -34,14 +35,16 @@ export class WaterFx extends Pieces {
       if (e.type === "weapon_fired" && (e.weaponId === "whale_gun" || e.weaponId === "boom_whale"))
         this.jet(Math.atan2(e.targetY - e.y, e.targetX - e.x), e.tier);
       if (e.type !== "enemy_hit") continue;
-      if (e.crit && crits++ < MAX_CRITS) this.spikes(e.x, e.y, Math.atan2(e.y - bodyY, e.x - bodyX), e.id);
+      const radius = state.enemies.find((m) => m.id === e.id)?.radius ?? 15;
+      const front = bossImpact(e, radius, bodyX, bodyY);
+      if (e.crit && crits++ < MAX_CRITS) this.spikes(front?.x ?? e.x, front?.y ?? e.y, Math.atan2(e.y - bodyY, e.x - bodyX), e.id);
       if (e.weaponId !== "whale_gun" && e.weaponId !== "boom_whale") continue;
       const boom = e.weaponId === "boom_whale";
       const shot = this.shots.striker(boom ? "boomerang" : "whale", e.x, e.y);
       const angle = shot ? shot.heading : Math.atan2(e.y - bodyY, e.x - bodyX);
-      const depth = 0.55 * (state.enemies.find((m) => m.id === e.id)?.radius ?? 15);
-      const x = e.x - Math.cos(angle) * depth,
-        y = e.y - Math.sin(angle) * depth;
+      const depth = 0.55 * radius;
+      const x = front?.x ?? e.x - Math.cos(angle) * depth,
+        y = front?.y ?? e.y - Math.sin(angle) * depth;
       if (boom) this.ring(x, y, angle, 0.72 + 0.07 * e.tier, e.id);
       else this.slap(x, y, angle, 0.95 + 0.12 * e.tier);
     }

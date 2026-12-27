@@ -119,6 +119,8 @@ export class FxSystem {
   readonly wetHits = new Set<WeaponId>();
 
   shakeMagnitude = 0;
+  /** 女王有自己的动作和特效时，这里不再画她的冲击波和碎片，数字从她头顶冒出。 */
+  queenTop: number | null = null;
   /** 画面中线的地图坐标，主角受伤的数字往画面里侧偏。 */
   midX = ARENA_WIDTH / 2;
   shakeX = 0;
@@ -264,7 +266,7 @@ export class FxSystem {
           this.enemyFlashMs.set(ev.id, 95);
           const stagger = this.nextEnemyTextStagger(ev.id);
           const textX = ev.x + stagger.offsetX + (Math.random() - 0.5) * 6;
-          let textY = ev.y - 18 + stagger.offsetY;
+          let textY = ev.y - (ev.enemyId === "grok_elite" ? (this.queenTop ?? 18) : 18) + stagger.offsetY;
           // 暴击数字更大，挤在一起时往上摞，最多摞四层。
           if (ev.crit)
             for (let i = 0; i < 4 && this.critNear(textX, textY); i++) textY -= CRIT_LINE;
@@ -296,7 +298,8 @@ export class FxSystem {
         case "enemy_killed": {
           killedIds.add(ev.id);
           const tracked = this.prevEnemies.get(ev.id);
-          if (isBossEnemy(ev.enemyId)) {
+          if (ev.enemyId === "grok_elite" && this.queenTop !== null) this.bumpShake(7.5);
+          else if (isBossEnemy(ev.enemyId)) {
             // Boss 击杀：明显比杂兵隆重的多层冲击波与金彩碎片，但画在敌弹下层不挡弹幕
             const primary =
               ev.enemyId === "gemini_twin"
@@ -351,7 +354,7 @@ export class FxSystem {
         }
         case "boss_dashed": {
           const boss = state.enemies.find((e) => e.id === ev.id);
-          if (boss) {
+          if (boss && !(ev.enemyId === "grok_elite" && this.queenTop !== null)) {
             const color = ev.enemyId === "gemini_twin" ? getTwinColor(boss.bossIndex) : 0xef4444;
             this.spawnShockwave(boss.x, boss.y, 18, 66, color, 260);
           }
@@ -599,7 +602,7 @@ export class FxSystem {
     );
   }
 
-  private bumpShake(magnitude: number): void {
+  bumpShake(magnitude: number): void {
     if (magnitude > this.shakeMagnitude) {
       this.shakeMagnitude = Math.min(8, magnitude);
     }

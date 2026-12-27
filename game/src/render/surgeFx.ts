@@ -3,6 +3,7 @@ import { bodyEdge } from "./launch";
 import type { PartAtlas } from "./partAtlas";
 import { Pieces } from "./pieces";
 import type { Shots } from "./shots";
+import { bossImpact } from "./visualModel";
 
 export const MAX_SURGE = 192;
 const MAX_LOW = 32;
@@ -41,11 +42,14 @@ export class SurgeFx extends Pieces {
       else if (e.type === "player_hit") this.hurt(state);
       else if (e.type === "enemy_hit" && e.weaponId === "think_ray") {
         const radius = state.enemies.find((m) => m.id === e.id)?.radius ?? 18;
-        if (aimed.some((p) => p.x === e.x && p.y === e.y)) this.hoop(e.x, e.y, radius, e.id);
+        const front = bossImpact(e, radius, bodyX, bodyY);
+        if (front) this.splat(front.x, front.y, Math.atan2(e.y - bodyY, e.x - bodyX), 0.9);
+        else if (aimed.some((p) => p.x === e.x && p.y === e.y)) this.hoop(e.x, e.y, radius, e.id);
         else this.splat(e.x, e.y, Math.atan2(e.y - bodyY, e.x - bodyX), 0.6);
       } else if (e.type === "enemy_hit" && e.weaponId === "mini_turret") {
         const angle = this.shots.striker("turret_shot", e.x, e.y)?.heading ?? 0;
-        this.splat(e.x - Math.cos(angle) * 9, e.y - Math.sin(angle) * 9, angle, 0.5);
+        const front = bossImpact(e, state.enemies.find((m) => m.id === e.id)?.radius ?? 18, bodyX, bodyY);
+        this.splat(front?.x ?? e.x - Math.cos(angle) * 9, front?.y ?? e.y - Math.sin(angle) * 9, angle, 0.5);
       }
     }
   }

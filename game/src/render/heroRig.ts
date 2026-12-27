@@ -1,12 +1,13 @@
 import { Profile, Slide, SLIDE_HEAD } from "./profile";
 import { Running } from "./running";
 import { SoftPart, type SoftName } from "./softPart";
-import { Container, defaultFilterVert, Filter, GlProgram, Point, Sprite, Texture } from "pixi.js";
+import { Container, Point, Sprite, Texture } from "pixi.js";
 import { ARENA_HEIGHT, ARENA_WIDTH, type RenderFrame } from "../contract/types";
 import { tryLoad } from "./assets";
 import { sampleStep } from "./gait";
 import { FACE_FRONT, HeroMotion } from "./heroMotion";
 import { hurtFlash } from "./hurtFlash";
+import { outline } from "./outline";
 import { cutReactions, Reactions, type ReactionAtlas } from "./reactions";
 
 type Region = { x: number; y: number; w: number; h: number; left: number; top: number; pivot: [number, number] };
@@ -65,47 +66,6 @@ export async function loadHero(base: string) {
 }
 
 type Art = NonNullable<Awaited<ReturnType<typeof loadHero>>>;
-
-// 合成角色轮廓后再描边，关节交叠处不会出现白缝。采样间距为逻辑像素。
-function outline() {
-  return new Filter({
-    resources: { flashUniforms: { uFlash: { value: 0, type: "f32" } } },
-    resolution: "inherit",
-    antialias: "on",
-    padding: 4,
-    glProgram: GlProgram.from({
-      vertex: defaultFilterVert,
-      fragment: `
-      in vec2 vTextureCoord;
-      out vec4 finalColor;
-      uniform sampler2D uTexture;
-      uniform highp vec4 uInputSize;
-      uniform vec4 uInputClamp;
-      uniform vec4 uInputPixel;
-      uniform float uFlash;
-      float edge(vec2 v) {
-        return texture(uTexture,clamp(vTextureCoord+v*uInputSize.zw,uInputClamp.xy,uInputClamp.zw)).a;
-      }
-      void main(){
-        vec4 c=texture(uTexture,vTextureCoord);
-        vec2 px=uInputPixel.zw;
-        vec3 around=texture(uTexture,vTextureCoord+vec2(px.x,0.)).rgb+texture(uTexture,vTextureCoord-vec2(px.x,0.)).rgb+texture(uTexture,vTextureCoord+vec2(0.,px.y)).rgb+texture(uTexture,vTextureCoord-vec2(0.,px.y)).rgb;
-        c.rgb=clamp(c.rgb+mix(1.38,0.87,step(1.5,uInputPixel.x*uInputSize.z))*(c.rgb-around*.25)*smoothstep(.85,1.,c.a),vec3(0.),vec3(c.a));
-        // 只换颜色不动透明度，外圈深色描边保持原样。
-        c.rgb=mix(c.rgb,vec3(c.a),uFlash);
-        float outer=0.,inner=0.;
-        for(int i=0;i<8;i++){
-          float a=float(i)*0.785398;
-          vec2 v=vec2(cos(a),sin(a));
-          inner=max(inner,edge(v*0.82));
-          outer=max(outer,edge(v*1.72));
-        }
-        vec4 rim=mix(vec4(0.94,0.98,1.,1.),vec4(0.035,0.065,0.18,1.),inner);
-        finalColor=c+rim*max(inner,outer)*(1.-c.a);
-      }`,
-    }),
-  });
-}
 
 export class HeroRig {
   readonly view = new Container();

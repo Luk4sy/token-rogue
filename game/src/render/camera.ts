@@ -30,13 +30,27 @@ export class Camera {
 
   /** hero 是插值后的主角位置。 */
   update(
-    { state, events, deltaMs }: Pick<RenderFrame, "events" | "deltaMs"> & { state: Pick<RenderFrame["state"], "phase" | "runId"> },
+    { state, events, deltaMs }: Pick<RenderFrame, "events" | "deltaMs"> & {
+      state: Pick<RenderFrame["state"], "phase" | "runId"> & { player: Point };
+    },
     hero: Point,
   ) {
     if (state.runId !== this.runId || events.some((e) => e.type === "run_started" || e.type === "wave_started")) {
       this.runId = state.runId;
       this.aim(hero);
-    } else if (state.phase !== "paused") this.follow(hero, deltaMs);
+    } else if (state.phase !== "paused") {
+      this.follow(hero, deltaMs);
+      this.hold(state.player);
+    }
+  }
+
+  /**
+   * 画出来的主角在两步之间，冲刺时比真实位置最多落后一步。
+   * 视野框按真实位置算，镜头也按真实位置再限一次，框才始终在画面里。
+   */
+  private hold({ x, y }: Point) {
+    const near = (at: number, to: number) => Math.max(to - CAMERA.maxOffset, Math.min(to + CAMERA.maxOffset, at));
+    this.aim({ x: near(this.x, x), y: near(this.y, y) });
   }
 
   /** 离主角的距离分两段：不动区以内留着，超出的按时间常数收掉。只由经过的时间决定，和刷新率无关。 */
