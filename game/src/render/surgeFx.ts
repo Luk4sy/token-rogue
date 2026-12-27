@@ -1,16 +1,20 @@
 import type { DeepReadonly, RenderFrame } from "../contract/types";
 import type { PartAtlas } from "./partAtlas";
 import { Pieces } from "./pieces";
+import type { Shots } from "./shots";
 
 export const MAX_SURGE = 192;
 const MAX_LOW = 32;
 
-/** 射线命中和水爆。low 画在怪下面，自己画在最上层的水花里。 */
+/** 射线命中、水爆、炮台水弹命中。low 画在怪下面，自己画在最上层的水花里。 */
 export class SurgeFx extends Pieces {
   readonly low: Pieces;
   private runId = -1;
 
-  constructor(atlas: PartAtlas) {
+  constructor(
+    atlas: PartAtlas,
+    private readonly shots: Shots,
+  ) {
     super(atlas, MAX_SURGE);
     this.low = new Pieces(atlas, MAX_LOW);
   }
@@ -37,6 +41,9 @@ export class SurgeFx extends Pieces {
         const radius = state.enemies.find((m) => m.id === e.id)?.radius ?? 18;
         if (aimed.some((p) => p.x === e.x && p.y === e.y)) this.hoop(e.x, e.y, radius, e.id);
         else this.splat(e.x, e.y, Math.atan2(e.y - bodyY, e.x - bodyX), 0.6);
+      } else if (e.type === "enemy_hit" && e.weaponId === "mini_turret") {
+        const angle = this.shots.striker("turret_shot", e.x, e.y)?.heading ?? 0;
+        this.splat(e.x - Math.cos(angle) * 9, e.y - Math.sin(angle) * 9, angle, 0.5);
       }
     }
   }

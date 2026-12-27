@@ -113,7 +113,7 @@ export class FxSystem {
 
   /** 杂兵击杀用菱形和圆环代替。有杂兵图集时关掉，由碎片和水花表现。 */
   simpleKills = true;
-  /** 射线和水爆用圆环和菱形代替。有对应图集时关掉。 */
+  /** 射线、水爆和炮台落地用圆环和菱形代替。有对应图集时关掉。 */
   simpleSurge = true;
   /** 这些武器的命中已由水花零件表现，不再撒圆点。有图集时暴击一律用水刺。 */
   readonly wetHits = new Set<WeaponId>();
@@ -228,7 +228,7 @@ export class FxSystem {
                 "diamond",
               );
             }
-          } else if (ev.weaponId === "mini_turret") {
+          } else if (ev.weaponId === "mini_turret" && this.simpleSurge) {
             // 炮台放置时的展开青色光圈
             this.spawnShockwave(ev.x, ev.y, 8, 30, 0x38bdf8, 220);
           }

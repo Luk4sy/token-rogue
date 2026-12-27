@@ -4,7 +4,10 @@ import { describe, expect, it } from "vitest";
 import type { GameEvent, GameState, RenderFrame } from "../contract/types";
 import { PartAtlas } from "./partAtlas";
 import { Pieces } from "./pieces";
+import { Orb } from "./orb";
+import { Pods } from "./pods";
 import { Ray, RAY_MS } from "./ray";
+import { Shots } from "./shots";
 import { SurgeFx } from "./surgeFx";
 
 const load = (name: string) =>
@@ -64,7 +67,7 @@ describe("深度思考射线", () => {
 
 describe("水爆", () => {
   it("圆边从头到尾等于事件里的半径", () => {
-    const fx = new SurgeFx(surge);
+    const fx = new SurgeFx(surge, new Shots(whales, {}));
     fx.play(frameOf({}, 16, [{ type: "explosion", x: 500, y: 300, radius: 70 }]), 600, 380);
     for (let i = 0; i < 12; i++) {
       const [burst] = fx.low.active;
@@ -72,5 +75,53 @@ describe("水爆", () => {
       expect(280 * burst!.sprite.scale.x).toBeCloseTo(70, 5);
       fx.play(frameOf({}, 16), 600, 380);
     }
+  });
+});
+
+describe("气泡炮台", () => {
+  const turret = (id: number, tier = 4, o = {}) => ({ id, slot: 0, tier, x: 400, y: 300, prevX: 400, prevY: 300, ticksLeft: 300, aimX: 1, aimY: 0, ...o });
+  const make = () => new Pods(surge, whales, new Pieces(surge, 32), new Pieces(whales, 64));
+
+  it("炮管跟着最近的怪转，开火那一刻对准真实方向，60、120、180Hz 一致", () => {
+    const ends = [60, 120, 180].map((hz) => {
+      const pods = make();
+      const state = { turrets: [turret(1)], enemies: [{ x: 400, y: 100 }] };
+      for (let i = 0; i <= hz / 2; i++) {
+        const t = i / hz;
+        state.enemies[0]!.x = 400 + 300 * t;
+        pods.update(frameOf(state, i ? 1000 / hz : 0));
+      }
+      return pods.live.get(1)!.aim;
+    });
+    expect(ends[0]).toBeCloseTo(Math.atan2(-200, 150), 0);
+    expect(Math.abs(ends[1]! - ends[0]!)).toBeLessThan(0.03);
+    expect(Math.abs(ends[2]! - ends[0]!)).toBeLessThan(0.03);
+    const pods = make();
+    pods.update(frameOf({ turrets: [turret(1, 4, { aimX: 0, aimY: 1 })] }, 16, [{ type: "turret_fired", turretId: 1, x: 400, y: 300 }]));
+    expect(pods.live.get(1)!.aim).toBeCloseTo(Math.PI / 2, 5);
+  });
+
+  it("反复放置和重开，对象数量不增长", () => {
+    const pods = make();
+    for (let run = 1; run <= 30; run++) {
+      pods.update(frameOf({ runId: run, turrets: Array.from({ length: 12 }, (_, i) => turret(run * 100 + i)) }, 16, [{ type: "run_started", runId: run }]));
+      pods.update(frameOf({ runId: run, turrets: [] }, 16));
+      expect(pods.size).toBe(12);
+      expect(pods.live.size).toBe(0);
+    }
+  });
+
+  it("水弹从炮口出来，追上后和真实位置重合，圆边等于真实半径", () => {
+    const shots = new Shots(whales, { turret_shot: (a) => new Orb(a, surge) });
+    const p = { id: 9, kind: "turret_shot", faction: "player", x: 400, y: 300, prevX: 400, prevY: 300, vx: 420, vy: 0, radius: 7, tier: 4, returning: false };
+    for (let i = 0; i < 20; i++) {
+      shots.update(frameOf({ projectiles: [p] }, 1000 / 60), 100, 100);
+      const { x, y } = shots.live.get(9)!.view;
+      expect(x).toBeGreaterThanOrEqual(400 + 20 * 0.88 - 0.01);
+      if (i > 6) expect([x, y]).toEqual([p.x, 300]);
+      p.prevX = p.x;
+      p.x += 7;
+    }
+    expect(28 * 0.25 * shots.live.get(9)!.view.scale.x).toBeCloseTo(7, 5);
   });
 });

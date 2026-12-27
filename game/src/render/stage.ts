@@ -6,6 +6,8 @@ import { isMob } from "./mobAtlas";
 import { Mobs } from "./mobs";
 import { type Hero, PlainHero } from "./plainHero";
 import { Ball, Dart, Shots } from "./shots";
+import { Orb } from "./orb";
+import { Pods } from "./pods";
 import { Ray } from "./ray";
 import { Spirit } from "./spirit";
 import { SurgeFx } from "./surgeFx";
@@ -182,6 +184,7 @@ export function createPixiStage(options: PixiStageOptions = {}): StageRenderer {
   let spirit: Spirit | null = null;
   let surge: SurgeFx | null = null;
   let ray: Ray | null = null;
+  let pods: Pods | null = null;
   let enemyPool: SpritePool | null = null;
   let enemyOverlayPool: SpritePool | null = null;
   let weaponSprites: Sprite[] = [];
@@ -414,26 +417,28 @@ export function createPixiStage(options: PixiStageOptions = {}): StageRenderer {
 
       // 最后 1.5s 明显闪烁提醒玩家炮台即将消失（最后 0.5s 闪得更快）
       let visAlpha = 1;
-      if (blinking) {
+      if (blinking && !pods) {
         const period = t.ticksLeft <= 30 ? 8 : 14;
         visAlpha = t.ticksLeft % period < period / 2 ? 0.26 : 1;
       }
 
-      const base = turretBasePool.acquire(textures.turretBases[tierIndex]);
-      base.position.set(x, y);
-      base.scale.set(1 + tierIndex * 0.04);
-      base.rotation = 0;
-      base.tint = blinking && visAlpha > 0.5 ? 0xe0f2fe : 0xffffff;
-      base.alpha = visAlpha;
+      if (!pods) {
+        const base = turretBasePool.acquire(textures.turretBases[tierIndex]);
+        base.position.set(x, y);
+        base.scale.set(1 + tierIndex * 0.04);
+        base.rotation = 0;
+        base.tint = blinking && visAlpha > 0.5 ? 0xe0f2fe : 0xffffff;
+        base.alpha = visAlpha;
 
-      const recoil = (fx.turretRecoilMs.get(t.id) ?? 0) / 95;
-      const aimAngle = Math.atan2(t.aimY, t.aimX);
-      const barrel = turretBarrelPool.acquire(textures.turretBarrels[tierIndex]);
-      barrel.position.set(x - Math.cos(aimAngle) * recoil * 4, y - Math.sin(aimAngle) * recoil * 4);
-      barrel.rotation = aimAngle;
-      barrel.scale.set(1 + tierIndex * 0.04 + recoil * 0.1);
-      barrel.tint = 0xffffff;
-      barrel.alpha = visAlpha;
+        const recoil = (fx.turretRecoilMs.get(t.id) ?? 0) / 95;
+        const aimAngle = Math.atan2(t.aimY, t.aimX);
+        const barrel = turretBarrelPool.acquire(textures.turretBarrels[tierIndex]);
+        barrel.position.set(x - Math.cos(aimAngle) * recoil * 4, y - Math.sin(aimAngle) * recoil * 4);
+        barrel.rotation = aimAngle;
+        barrel.scale.set(1 + tierIndex * 0.04 + recoil * 0.1);
+        barrel.tint = 0xffffff;
+        barrel.alpha = visAlpha;
+      }
 
       // 最后 1.5s 绘制递减残余时间警示弧（先 moveTo 避免多座炮台弧线相连）
       if (blinking) {
@@ -980,7 +985,12 @@ export function createPixiStage(options: PixiStageOptions = {}): StageRenderer {
       const playerProjLayer = new Container();
       playerProjPool = new SpritePool(playerProjLayer, textures.whaleShots[0], 128);
       if (textures.whales) {
-        shots = new Shots(textures.whales, { whale: (atlas) => new Dart(atlas), boomerang: (atlas) => new Ball(atlas) });
+        const { whales, surge: bubbles } = textures;
+        shots = new Shots(whales, {
+          whale: (atlas) => new Dart(atlas),
+          boomerang: (atlas) => new Ball(atlas),
+          ...(bubbles && { turret_shot: (atlas) => new Orb(atlas, bubbles) }),
+        });
         water = new WaterFx(textures.whales, shots);
         spirit = new Spirit(textures.whales);
         fx.wetHits.add("whale_gun").add("boom_whale");
@@ -988,10 +998,12 @@ export function createPixiStage(options: PixiStageOptions = {}): StageRenderer {
       }
 
       const beamLayer = new Container();
-      if (textures.surge && textures.whales && water) {
+      if (textures.surge && textures.whales && shots && water) {
         fx.simpleSurge = false;
-        fx.wetHits.add("think_ray");
-        surge = new SurgeFx(textures.surge);
+        fx.wetHits.add("think_ray").add("mini_turret");
+        surge = new SurgeFx(textures.surge, shots);
+        pods = new Pods(textures.surge, textures.whales, surge.low, water);
+        turretLayer.addChildAt(pods.view, 0);
         ray = new Ray(textures.surge, textures.whales, water);
         beamLayer.addChild(surge.low.view, ray.beams);
       }
@@ -1109,6 +1121,7 @@ export function createPixiStage(options: PixiStageOptions = {}): StageRenderer {
       renderTelegraphs(state);
       renderPickups(state, alpha, playerX, playerY);
       renderTurrets(state, alpha);
+      pods?.update(frame);
       renderPlayer(frame, playerX, playerY);
       renderProjectiles(state, alpha);
       if (hero) leanBody(hero.motion.lean.value);
@@ -1171,6 +1184,7 @@ export function createPixiStage(options: PixiStageOptions = {}): StageRenderer {
       spirit = null;
       surge = null;
       ray = null;
+      pods = null;
       enemyPool = null;
       enemyOverlayPool = null;
       weaponSprites = [];

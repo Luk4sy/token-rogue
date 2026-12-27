@@ -24,7 +24,7 @@ export abstract class Shot {
   radius = 0;
   protected seed = 0;
   protected flown = 0;
-  private readonly launch = new Launch();
+  protected readonly launch = new Launch();
 
   constructor(atlas: PartAtlas) {
     this.trim = new Trim(atlas);
@@ -45,10 +45,10 @@ export abstract class Shot {
   }
 
   /** 真实位置沿飞行方向离身体中心多远，以及身体边缘在哪。 */
-  private clearance(x: number, y: number, bodyX: number, bodyY: number) {
+  protected clearance(x: number, y: number, bodyX: number, bodyY: number): readonly [ahead: number, edge: number] {
     const cos = Math.cos(this.heading),
       sin = Math.sin(this.heading);
-    return [(x - bodyX) * cos + (y - bodyY) * sin, bodyEdge(this.heading) + 0.4 * this.drawn] as const;
+    return [(x - bodyX) * cos + (y - bodyY) * sin, bodyEdge(this.heading) + 0.4 * this.drawn];
   }
 
   update(shot: Flying, x: number, y: number, bodyX: number, bodyY: number, dt: number) {
