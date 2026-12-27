@@ -1,3 +1,4 @@
+import { Aquarium, orbScale } from "./aquarium";
 import { Danger } from "./danger";
 import { HeroRig } from "./heroRig";
 import { Application, BitmapText, Container, Graphics, Sprite, type Texture } from "pixi.js";
@@ -8,7 +9,7 @@ import type {
   RenderFrame,
   StageRenderer,
 } from "../contract/types";
-import { ARENA_HEIGHT, ARENA_WIDTH, WALKABLE, WEAPON_SLOT_COUNT } from "../contract/types";
+import { WEAPON_SLOT_COUNT } from "../contract/types";
 import {
   FxSystem,
   MAX_BOSS_GHOSTS,
@@ -40,58 +41,6 @@ function lerp(prev: number, curr: number, alpha: number): number {
 export interface PixiStageOptions {
   /** 仅在 Vitest 无画布测试模式下跳过 Pixi 初始化；真实浏览器（dev/prod）恒为 false */
   headlessTestMode?: boolean;
-}
-
-/** 绘制机房深蓝网格地板与可行走边界框（只画一次） */
-function buildArenaFloor(): Graphics {
-  const g = new Graphics();
-
-  g.rect(0, 0, ARENA_WIDTH, ARENA_HEIGHT).fill(0x071222);
-
-  const walkW = WALKABLE.maxX - WALKABLE.minX;
-  const walkH = WALKABLE.maxY - WALKABLE.minY;
-  g.rect(WALKABLE.minX, WALKABLE.minY, walkW, walkH).fill(0x0b1a30);
-
-  for (let x = 40; x < ARENA_WIDTH; x += 40) {
-    const major = x % 160 === 0;
-    g.moveTo(x, 0)
-      .lineTo(x, ARENA_HEIGHT)
-      .stroke({ color: major ? 0x1d3b66 : 0x122642, width: major ? 1.4 : 1, alpha: major ? 0.72 : 0.48 });
-  }
-  for (let y = 40; y < ARENA_HEIGHT; y += 40) {
-    const major = y % 160 === 0;
-    g.moveTo(0, y)
-      .lineTo(ARENA_WIDTH, y)
-      .stroke({ color: major ? 0x1d3b66 : 0x122642, width: major ? 1.4 : 1, alpha: major ? 0.72 : 0.48 });
-  }
-
-  const cx = ARENA_WIDTH / 2;
-  const cy = ARENA_HEIGHT / 2;
-  g.circle(cx, cy, 128).stroke({ color: 0x1d3f6e, width: 1.5, alpha: 0.45 });
-  g.circle(cx, cy, 62).stroke({ color: 0x1d3f6e, width: 1, alpha: 0.35 });
-  g.moveTo(cx - 24, cy).lineTo(cx + 24, cy).stroke({ color: 0x25508a, width: 1.2, alpha: 0.5 });
-  g.moveTo(cx, cy - 24).lineTo(cx, cy + 24).stroke({ color: 0x25508a, width: 1.2, alpha: 0.5 });
-
-  g.rect(1, 1, ARENA_WIDTH - 2, ARENA_HEIGHT - 2).stroke({ color: 0x1e3a5f, width: 2 });
-  g.rect(WALKABLE.minX, WALKABLE.minY, walkW, walkH).stroke({
-    color: 0x38bdf8,
-    width: 2,
-    alpha: 0.42,
-  });
-
-  const corner = 22;
-  const drawCorner = (x: number, y: number, dx: number, dy: number) => {
-    g.moveTo(x, y + dy * corner)
-      .lineTo(x, y)
-      .lineTo(x + dx * corner, y)
-      .stroke({ color: 0x67e8f9, width: 3, alpha: 0.85, cap: "square" });
-  };
-  drawCorner(WALKABLE.minX, WALKABLE.minY, 1, 1);
-  drawCorner(WALKABLE.maxX, WALKABLE.minY, -1, 1);
-  drawCorner(WALKABLE.minX, WALKABLE.maxY, 1, -1);
-  drawCorner(WALKABLE.maxX, WALKABLE.maxY, -1, -1);
-
-  return g;
 }
 
 /** 构造主角判定点图形：半径 12px 半透明细环 + 半径 4px 中心白点加深蓝描边 */
@@ -208,6 +157,7 @@ export function createPixiStage(options: PixiStageOptions = {}): StageRenderer {
 
   const fx = new FxSystem();
 
+  let floorLayer: Aquarium | null = null;
   let arenaRoot: Container | null = null;
   let arenaMask: Graphics | null = null;
   let telegraphGraphic: Graphics | null = null;
@@ -589,8 +539,7 @@ export function createPixiStage(options: PixiStageOptions = {}): StageRenderer {
         } else {
           const sprite = enemyProjPool.acquire(textures.enemyOrb);
           sprite.position.set(x, y);
-          const pulse = 1 + 0.04 * Math.sin(fx.elapsedMs * 0.02 + shot.id);
-          sprite.scale.set((shot.radius / 7) * pulse);
+          sprite.scale.set(orbScale(shot.radius));
           sprite.rotation = 0;
           sprite.alpha = 1;
         }
@@ -1027,9 +976,7 @@ export function createPixiStage(options: PixiStageOptions = {}): StageRenderer {
       pixi.stage.addChild(arenaMask, arenaRoot);
 
       // 按美术 2.0 将预警置于角色上方（保证敌方弹幕与预警线绝对清晰）
-      // 1. 机房深蓝网格地板与边界边框
-      const floorLayer = new Container();
-      floorLayer.addChild(buildArenaFloor());
+      floorLayer = new Aquarium(textures.aquarium);
 
       // 2. 地面红叉刷怪预警 / Grok 与 Gemini 冲锋换位预警线
       const telegraphLayer = new Container();
@@ -1155,6 +1102,7 @@ export function createPixiStage(options: PixiStageOptions = {}): StageRenderer {
 
       syncLayout(fx.shakeX, fx.shakeY);
 
+      floorLayer?.update(frame);
       renderTelegraphs(state);
       renderPickups(state, alpha, playerX, playerY);
       renderTurrets(state, alpha);
@@ -1194,6 +1142,7 @@ export function createPixiStage(options: PixiStageOptions = {}): StageRenderer {
         fallbackCanvas = null;
       }
       hostEl = null;
+      floorLayer = null;
       arenaRoot = null;
       arenaMask = null;
       telegraphGraphic = null;
