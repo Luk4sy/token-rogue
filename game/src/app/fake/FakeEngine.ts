@@ -87,6 +87,7 @@ export function createFakeEngine(scene: Scene | null = null): GameEngine {
     mobs: null,
     bossLoop: null,
     bossReturnTicks: 0,
+    bossAwayTicks: 0,
     random: () => {
       // mulberry32
       state.rng.spawn = (state.rng.spawn + 0x6d2b79f5) >>> 0;

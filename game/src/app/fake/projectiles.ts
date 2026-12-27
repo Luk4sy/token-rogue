@@ -6,7 +6,7 @@ import { ARENA_HEIGHT, ARENA_WIDTH } from "../../contract/types";
 import { type Battle, KNOCKBACK_TICKS } from "./battle";
 import { BOOM_RADIUS, ENEMIES, GUN_HITS, GUN_RADIUS, WEAPONS } from "./catalog";
 import {
-  addPickup, body, clamp, clampToArena, direction, dist, DT, type Point, segmentDist,
+  addPickup, body, clamp, clampToArena, direction, dist, DT, type Point, segmentDist, sightBox,
 } from "./geometry";
 import { isBoss } from "./enemies";
 
@@ -16,6 +16,8 @@ const SPEED: Record<ProjectileKind, number> = {
 const WEAPON_OF = { whale: "whale_gun", boomerang: "boom_whale", turret_shot: "mini_turret" } as const;
 const RETURN_SPEED = 460;
 const FOREVER = 6000;
+/** 敌弹离玩家超过这么远就移除 */
+const ENEMY_SHOT_MAX_DIST = 900;
 
 export function addShot(
   { state }: Battle, kind: ProjectileKind, p: Point, angle: number, tier: Tier = 1,
@@ -88,7 +90,7 @@ export function moveProjectiles(battle: Battle, events: GameEvent[]) {
     shot.ticksLeft--;
     if (shot.faction === "enemy") {
       const { x, y, radius: r } = shot;
-      return x > -r && y > -r && x < ARENA_WIDTH + r && y < ARENA_HEIGHT + r;
+      return x > -r && y > -r && x < ARENA_WIDTH + r && y < ARENA_HEIGHT + r && dist(shot, p) <= ENEMY_SHOT_MAX_DIST;
     }
     for (const e of state.enemies) {
       if (shot.hitsLeft === 0) break;
@@ -149,14 +151,17 @@ export function hurtPlayer(battle: Battle, events: GameEvent[]) {
 export function stepStress(battle: Battle, events: GameEvent[]) {
   const { state, random } = battle;
   const { tick, enemies, turrets, player: { x, y } } = state;
+  // 在视野框里穿来穿去，保证同屏数量不变
+  const box = sightBox(state.player);
+  const wrap = (v: number, min: number, max: number) => v < min ? max : v > max ? min : v;
   for (const shot of state.projectiles) {
     shot.prevX = shot.x;
     shot.prevY = shot.y;
     shot.x += shot.vx * DT;
     shot.y += shot.vy * DT;
-    if (shot.x < 0 || shot.x > ARENA_WIDTH || shot.y < 0 || shot.y > ARENA_HEIGHT) {
-      shot.x = shot.prevX = (shot.x + ARENA_WIDTH) % ARENA_WIDTH;
-      shot.y = shot.prevY = (shot.y + ARENA_HEIGHT) % ARENA_HEIGHT;
+    const wrapped = { x: wrap(shot.x, box.minX, box.maxX), y: wrap(shot.y, box.minY, box.maxY) };
+    if (wrapped.x !== shot.x || wrapped.y !== shot.y) {
+      Object.assign(shot, wrapped, { prevX: wrapped.x, prevY: wrapped.y });
     }
   }
   const target = enemies[Math.floor(random() * enemies.length)]!;

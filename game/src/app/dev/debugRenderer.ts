@@ -1,6 +1,7 @@
 /** 线框画面：不依赖美术，按状态画圆和叉。只用于开发预览。 */
 import type { EnemyId, GameEvent, StageRenderer } from "../../contract/types";
-import { ARENA_HEIGHT, ARENA_WIDTH, WALKABLE } from "../../contract/types";
+import { ARENA_HEIGHT, ARENA_WIDTH, VIEW_HEIGHT, VIEW_WIDTH, WALKABLE } from "../../contract/types";
+import { followCamera, snapCamera } from "./camera";
 
 const ENEMY_COLORS: Record<EnemyId, string> = {
   popup_bug: "#94a3b8", ad_turret: "#fb923c", fat_slime: "#84cc16", grok_elite: "#ef4444", gemini_twin: "#facc15",
@@ -15,19 +16,27 @@ export function createDebugRenderer(): StageRenderer {
   canvas.dataset.testid = "debug-stage";
   canvas.style.cssText = "display:block;width:100%;height:100%";
   let flashes: { event: GameEvent; ms: number }[] = [];
+  let camera = { x: ARENA_WIDTH / 2, y: ARENA_HEIGHT / 2 };
   const fit = () => {
     const rect = canvas.getBoundingClientRect();
-    const scale = Math.min(rect.width / ARENA_WIDTH, rect.height / ARENA_HEIGHT);
+    const scale = Math.min(rect.width / VIEW_WIDTH, rect.height / VIEW_HEIGHT);
     return {
       rect, scale,
-      left: (rect.width - ARENA_WIDTH * scale) / 2,
-      top: (rect.height - ARENA_HEIGHT * scale) / 2,
+      left: (rect.width - VIEW_WIDTH * scale) / 2,
+      top: (rect.height - VIEW_HEIGHT * scale) / 2,
     };
   };
   return {
     async mount(host) { host.append(canvas); },
     render({ state, alpha, events, deltaMs }) {
       if (events.some((e) => e.type === "run_started")) flashes = [];
+      const { player } = state;
+      const hero = {
+        x: player.prevX + (player.x - player.prevX) * alpha,
+        y: player.prevY + (player.y - player.prevY) * alpha,
+      };
+      if (events.some((e) => e.type === "run_started" || e.type === "wave_started")) camera = snapCamera(hero);
+      else if (state.phase !== "paused") camera = followCamera(camera, hero, deltaMs);
       flashes = flashes.filter((f) => (f.ms -= deltaMs) > 0);
       for (const event of events) {
         if (event.type === "explosion" || (event.type === "weapon_fired" && event.weaponId === "think_ray")) {
@@ -46,8 +55,20 @@ export function createDebugRenderer(): StageRenderer {
       ctx.fillStyle = "#050a14";
       ctx.fillRect(0, 0, width, height);
       ctx.setTransform(scale * ratio, 0, 0, scale * ratio, left * ratio, top * ratio);
+      ctx.save();
+      ctx.beginPath();
+      ctx.rect(0, 0, VIEW_WIDTH, VIEW_HEIGHT);
+      ctx.clip();
+      ctx.translate(VIEW_WIDTH / 2 - camera.x, VIEW_HEIGHT / 2 - camera.y);
       ctx.fillStyle = "#0b1a30";
       ctx.fillRect(0, 0, ARENA_WIDTH, ARENA_HEIGHT);
+      // 每 100px 一格，看得出镜头在动
+      ctx.lineWidth = 1;
+      ctx.strokeStyle = "#14294a";
+      ctx.beginPath();
+      for (let x = 100; x < ARENA_WIDTH; x += 100) { ctx.moveTo(x, 0); ctx.lineTo(x, ARENA_HEIGHT); }
+      for (let y = 100; y < ARENA_HEIGHT; y += 100) { ctx.moveTo(0, y); ctx.lineTo(ARENA_WIDTH, y); }
+      ctx.stroke();
       ctx.strokeStyle = "#2b4a73";
       ctx.strokeRect(WALKABLE.minX, WALKABLE.minY, WALKABLE.maxX - WALKABLE.minX, WALKABLE.maxY - WALKABLE.minY);
 
@@ -119,12 +140,14 @@ export function createDebugRenderer(): StageRenderer {
       for (const p of state.projectiles) {
         if (p.faction === "enemy") circle(...at(p), p.radius, "#fb7185");
       }
+      ctx.restore();
     },
     toArena(clientX, clientY) {
       const { rect, scale, left, top } = fit();
       const x = (clientX - rect.left - left) / scale;
       const y = (clientY - rect.top - top) / scale;
-      return x >= 0 && x <= ARENA_WIDTH && y >= 0 && y <= ARENA_HEIGHT ? { x, y } : null;
+      if (!(x >= 0 && x <= VIEW_WIDTH && y >= 0 && y <= VIEW_HEIGHT)) return null;
+      return { x: x + camera.x - VIEW_WIDTH / 2, y: y + camera.y - VIEW_HEIGHT / 2 };
     },
     destroy() { canvas.remove(); },
   };

@@ -2,9 +2,9 @@
 import type {
   BossId, EnemyId, GameEvent, GameState, InputFrame, WaveClearReason,
 } from "../../contract/types";
-import { WALKABLE } from "../../contract/types";
+import { ARENA_HEIGHT, ARENA_WIDTH } from "../../contract/types";
 import { addEnemy, cleanTelegraphs, stepEnemies } from "./enemies";
-import { addPickup, clamp, dist, DT, farPoint } from "./geometry";
+import { addPickup, clampToArena, dist, DT, farPoint } from "./geometry";
 import { hurtPlayer, moveProjectiles, stepStress } from "./projectiles";
 import { DASH_COOLDOWN_TICKS } from "./snapshot";
 import { fireWeapons, stepTurrets } from "./weapons";
@@ -36,6 +36,8 @@ export interface Battle {
   /** Boss 场景：被打死后过 3 秒重新出场 */
   bossLoop: BossId | null;
   bossReturnTicks: number;
+  /** 每隔这么多 tick 把 Boss 放到地图另一头，用来看屏幕外箭头；0 = 不放 */
+  bossAwayTicks: number;
 }
 
 export const xpNeed = (level: number) =>
@@ -99,6 +101,7 @@ export function stepPlaying(battle: Battle, input: InputFrame): GameEvent[] {
   state.wave.ticksLeft--;
   movePlayer(state, input, events);
   stepMarkers(battle, events);
+  if (battle.bossAwayTicks && state.tick % battle.bossAwayTicks === 1) sendBossesAway(state);
   stepEnemies(battle, events);
   if (mode === "stress") {
     stepStress(battle, events);
@@ -149,6 +152,18 @@ export function stepSweep(battle: Battle, input: InputFrame, events: GameEvent[]
   return state.wave.sweepTicksLeft <= 0;
 }
 
+/** 玩家在左半边就放到右边，反之亦然；两只分在上下两角 */
+function sendBossesAway({ player, enemies }: GameState) {
+  for (const e of enemies) {
+    if (e.enemyId !== "grok_elite" && e.enemyId !== "gemini_twin") continue;
+    e.x = player.x < ARENA_WIDTH / 2 ? ARENA_WIDTH : 0;
+    e.y = e.bossIndex ? ARENA_HEIGHT : 0;
+    clampToArena(e);
+    e.prevX = e.x;
+    e.prevY = e.y;
+  }
+}
+
 function movePlayer(state: GameState, input: InputFrame, events: GameEvent[]) {
   const p = state.player;
   p.prevX = p.x;
@@ -191,8 +206,7 @@ function movePlayer(state: GameState, input: InputFrame, events: GameEvent[]) {
     p.x += p.knockbackDirX * 24 / KNOCKBACK_TICKS;
     p.y += p.knockbackDirY * 24 / KNOCKBACK_TICKS;
   }
-  p.x = clamp(p.x, WALKABLE.minX, WALKABLE.maxX);
-  p.y = clamp(p.y, WALKABLE.minY, WALKABLE.maxY);
+  clampToArena(p);
 }
 
 function stepMarkers(battle: Battle, events: GameEvent[]) {

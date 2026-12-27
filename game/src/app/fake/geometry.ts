@@ -1,6 +1,6 @@
 /** 假引擎共用的几何与新建实体的小工具 */
-import type { GameState, PickupState } from "../../contract/types";
-import { WALKABLE } from "../../contract/types";
+import type { GameState, PickupState, Rect } from "../../contract/types";
+import { ARENA_HEIGHT, ARENA_WIDTH, SIGHT_HEIGHT, SIGHT_WIDTH, WALKABLE } from "../../contract/types";
 import type { Battle } from "./battle";
 
 export const DT = 1 / 60;
@@ -33,10 +33,23 @@ export function segmentDist(p: Point, a: Point, b: Point): number {
   const t = len2 > 0 ? clamp(((p.x - a.x) * dx + (p.y - a.y) * dy) / len2, 0, 1) : 0;
   return dist(p, { x: a.x + dx * t, y: a.y + dy * t });
 }
-export function randomPoint({ random }: Battle): Point {
+/** 视野框：以玩家为中心，碰到地图边整体往里移 */
+export function sightBox(p: Point): Rect {
+  const minX = clamp(p.x - SIGHT_WIDTH / 2, 0, ARENA_WIDTH - SIGHT_WIDTH);
+  const minY = clamp(p.y - SIGHT_HEIGHT / 2, 0, ARENA_HEIGHT - SIGHT_HEIGHT);
+  return { minX, minY, maxX: minX + SIGHT_WIDTH, maxY: minY + SIGHT_HEIGHT };
+}
+export function inSight(player: Point, p: Point): boolean {
+  const box = sightBox(player);
+  return p.x >= box.minX && p.x <= box.maxX && p.y >= box.minY && p.y <= box.maxY;
+}
+/** 视野框内、可行走范围内的随机点 */
+export function randomPoint({ random, state }: Battle): Point {
+  const box = sightBox(state.player);
+  const between = (min: number, max: number) => min + random() * (max - min);
   return {
-    x: WALKABLE.minX + random() * (WALKABLE.maxX - WALKABLE.minX),
-    y: WALKABLE.minY + random() * (WALKABLE.maxY - WALKABLE.minY),
+    x: between(Math.max(box.minX, WALKABLE.minX), Math.min(box.maxX, WALKABLE.maxX)),
+    y: between(Math.max(box.minY, WALKABLE.minY), Math.min(box.maxY, WALKABLE.maxY)),
   };
 }
 /** 离玩家够远的随机点 */

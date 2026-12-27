@@ -2,6 +2,7 @@ import { expect, test } from "vitest";
 import type { CardIndex, GameEvent, GamePhase, InputFrame, RunConfig, SlotIndex } from "../../contract/types";
 import { WALKABLE } from "../../contract/types";
 import { type Scene, SCENES } from "../params";
+import { inSight } from "./geometry";
 import { ITEM_IDS, ITEMS, WEAPON_IDS, WEAPONS } from "./catalog";
 import { createFakeEngine } from "./FakeEngine";
 import { gameContent } from "../../data";
@@ -36,7 +37,7 @@ test("预览里的道具价格与正式内容表一致", () => {
 test("每个场景直达对应阶段，事件里的阶段首尾相接，状态是纯 JSON", () => {
   const expected: Record<Scene, GamePhase> = {
     battle: "playing", mobs: "playing", weapons: "playing", "weapons-red": "playing", bullets: "playing",
-    grok: "playing", gemini: "playing", stress: "playing", sweep: "playing", levelup: "levelup",
+    grok: "playing", gemini: "playing", "boss-away": "playing", stress: "playing", sweep: "playing", levelup: "levelup",
     shop: "shop", "shop-full": "shop", "shop-poor": "shop", victory: "victory",
     "victory-timeout": "victory", gameover: "gameover", "gameover-boss": "gameover",
   };
@@ -114,7 +115,7 @@ test("正常一局：站着不动会阵亡，重开后状态干净", () => {
 test("冲刺：无敌、出事件、进入冷却", () => {
   const s = open(null);
   expect(count([...s.engine.step({ ...idle, dash: true })], "player_dashed")).toBe(1);
-  expect(s.engine.getState().player.x).toBeGreaterThan(600);
+  expect(s.engine.getState().player.x).toBeGreaterThan(900);
   expect(s.engine.getUiSnapshot().hud.dashCooldownRatio).toBe(1);
   expect(count([...s.engine.step({ ...idle, dash: true })], "player_dashed")).toBe(0);
 });
@@ -385,4 +386,54 @@ test("从标题能连续走完 5 波，最后直接通关，不进商店", () =>
   const lastRun = s.events.slice(s.events.map((e) => e.type).lastIndexOf("run_started"));
   expect(lastRun.flatMap((e) => (e.type === "wave_started" ? [e.wave] : []))).toEqual([1, 2, 3, 4, 5]);
   expect(lastRun.at(-1)).toEqual({ type: "phase_changed", from: "wave_sweep", to: "victory" });
+});
+
+test("大地图：贴着墙角时，红叉只在视野框内；从框外不开火、不瞄准、不换位", () => {
+  const corner: InputFrame = { ...idle, moveX: -1, moveY: -1 };
+  for (const scene of ["mobs", "grok", "gemini", "boss-away"] as const) {
+    const s = open(scene);
+    for (let i = 0; i < 3600; i++) {
+      const known = new Map(s.engine.getState().enemies.map((e) => [e.id, { x: e.x, y: e.y }]));
+      const events = s.engine.step(i < 900 ? corner : idle);
+      const { player, enemies } = s.engine.getState();
+      for (const e of events) {
+        if (e.type === "spawn_warned" || e.type === "spawn_relocated") expect(inSight(player, e)).toBe(true);
+        if (e.type === "enemy_fired") expect(inSight(player, e), `${scene} 开火`).toBe(true);
+        if (e.type === "dash_warned") {
+          for (const b of enemies) {
+            if (b.enemyId === e.enemyId) expect(inSight(player, known.get(b.id)!), `${scene} 预警`).toBe(true);
+          }
+        }
+      }
+    }
+  }
+});
+
+test("大地图：Boss 掉队时按 200px/s 追上，回到 420px 内恢复原速", () => {
+  const s = open("boss-away");
+  let far = 0;
+  let back = 0;
+  for (let i = 0; i < 479; i++) {
+    const dashing = s.engine.getState().enemies.some((e) => e.action === "dash");
+    s.run(1);
+    if (dashing) continue;
+    const { player, enemies } = s.engine.getState();
+    for (const e of enemies) {
+      const before = Math.hypot(e.prevX - player.x, e.prevY - player.y);
+      const step = Math.hypot(e.x - e.prevX, e.y - e.prevY) * 60;
+      if (e.action !== "move") continue;
+      if (before > 421) { far++; expect(step).toBeCloseTo(200, 3); }
+      else if (before < 419) { back++; expect(step).toBeLessThan(100); }
+    }
+  }
+  expect(far).toBeGreaterThan(60);
+  expect(back).toBeGreaterThan(0);
+});
+
+test("压力场景的 150 颗弹丸始终在视野框内", () => {
+  const s = open("stress");
+  s.run(600, { ...idle, moveX: 1 });
+  const { player, projectiles } = s.engine.getState();
+  expect(projectiles.length).toBe(150);
+  expect(projectiles.every((b) => inSight(player, b))).toBe(true);
 });
