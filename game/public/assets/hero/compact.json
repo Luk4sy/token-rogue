@@ -1,0 +1,869 @@
+{
+  "image": "compact.png",
+  "width": 1424,
+  "height": 1372,
+  "parts": {
+    "side_hair_back": {
+      "x": 238,
+      "y": 222,
+      "w": 454,
+      "h": 310,
+      "pivot": [
+        580,
+        420
+      ],
+      "left": 609,
+      "top": 3,
+      "joints": {
+        "root": [
+          580,
+          420
+        ]
+      }
+    },
+    "side_tail": {
+      "x": 724,
+      "y": 694,
+      "w": 213,
+      "h": 215,
+      "pivot": [
+        776,
+        1020
+      ],
+      "left": 1195,
+      "top": 218,
+      "joints": {
+        "root": [
+          776,
+          1020
+        ]
+      }
+    },
+    "side_ahoge": {
+      "x": 314,
+      "y": 12,
+      "w": 135,
+      "h": 75,
+      "pivot": [
+        564,
+        112
+      ],
+      "left": 1196,
+      "top": 1239,
+      "joints": {
+        "root": [
+          564,
+          112
+        ]
+      }
+    },
+    "side_leg_l": {
+      "x": 334,
+      "y": 824,
+      "w": 95,
+      "h": 207,
+      "pivot": [
+        454,
+        880
+      ],
+      "left": 1195,
+      "top": 766,
+      "joints": {
+        "hip": [
+          454,
+          880
+        ],
+        "knee": [
+          454,
+          1023
+        ],
+        "ankle": [
+          454,
+          1159
+        ]
+      }
+    },
+    "side_arm_l": {
+      "x": 84,
+      "y": 590,
+      "w": 215,
+      "h": 100,
+      "pivot": [
+        432,
+        692
+      ],
+      "left": 1195,
+      "top": 439,
+      "joints": {
+        "shoulder": [
+          432,
+          692
+        ],
+        "elbow": [
+          303,
+          692
+        ],
+        "wrist": [
+          144,
+          692
+        ]
+      }
+    },
+    "side_arm_l_fist": {
+      "x": 130,
+      "y": 590,
+      "w": 192,
+      "h": 100,
+      "pivot": [
+        432,
+        692
+      ],
+      "left": 3,
+      "top": 1216,
+      "joints": {
+        "shoulder": [
+          432,
+          692
+        ],
+        "elbow": [
+          326,
+          692
+        ],
+        "wrist": [
+          184,
+          692
+        ]
+      }
+    },
+    "head_hit": {
+      "x": 220,
+      "y": 82,
+      "w": 360,
+      "h": 293,
+      "pivot": [
+        580,
+        622
+      ],
+      "joints": {
+        "neck": [
+          580,
+          622
+        ]
+      },
+      "left": 463,
+      "top": 319
+    },
+    "head_happy": {
+      "x": 220,
+      "y": 82,
+      "w": 360,
+      "h": 293,
+      "pivot": [
+        580,
+        622
+      ],
+      "joints": {
+        "neck": [
+          580,
+          622
+        ]
+      },
+      "left": 829,
+      "top": 319
+    },
+    "head_dizzy": {
+      "x": 220,
+      "y": 82,
+      "w": 360,
+      "h": 293,
+      "pivot": [
+        580,
+        622
+      ],
+      "joints": {
+        "neck": [
+          580,
+          622
+        ]
+      },
+      "left": 463,
+      "top": 618
+    },
+    "head_win": {
+      "x": 220,
+      "y": 82,
+      "w": 360,
+      "h": 293,
+      "pivot": [
+        580,
+        622
+      ],
+      "joints": {
+        "neck": [
+          580,
+          622
+        ]
+      },
+      "left": 3,
+      "top": 625
+    },
+    "hair_back": {
+      "x": 238,
+      "y": 222,
+      "w": 454,
+      "h": 310,
+      "pivot": [
+        580,
+        420
+      ],
+      "joints": {
+        "root": [
+          580,
+          420
+        ]
+      },
+      "left": 3,
+      "top": 309
+    },
+    "tail": {
+      "x": 724,
+      "y": 694,
+      "w": 213,
+      "h": 215,
+      "pivot": [
+        776,
+        1020
+      ],
+      "joints": {
+        "root": [
+          776,
+          1020
+        ]
+      },
+      "left": 1195,
+      "top": 545
+    },
+    "skirt": {
+      "x": 216,
+      "y": 762,
+      "w": 360,
+      "h": 143,
+      "pivot": [
+        580,
+        790
+      ],
+      "left": 829,
+      "top": 618
+    },
+    "torso": {
+      "x": 418,
+      "y": 618,
+      "w": 161,
+      "h": 101,
+      "pivot": [
+        580,
+        790
+      ],
+      "left": 1250,
+      "top": 1132
+    },
+    "ahoge": {
+      "x": 314,
+      "y": 12,
+      "w": 135,
+      "h": 75,
+      "pivot": [
+        564,
+        112
+      ],
+      "joints": {
+        "root": [
+          564,
+          112
+        ]
+      },
+      "left": 1009,
+      "top": 1286
+    },
+    "arm_r": {
+      "x": 650,
+      "y": 626,
+      "w": 103,
+      "h": 100,
+      "pivot": [
+        712,
+        692
+      ],
+      "joints": {
+        "shoulder": [
+          712,
+          692
+        ],
+        "elbow": [
+          730,
+          744
+        ],
+        "wrist": [
+          787,
+          776
+        ]
+      },
+      "left": 1009,
+      "top": 1059
+    },
+    "arm_l_fist": {
+      "x": 128,
+      "y": 608,
+      "w": 181,
+      "h": 88,
+      "pivot": [
+        432,
+        692
+      ],
+      "joints": {
+        "shoulder": [
+          432,
+          692
+        ],
+        "elbow": [
+          325,
+          692
+        ],
+        "wrist": [
+          226,
+          692
+        ]
+      },
+      "left": 1009,
+      "top": 1192
+    },
+    "arm_l": {
+      "x": 80,
+      "y": 608,
+      "w": 205,
+      "h": 90,
+      "pivot": [
+        432,
+        692
+      ],
+      "joints": {
+        "shoulder": [
+          432,
+          692
+        ],
+        "elbow": [
+          316,
+          692
+        ],
+        "wrist": [
+          215,
+          692
+        ]
+      },
+      "left": 323,
+      "top": 1209
+    },
+    "leg_l": {
+      "x": 384,
+      "y": 818,
+      "w": 70,
+      "h": 196,
+      "pivot": [
+        454,
+        880
+      ],
+      "joints": {
+        "hip": [
+          454,
+          880
+        ],
+        "knee": [
+          454,
+          1008
+        ],
+        "ankle": [
+          454,
+          1128
+        ]
+      },
+      "left": 369,
+      "top": 625
+    },
+    "leg_sit": {
+      "x": 238,
+      "y": 824,
+      "w": 146,
+      "h": 160,
+      "pivot": [
+        456,
+        884
+      ],
+      "joints": {
+        "hip": [
+          456,
+          884
+        ],
+        "knee": [
+          396,
+          971
+        ],
+        "ankle": [
+          355,
+          1050
+        ]
+      },
+      "left": 534,
+      "top": 1209
+    },
+    "cup": {
+      "x": 52,
+      "y": 92,
+      "w": 166,
+      "h": 147,
+      "pivot": [
+        218,
+        364
+      ],
+      "joints": {
+        "base": [
+          218,
+          364
+        ]
+      },
+      "left": 1250,
+      "top": 979
+    },
+    "ahoge_drop": {
+      "x": 352,
+      "y": 60,
+      "w": 115,
+      "h": 85,
+      "pivot": [
+        564,
+        165
+      ],
+      "joints": {
+        "root": [
+          564,
+          165
+        ]
+      },
+      "left": 201,
+      "top": 1216
+    },
+    "calm": {
+      "x": 240,
+      "y": 92,
+      "w": 314,
+      "h": 286,
+      "pivot": [
+        580,
+        622
+      ],
+      "left": 829,
+      "top": 767,
+      "joints": {
+        "neck": [
+          580,
+          622
+        ]
+      }
+    },
+    "blink": {
+      "x": 240,
+      "y": 92,
+      "w": 314,
+      "h": 286,
+      "pivot": [
+        580,
+        622
+      ],
+      "left": 369,
+      "top": 917,
+      "joints": {
+        "neck": [
+          580,
+          622
+        ]
+      }
+    },
+    "hit": {
+      "x": 240,
+      "y": 92,
+      "w": 314,
+      "h": 286,
+      "pivot": [
+        580,
+        622
+      ],
+      "left": 3,
+      "top": 924,
+      "joints": {
+        "neck": [
+          580,
+          622
+        ]
+      }
+    },
+    "shout": {
+      "x": 240,
+      "y": 92,
+      "w": 314,
+      "h": 286,
+      "pivot": [
+        580,
+        622
+      ],
+      "left": 689,
+      "top": 1059,
+      "joints": {
+        "neck": [
+          580,
+          622
+        ]
+      }
+    },
+    "surf": {
+      "x": 0,
+      "y": 0,
+      "pivot": [
+        600,
+        390
+      ],
+      "left": 3,
+      "top": 3,
+      "w": 600,
+      "h": 300
+    },
+    "stand": {
+      "x": 0,
+      "y": 0,
+      "pivot": [
+        326,
+        194
+      ],
+      "left": 1069,
+      "top": 3,
+      "w": 326,
+      "h": 209
+    },
+    "support": {
+      "x": 0,
+      "y": 0,
+      "left": 1296,
+      "top": 766,
+      "w": 95,
+      "h": 207
+    },
+    "bent": {
+      "x": 0,
+      "y": 0,
+      "left": 1149,
+      "top": 979,
+      "w": 95,
+      "h": 207
+    }
+  },
+  "profile": {
+    "x": 240,
+    "y": 92,
+    "w": 314,
+    "h": 286,
+    "pivot": [
+      580,
+      622
+    ],
+    "joints": {
+      "neck": [
+        580,
+        622
+      ]
+    }
+  },
+  "poses": {
+    "hit": [
+      [
+        "hair_back",
+        632,
+        414,
+        -11
+      ],
+      [
+        "tail",
+        798,
+        964,
+        15
+      ],
+      [
+        "leg_l",
+        484,
+        859,
+        30
+      ],
+      [
+        "leg_l",
+        692,
+        888,
+        19,
+        true
+      ],
+      [
+        "torso",
+        576,
+        792,
+        -15
+      ],
+      [
+        "skirt",
+        576,
+        792,
+        12
+      ],
+      [
+        "arm_l",
+        710,
+        665,
+        8,
+        true
+      ],
+      [
+        "head_hit",
+        529,
+        636,
+        -14
+      ],
+      [
+        "ahoge",
+        390,
+        130,
+        -13
+      ],
+      [
+        "arm_l",
+        432,
+        725,
+        -5
+      ]
+    ],
+    "celebrate": [
+      [
+        "hair_back",
+        566,
+        408
+      ],
+      [
+        "tail",
+        759,
+        947,
+        -12
+      ],
+      [
+        "leg_l",
+        475,
+        853,
+        23
+      ],
+      [
+        "leg_l",
+        646,
+        880,
+        9,
+        true
+      ],
+      [
+        "torso",
+        580,
+        792
+      ],
+      [
+        "skirt",
+        580,
+        790,
+        -5
+      ],
+      [
+        "head_happy",
+        580,
+        622
+      ],
+      [
+        "ahoge",
+        564,
+        112
+      ],
+      [
+        "arm_l_fist",
+        438,
+        700,
+        49
+      ],
+      [
+        "arm_l_fist",
+        722,
+        700,
+        -49,
+        true
+      ]
+    ],
+    "death": [
+      [
+        "hair_back",
+        596,
+        613,
+        6
+      ],
+      [
+        "tail",
+        742,
+        1060,
+        22
+      ],
+      [
+        "torso",
+        580,
+        896
+      ],
+      [
+        "arm_l",
+        438,
+        820,
+        -26
+      ],
+      [
+        "arm_l",
+        722,
+        820,
+        26,
+        true
+      ],
+      [
+        "leg_sit",
+        430,
+        967,
+        15
+      ],
+      [
+        "leg_sit",
+        730,
+        967,
+        -15,
+        true
+      ],
+      [
+        "skirt",
+        580,
+        854
+      ],
+      [
+        "head_dizzy",
+        580,
+        748,
+        6
+      ],
+      [
+        "ahoge_drop",
+        562,
+        225,
+        -63
+      ]
+    ],
+    "victory": [
+      [
+        "hair_back",
+        591,
+        416
+      ],
+      [
+        "tail",
+        778,
+        966
+      ],
+      [
+        "leg_l",
+        440,
+        870,
+        13
+      ],
+      [
+        "leg_l",
+        720,
+        870,
+        -13,
+        true
+      ],
+      [
+        "torso",
+        580,
+        792
+      ],
+      [
+        "skirt",
+        580,
+        790,
+        2
+      ],
+      [
+        "head_win",
+        580,
+        622,
+        -4
+      ],
+      [
+        "ahoge",
+        521,
+        106
+      ],
+      [
+        "arm_l",
+        428,
+        678,
+        47
+      ],
+      [
+        "arm_r",
+        724,
+        686,
+        -48,
+        true
+      ],
+      [
+        "cup",
+        211,
+        461,
+        -10
+      ]
+    ]
+  },
+  "mapping": {
+    "hero.png/hair_back": "side_hair_back",
+    "hero.png/tail": "side_tail",
+    "hero.png/ahoge": "side_ahoge",
+    "hero.png/leg_l": "side_leg_l",
+    "hero.png/arm_l": "side_arm_l",
+    "hero.png/arm_l_fist": "side_arm_l_fist",
+    "reactions.png/head_hit": "head_hit",
+    "reactions.png/head_happy": "head_happy",
+    "reactions.png/head_dizzy": "head_dizzy",
+    "reactions.png/head_win": "head_win",
+    "reactions.png/hair_back": "hair_back",
+    "reactions.png/tail": "tail",
+    "reactions.png/skirt": "skirt",
+    "reactions.png/torso": "torso",
+    "reactions.png/ahoge": "ahoge",
+    "reactions.png/arm_r": "arm_r",
+    "reactions.png/arm_l_fist": "arm_l_fist",
+    "reactions.png/arm_l": "arm_l",
+    "reactions.png/leg_l": "leg_l",
+    "reactions.png/leg_sit": "leg_sit",
+    "reactions.png/cup": "cup",
+    "reactions.png/ahoge_drop": "ahoge_drop",
+    "calm.png": "calm",
+    "blink.png": "blink",
+    "hit.png": "hit",
+    "shout.png": "shout",
+    "surf.png": "surf",
+    "stand.png": "stand",
+    "support.png": "support",
+    "bent.png": "bent"
+  }
+}
