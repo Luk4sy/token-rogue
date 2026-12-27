@@ -2,6 +2,7 @@ import { type Container, Texture } from "pixi.js";
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import type { GameEvent, GameState, RenderFrame } from "../contract/types";
+import { Fountain } from "./fountain";
 import { PartAtlas } from "./partAtlas";
 import { Pieces } from "./pieces";
 import { Orb } from "./orb";
@@ -136,5 +137,24 @@ describe("受伤", () => {
       dy = star.sprite.y - 380;
     expect(dx * kx + dy * ky).toBeLessThan(-25);
     expect(Math.hypot(dx, dy)).toBeGreaterThan(28);
+  });
+});
+
+describe("升级水柱", () => {
+  const up = [{ type: "level_gained", level: 2 }] as GameEvent[];
+  it("事件当帧就播，跑动也跟着，0.5 秒内收完，暂停停住，重开清掉", () => {
+    const fountain = new Fountain(surge, new Pieces(whales, 64));
+    fountain.update(frameOf({}, 16, up), 600, 380);
+    expect(fountain.back.visible).toBe(true);
+    let ms = 0;
+    for (; fountain.playing && ms < 900; ms += 10) {
+      fountain.update(frameOf({}, 10), 600 + ms, 380);
+      if (fountain.playing) expect(fountain.back.x).toBe(600 + ms);
+      if (ms === 100) for (let i = 0; i < 60; i++) fountain.update(frameOf({ phase: "paused" }, 16), 700, 380);
+    }
+    expect(ms).toBeLessThanOrEqual(500);
+    fountain.update(frameOf({}, 16, up), 600, 380);
+    fountain.update(frameOf({ runId: 2 }, 0, [{ type: "run_started", runId: 2 }]), 600, 380);
+    expect(fountain.back.visible).toBe(false);
   });
 });
