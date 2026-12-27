@@ -520,6 +520,8 @@ export type GameEvent =
       damage: number;
       crit: boolean;
       weaponId: WeaponId;
+      /** 造成这次伤害的武器品阶，发射时锁定；炮台弹取炮台放下时的品阶 */
+      tier: Tier;
     }
   | { type: "enemy_killed"; id: EntityId; enemyId: EnemyId; x: number; y: number }
   | { type: "explosion"; x: number; y: number; radius: number }
