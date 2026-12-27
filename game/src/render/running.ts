@@ -184,12 +184,14 @@ export class Running {
 
       const fire = i ? m.fire * rest : 0;
       const pull = i ? 0 : m.fire * m.thrust.value * 0.5;
+      // 朝上打时肩往前送，手露在脸前面，不藏到头后。
+      const raised = Math.max(0, m.aim - 0.4) / 0.65;
       const shoulderX =
         (i ? 1 : -11) +
         upright * (i ? 10 : -2) +
         swing * 4 +
         2 * recoil -
-        fire * (m.rear ? 4 : 10) +
+        fire * (m.rear ? 4 : 10 + raised * 8) +
         sign * reach * 2 +
         hurt * 3;
       const shoulderY = hip - 15 - swing * 2.4 + fire * (2 * recoil - 3 * Math.sin(m.aim));

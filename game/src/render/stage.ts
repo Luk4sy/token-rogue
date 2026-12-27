@@ -859,7 +859,9 @@ export function createPixiStage(options: PixiStageOptions = {}): StageRenderer {
       buildHitboxGraphic(p.radius,brightness,hitboxGraphic);
     }
     hitboxGraphic.position.set(playerX, playerY);
-    hitboxGraphic.visible = state.phase !== "title";
+    // 阵亡和通关已脱离战斗，圈会盖住坐倒时的嘴。
+    const pose = hero.motion.pose;
+    hitboxGraphic.visible = state.phase !== "title" && pose !== "death" && pose !== "victory";
 
   };
 

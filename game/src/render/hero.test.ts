@@ -192,6 +192,32 @@ describe("动作", () => {
   });
 });
 
+describe("冲刺", () => {
+  const dash: Script = (t) => ({ vx: t >= 20 && t < 31 ? -572 : -220, dash: t >= 20 && t < 31 });
+  it.each([60, 120, 180])("%iHz 换姿势时上身都抬着，跑姿从深前倾收回", (hz) => {
+    let was = false,
+      flat = 0,
+      last = 0,
+      out = 0,
+      back = 0;
+    play(dash, hz, 1, (m, _x, ms) => {
+      if (m.prone && !was) expect(m.rise).toBeGreaterThan(0.9);
+      if (m.prone && !was) expect(last).toBeGreaterThan(0.5);
+      if (!m.prone && was) {
+        expect(m.dive).toBeGreaterThan(0.6);
+        out = ms;
+      }
+      if (out && !back && m.dive === 0) back = ms;
+      if (m.prone && m.rise === 0) flat++;
+      was = m.prone;
+      last = m.dive;
+    });
+    expect(flat).toBeGreaterThan(0);
+    expect(back - out).toBeGreaterThan(90);
+    expect(back - out).toBeLessThan(140);
+  });
+});
+
 describe("优先级", () => {
   const at = (script: Script, seconds: number) => play(script, 60, seconds, () => {});
   it("阵亡高于冲刺，冲刺高于受击，受击高于跑步", () => {

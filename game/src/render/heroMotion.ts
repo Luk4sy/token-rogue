@@ -79,7 +79,14 @@ export class HeroMotion {
   knockY = 0;
 
   slide = 0;
+  /** 侧身骨骼向前扑的程度，换成趴滑整图时约 0.65，此时躯干前倾约 55°。 */
   dive = 0;
+  /** 正在用趴滑整图。 */
+  prone = false;
+  /** 趴滑时上身抬起的程度，起扑和收尾为 1，滑行中为 0。 */
+  rise = 0;
+  private plunge = 0;
+  private recover = 1;
   dashX = 0;
   dashY = 0;
   dashFacing = 1;
@@ -199,7 +206,8 @@ export class HeroMotion {
       this.stride += ((away ? -1 : 1) * step) / (strideLength * this.reach);
     }
 
-    const heading = -this.turnTarget * Number(moving) * (away && this.turnAge > TURN ? 0.25 : 1);
+    // 趴滑时头发尾巴照样被风带着，换回跑姿才接得上。
+    const heading = -this.turnTarget * Number(moving || next === "dash") * (away && this.turnAge > TURN ? 0.25 : 1);
     this.lean.follow(heading, dt);
     this.neck.follow(heading, dt);
     this.hair.follow(heading, dt);
@@ -217,13 +225,39 @@ export class HeroMotion {
       this.dashY = p.dashDirY;
       this.dashFacing = this.flip;
       this.slide = 1;
-      this.dive = Math.min(1, (this.age + dt) / 60);
-    } else {
-      this.slide = Math.max(0, this.slide - dt / 190);
-      this.dive = Math.max(0, this.dive - dt / 100);
-      if (next !== "idle" && next !== "run") this.dive = 0;
-    }
+    } else this.slide = Math.max(0, this.slide - dt / 190);
+    this.glide(next, p.dashTicks, dt);
     this.shoot(next, dt);
+  }
+
+  /** 扑下、压平、抬身、收腿四段首尾相接，换整图只发生在两边姿势最接近的时刻。 */
+  private glide(next: Pose, dashTicks: number, dt: number) {
+    if (next === "dash") {
+      this.recover = 0;
+      this.plunge = Math.min(1, this.plunge + dt / 60);
+      if (!this.prone && this.plunge >= 0.65) {
+        this.prone = true;
+        this.rise = 1;
+      } else if (this.prone) this.rise = this.lift(dashTicks <= 2, dt);
+      const q = Math.min(1, this.plunge / 0.65);
+      this.dive = 0.65 * (1 - (1 - q) ** 1.4);
+      return;
+    }
+    this.plunge = 0;
+    if (next !== "idle" && next !== "run") {
+      this.prone = false;
+      this.recover = 1;
+    }
+    if (this.prone) {
+      this.rise = this.lift(true, dt);
+      if (this.rise < 1) return;
+      this.prone = false;
+    } else this.recover = Math.min(1, this.recover + dt / 125);
+    this.dive = 0.65 * (1 - this.recover * this.recover * (3 - 2 * this.recover));
+  }
+
+  private lift(up: boolean, dt: number) {
+    return Math.max(0, Math.min(1, this.rise + (up ? dt : -dt) / 58));
   }
 
   private choose(state: RenderFrame["state"], hit: boolean, speed: number): Pose {
@@ -282,7 +316,7 @@ export class HeroMotion {
     this.blinkAmount = toward(this.blinkAmount, blinking ? 1 : 0, 52, dt);
     const dx = -Math.cos(this.shotAngle) * this.flip;
     this.rear = dx < -0.12;
-    const target = Math.max(-1.3, Math.min(0.48, Math.atan2(-Math.sin(this.shotAngle), Math.abs(dx))));
+    const target = Math.max(-1.3, Math.min(1.05, Math.atan2(-Math.sin(this.shotAngle), Math.abs(dx))));
     this.aim = toward(this.aim, target, 21, dt);
     if (!this.released && this.shotAge >= 50) {
       // 出手那一刻反冲沿肩、躯干传到头发。

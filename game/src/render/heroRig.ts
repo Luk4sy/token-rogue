@@ -1,7 +1,7 @@
-import { Profile, Slide } from "./profile";
+import { Profile, Slide, SLIDE_HEAD } from "./profile";
 import { Running } from "./running";
 import { SoftPart, type SoftName } from "./softPart";
-import { Assets, Container, defaultFilterVert, Filter, GlProgram, Rectangle, Sprite, Texture } from "pixi.js";
+import { Assets, Container, defaultFilterVert, Filter, GlProgram, Point, Rectangle, Sprite, Texture } from "pixi.js";
 import { ARENA_HEIGHT, ARENA_WIDTH, type RenderFrame } from "../contract/types";
 import { sampleStep } from "./gait";
 import { FACE_FRONT, HeroMotion } from "./heroMotion";
@@ -13,6 +13,8 @@ type Part = (typeof layers)[number];
 type Region = { x: number; y: number; w: number; h: number; left: number; top: number; pivot: [number, number] };
 type Atlas = Record<Part, Region>;
 const SCALE = 110 / 1222;
+/** 侧脸图里头部中心的位置，和趴滑整图取同一处。 */
+const FACE_CENTER = { x: 150, y: 150 };
 
 const mipmap = (texture: Texture) => {
   texture.source.autoGenerateMipmaps = true;
@@ -114,6 +116,12 @@ export class HeroRig {
   private readonly wave: Sprite;
   private readonly wake: Sprite;
   private readonly rim = outline();
+  private wasProne = false;
+  private readonly carry = new Point();
+  private readonly lastHead = new Point();
+  private shown = 0;
+  private rise = 1;
+  private trail = 0;
   /** 翻身那一帧头的位置差，随后滑到位。 */
   private headCarry = 0;
   private headX = 0;
@@ -171,14 +179,45 @@ export class HeroRig {
     m.update(frame, x, y);
     this.view.position.set(x, y);
     const tilt = -0.6 * m.dashY * m.dashFacing;
-    this.slide.visible = m.dive >= 0.65;
+    this.slide.visible = m.prone;
     this.reactions.view.visible = !this.slide.visible && m.frontal;
     this.body.visible = !this.slide.visible && !m.frontal;
     this.water.visible = this.wave.visible = m.slide > 0;
     if (m.slide > 0) this.splash(tilt);
-    if (this.slide.visible) this.slide.glide(m.clock, m.dashFacing, tilt + 0.43 * (1 - m.dive) * m.dashFacing);
-    else if (m.frontal) this.react(x, y);
+    const lapse = Math.max(0, m.clock - this.shown);
+    this.shown = m.clock;
+    if (m.prone) {
+      const rise = m.rise * m.rise * (3 - 2 * m.rise);
+      // 压平时发尾落在后面，抬身时又被甩低，速度取自抬身的快慢。
+      this.trail += ((lapse && (this.rise - rise) / lapse) * 34 - this.trail) * (1 - Math.exp(-lapse / 45));
+      this.rise = rise;
+      this.slide.glide(m.clock, m.dashFacing, tilt, rise, this.trail);
+    } else if (m.frontal) this.react(x, y);
     else this.pose();
+    if (!m.frontal) this.join(m.prone, lapse);
+  }
+
+  /** 侧身和趴滑互换的那一帧，头留在原处，差值随后滑掉。 */
+  private join(prone: boolean, lapse: number) {
+    const node = prone ? this.slide : this.body;
+    if (prone !== this.wasProne) {
+      const now = this.headAt(prone);
+      const dx = this.lastHead.x - now.x,
+        dy = this.lastHead.y - now.y;
+      const keep = Math.min(1, 30 / Math.max(1, Math.hypot(dx, dy)));
+      this.carry.set(dx * keep, dy * keep);
+      this.wasProne = prone;
+    } else {
+      const fade = Math.exp(-lapse / 50);
+      this.carry.set(this.carry.x * fade, this.carry.y * fade);
+    }
+    node.x += this.carry.x;
+    node.y += this.carry.y;
+    if (prone || this.motion.dive > 0) this.lastHead.copyFrom(this.headAt(prone));
+  }
+
+  private headAt(prone: boolean) {
+    return prone ? this.view.toLocal(SLIDE_HEAD, this.slide) : this.view.toLocal(FACE_CENTER, this.face);
   }
 
   /** 水浪自腹部向运动方向延伸，纵向保留透视倾角，左右镜像不翻转水面。 */
@@ -229,7 +268,7 @@ export class HeroRig {
     // 头比骨盆晚一点起伏，幅度也小一点，像顶在弹簧上。
     const nod = (sampleStep(stride - 0.04).hip * weight + m.crouch.value * 0.8 + dive * 5) * 8.6;
 
-    const angle = -0.09 * lean + 0.05 * recoil + 0.22 * hurt - (1.4 + 0.06 * surf + 0.6 * m.dashY) * dive;
+    const angle = -0.09 * lean + 0.05 * recoil + 0.22 * hurt - (1.4 + 0.06 * surf) * dive - 0.6 * m.dashY * Math.min(1, dive * 1.4);
     this.body.position.set(
       m.hurt.value * m.knock * 3 + breath * 1.5 - 11 * dive * flip,
       (63 + 17 * surf) * dive * SCALE + 34 * m.tuck.value,
@@ -258,7 +297,7 @@ export class HeroRig {
       -angle * 0.45 +
       recoil * 0.11 +
       hurt * 0.12 +
-      dive * 0.65 +
+      dive * 1.05 +
       gaze * (0.035 * Math.sin(m.wave + 0.9) * weight + 0.006 * m.crouch.value) +
       (m.pose === "idle" ? 0.11 * glance * glance : 0);
 
