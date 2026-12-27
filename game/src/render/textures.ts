@@ -1,3 +1,4 @@
+import { loadAquarium, ORB_RADIUS } from "./aquarium";
 import { loadHero } from "./heroRig";
 import { Assets, BitmapFont, Graphics, type Renderer, type Texture } from "pixi.js";
 import type { WeaponId } from "../contract/types";
@@ -8,6 +9,7 @@ export const DAMAGE_FONT_NAME = "ai-rogue-dmg-font";
 type PerTierTextures = readonly [Texture, Texture, Texture, Texture];
 
 export interface StageTextures {
+  aquarium: Awaited<ReturnType<typeof loadAquarium>>;
   hero: Awaited<ReturnType<typeof loadHero>>;
 
   // 五种敌人（含受击白闪与 Grok 硬直态、双子 0/1 固定配色）
@@ -350,17 +352,14 @@ function buildTurretShot(renderer: Renderer, tierIndex: number): Texture {
   });
 }
 
-/** 广告炮台红球：实心主体紧贴判定半径 r=7（外留淡光晕），黑白靶心对比在混战与灰度下都最醒目 */
+/** 红球最外实边与判定半径一致。外部只有透明光晕，主体不随时间缩放。 */
 function buildEnemyOrb(renderer: Renderer): Texture {
   return bake(renderer, (g) => {
-    // 柔和淡光晕（不误导判定范围，但在密集混战中保持高辨识度）
-    g.circle(0, 0, 12.2).fill({ color: 0xff2a55, alpha: 0.22 });
-    // 实心主体收至接近判定半径 7（含描边外缘约 7.4）
-    g.circle(0, 0, 8.3).fill(0x130916);
-    g.circle(0, 0, 6.8).fill(0xff3b5c).stroke({ color: 0xffd6de, width: 1.3 });
-    // 暗黑对比环 + 极亮白芯（转灰度后仍呈清晰黑白靶心）
-    g.circle(0, 0, 4.9).fill(0x1a030a);
-    g.circle(0, 0, 3.2).fill(0xffffff);
+    for (const r of [14, 11, 9]) g.circle(0, 0, r).fill({ color: 0xff264a, alpha: 0.12 });
+    g.circle(0, 0, ORB_RADIUS).fill(0x160521);
+    g.circle(0, 0, 5.65).fill(0xff2444);
+    g.circle(0, 0, 4.4).fill(0xff6871);
+    g.circle(0, 0, 3.8).fill(0xffffff);
   });
 }
 
@@ -469,8 +468,8 @@ export async function createStageTextures(renderer: Renderer): Promise<StageText
 
   const base = import.meta.env.BASE_URL || "/";
   const root = base.replace(/\/?$/, "/") + "assets/";
-  const [hero, whale_gun, think_ray, boom_whale, mini_turret] = await Promise.all([
-    loadHero(root), loadOrbit(root+"orbit/", "whale_gun"), loadOrbit(root+"orbit/", "think_ray"),
+  const [aquarium, hero, whale_gun, think_ray, boom_whale, mini_turret] = await Promise.all([
+    loadAquarium(root), loadHero(root), loadOrbit(root+"orbit/", "whale_gun"), loadOrbit(root+"orbit/", "think_ray"),
     loadOrbit(root+"orbit/", "boom_whale"), loadOrbit(root+"orbit/", "mini_turret"),
   ]);
   const weapons = { whale_gun, think_ray, boom_whale, mini_turret };
@@ -542,6 +541,7 @@ export async function createStageTextures(renderer: Renderer): Promise<StageText
 
 
   return {
+    aquarium,
     hero,
 
     popupBug,
