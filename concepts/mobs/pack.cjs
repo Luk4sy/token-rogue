@@ -4,6 +4,35 @@ const sharp = require(tools + "sharp"),
   fs = require("fs");
 const dest = "game/public/assets/mobs/",
   dir = "concepts/mobs/";
+// 在原 alpha 内沿轮廓向内烘边，关节藏入壳体的一端逐渐减弱。
+async function rim(input, name, w, h) {
+  const bug = name.startsWith("bug_");
+  const leg = name === "bug_leg" || name === "strut";
+  const color = bug ? [243, 149, 143] : [209, 194, 176];
+  const pixels = await sharp(input).ensureAlpha().raw().toBuffer();
+  for (let y = 0; y < h; y++)
+    for (let x = 0; x < w; x++) {
+      const idx = 4 * (y * w + x);
+      if (!pixels[idx + 3]) continue;
+      let edge = 0;
+      for (let dy = -4; dy <= 4; dy++)
+        for (let dx = -4; dx <= 4; dx++) {
+          const d = Math.hypot(dx, dy);
+          if (d > 4.4) continue;
+          const a =
+            x + dx < 0 || y + dy < 0 || x + dx >= w || y + dy >= h
+              ? 0
+              : pixels[4 * ((y + dy) * w + x + dx) + 3] / 255;
+          edge = Math.max(edge, (1 - a) * Math.min(1, 4.4 - d));
+        }
+      if (leg) edge *= Math.max(0, Math.min(1, (x / w + y / h - 0.58) * 2));
+      else if (bug && y > h * 0.4) edge *= 0.82;
+      for (let c = 0; c < 3; c++) pixels[idx + c] = Math.round(pixels[idx + c] * (1 - edge) + color[c] * edge);
+    }
+  return sharp(pixels, { raw: { width: w, height: h, channels: 4 } })
+    .png()
+    .toBuffer();
+}
 const specs = [
   ...["move", "near", "hit"].map((k) => ["bug_" + k, 28, 23]),
   ["bug_leg", 11, 10, 0.166, 0.321],
@@ -120,11 +149,12 @@ poses.turret_death = [
         cell[j + 2] *= 0.82;
       }
     }
-    const input = await sharp(cell, { raw: { width: 362, height: 362, channels: 4 } })
+    let input = await sharp(cell, { raw: { width: 362, height: 362, channels: 4 } })
       .extract({ left: l, top: t, width: r - l + 1, height: b - t + 1 })
       .resize(w, h, { fit: "fill" })
       .png()
       .toBuffer();
+    if (i < 4 || i === 8 || i === 9) input = await rim(input, name, w, h);
     const pivot = [x + Math.round(u * w) * 2, y + Math.round(v * h) * 2];
     const joints = { root: pivot };
     if (name.startsWith("horn")) joints.muzzle = [x + 2 * w, pivot[1]];

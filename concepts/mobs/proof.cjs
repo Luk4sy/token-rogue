@@ -194,6 +194,9 @@ require("../deepseek/hero-v2/tools/common.cjs")(async (p, url) => {
     );
   for (const [name, data] of Object.entries(result))
     fs.writeFileSync(dir + name + ".png", Buffer.from(data, "base64"));
+  await sharp(dir + "swarm.png")
+    .greyscale()
+    .toFile(dir + "swarm-gray.png");
   await sharp(dir + "battle.png")
     .greyscale()
     .toFile(dir + "battle-gray.png");
