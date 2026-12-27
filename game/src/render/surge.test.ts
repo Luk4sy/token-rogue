@@ -1,7 +1,8 @@
-import { type Container, Texture } from "pixi.js";
+import { type Container, DOMAdapter, Texture } from "pixi.js";
 import { readFileSync } from "node:fs";
-import { describe, expect, it } from "vitest";
+import { beforeAll, describe, expect, it } from "vitest";
 import type { GameEvent, GameState, RenderFrame } from "../contract/types";
+import { Confluence } from "./confluence";
 import { Fountain } from "./fountain";
 import { PartAtlas } from "./partAtlas";
 import { Pieces } from "./pieces";
@@ -9,7 +10,10 @@ import { Orb } from "./orb";
 import { Pods } from "./pods";
 import { Ray, RAY_MS } from "./ray";
 import { Shots } from "./shots";
+import { Spirit } from "./spirit";
 import { SurgeFx } from "./surgeFx";
+
+beforeAll(() => DOMAdapter.set({ ...DOMAdapter.get(), createCanvas: () => ({ getContext: () => null }) as never }));
 
 const load = (name: string) =>
   new PartAtlas(JSON.parse(readFileSync(`public/assets/${name}/${name}.json`, "utf8")), Texture.WHITE.source);
@@ -156,5 +160,39 @@ describe("升级水柱", () => {
     fountain.update(frameOf({}, 16, up), 600, 380);
     fountain.update(frameOf({ runId: 2 }, 0, [{ type: "run_started", runId: 2 }]), 600, 380);
     expect(fountain.back.visible).toBe(false);
+  });
+});
+
+describe("合成汇流", () => {
+  const merged = (tier: number, slot: number, weaponId = "whale_gun") => ({ type: "weapon_merged", weaponId, tier, slot, fromSlot: 5 }) as GameEvent;
+  const weapons = [{ weaponId: "whale_gun", tier: 2 }, { weaponId: "think_ray", tier: 4 }, null, null, null, null];
+  const base = { weapons, telegraphs: [], player: { x: 600, y: 380, facingX: 1 } };
+  const at = (slot: number) => ({ x: slot * 100, y: 50 });
+
+  it("商店里不播，开波后只播最高阶那一把，0.5 秒内结束，之后不再播", () => {
+    const spirit = new Spirit(whales);
+    const flow = new Confluence(surge, whales, spirit);
+    flow.update(frameOf({ ...base, phase: "shop" }, 16, [merged(4, 1, "think_ray"), merged(2, 0)]), at);
+    expect(flow.playing).toBe(false);
+    flow.update(frameOf(base, 16, [{ type: "wave_started", wave: 2 }]), at);
+    expect(flow.view.visible).toBe(true);
+    expect(flow.view.x).toBe(100);
+    let ms = 0;
+    for (; flow.playing && ms < 900; ms += 10) flow.update(frameOf(base, 10), at);
+    expect(ms).toBeLessThanOrEqual(500);
+    // 红武追加过一条鲸影，限频内不会再出第二条。
+    expect(spirit.call(0, 0, 0, false)).toBe(false);
+    flow.update(frameOf(base, 16, [{ type: "wave_started", wave: 3 }]), at);
+    expect(flow.playing).toBe(false);
+  });
+
+  it("新武器已经卖掉就不播，重开清掉待播的", () => {
+    const flow = new Confluence(surge, whales, new Spirit(whales));
+    flow.update(frameOf({ ...base, phase: "shop" }, 16, [merged(3, 2, "boom_whale")]), at);
+    flow.update(frameOf(base, 16), at);
+    expect(flow.playing).toBe(false);
+    flow.update(frameOf({ ...base, phase: "shop" }, 16, [merged(4, 1, "think_ray")]), at);
+    flow.update(frameOf({ ...base, runId: 2 }, 16, [{ type: "run_started", runId: 2 }]), at);
+    expect(flow.playing).toBe(false);
   });
 });

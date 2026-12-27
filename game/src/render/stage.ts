@@ -1,4 +1,5 @@
 import { Aquarium, orbScale } from "./aquarium";
+import { Confluence } from "./confluence";
 import { Danger } from "./danger";
 import { Fountain } from "./fountain";
 import { HeroRig } from "./heroRig";
@@ -187,6 +188,7 @@ export function createPixiStage(options: PixiStageOptions = {}): StageRenderer {
   let ray: Ray | null = null;
   let pods: Pods | null = null;
   let fountain: Fountain | null = null;
+  let confluence: Confluence | null = null;
   let enemyPool: SpritePool | null = null;
   let enemyOverlayPool: SpritePool | null = null;
   let weaponSprites: Sprite[] = [];
@@ -1007,6 +1009,7 @@ export function createPixiStage(options: PixiStageOptions = {}): StageRenderer {
         pods = new Pods(textures.surge, textures.whales, surge.low, water);
         turretLayer.addChildAt(pods.view, 0);
         fountain = new Fountain(textures.surge, water);
+        if (spirit) confluence = new Confluence(textures.surge, textures.whales, spirit);
         ray = new Ray(textures.surge, textures.whales, water);
         beamLayer.addChild(surge.low.view, ray.beams);
       }
@@ -1053,6 +1056,7 @@ export function createPixiStage(options: PixiStageOptions = {}): StageRenderer {
       if (mobs) fxParticleLayer.addChild(mobs.fx.view);
       if (water) fxParticleLayer.addChild(water.view);
       if (surge && ray) fxParticleLayer.addChild(surge.view, ray.gem);
+      if (confluence) fxParticleLayer.addChild(confluence.view);
       shockwavePool = new SpritePool(fxParticleLayer, textures.shockwaveRing, MAX_SHOCKWAVES);
       particlePool = new SpritePool(fxParticleLayer, textures.particleDot, MAX_PARTICLES);
 
@@ -1142,6 +1146,7 @@ export function createPixiStage(options: PixiStageOptions = {}): StageRenderer {
       mobs?.update(frame, playerX, playerY);
       renderEnemies(state, alpha, playerX, playerY);
       renderOrbitWeapons(state, playerX, playerY);
+      confluence?.update(frame, (slot) => weaponSprites[slot]!.position);
       renderFxVisuals();
 
       app.renderer.render(app.stage);
@@ -1194,6 +1199,7 @@ export function createPixiStage(options: PixiStageOptions = {}): StageRenderer {
       ray = null;
       pods = null;
       fountain = null;
+      confluence = null;
       enemyPool = null;
       enemyOverlayPool = null;
       weaponSprites = [];
