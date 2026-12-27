@@ -2,7 +2,8 @@ const sharp = require("sharp"),
   fs = require("node:fs"),
   assert = require("node:assert/strict"),
   { MaxRectsPacker } = require("maxrects-packer");
-const root = "game/public/assets/hero/";
+const root = "concepts/deepseek/hero-v2/atlas-old/",
+  out = "game/public/assets/hero/";
 const read = (n) => JSON.parse(fs.readFileSync(root + n + ".json"));
 const hero = read("hero"),
   rx = read("reactions");
@@ -92,6 +93,6 @@ function crop(src, p) {
   assert(decoded.equals(data), "RGBA 存在差异");
   const { left, top, ...profile } = hero.profile;
   const cfg = { image: "compact.png", width, height, parts, profile, poses: rx.poses, mapping };
-  fs.writeFileSync(root + cfg.image, bytes);
-  fs.writeFileSync(root + "compact.json", JSON.stringify(cfg, null, 2) + "\n");
+  fs.writeFileSync(out + cfg.image, bytes);
+  fs.writeFileSync(out + "compact.json", JSON.stringify(cfg, null, 2) + "\n");
 })();

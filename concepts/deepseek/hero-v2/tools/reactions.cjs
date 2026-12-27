@@ -2,8 +2,8 @@ const sharp = require("sharp"),
   fs = require("fs"),
   { MaxRectsPacker } = require("maxrects-packer");
 const dir = "concepts/deepseek/hero-v2/reactions/",
-  out = "game/public/assets/hero/";
-const source = require("../../../../game/public/assets/hero/hero.json");
+  out = "concepts/deepseek/hero-v2/atlas-old/";
+const source = require("../atlas-old/hero.json");
 const transparent = { background: "#00000000" },
   blank = (w, h) => sharp({ create: { width: w, height: h, channels: 4, ...transparent } });
 const entries = {},
