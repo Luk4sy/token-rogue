@@ -19,7 +19,14 @@ async function cut(file, [x, y, r, b], w, h, flip = false) {
       .raw()
       .toBuffer();
   for (let i = 3; i < raw.length; i += 4)
-    if (raw[i] < 85) raw.fill(0, i - 3, i + 1);
+    if (
+      raw[i] < 85 ||
+      (file === "dress" &&
+        y === 636 &&
+        i < 4 * width * 10 &&
+        Math.abs(((i >> 2) % width) - width / 2) > 100)
+    )
+      raw.fill(0, i - 3, i + 1);
   return s(raw, { raw: { width, height, channels: 4 } })
     .flop(flip)
     .resize(w * 2, h * 2, { fit: "fill" })
@@ -81,13 +88,37 @@ async function piece(
       .composite([{ input: axe, left: 8 - 2 * off, top: 0 }])
       .png()
       .toBuffer();
-    await add(i ? "axe_broken" : "axe", aligned, 172, 610, 86, 259, {
-      grip1: [86, 259],
-      grip2: [86, 381],
-      gripDash: [86, 345.75],
-      gripRest: [86, 339],
+
+    const suffix = i ? "_broken" : "";
+    if (!i)
+      await add(
+        "rest_grip",
+        await s(aligned)
+          .extract({ left: 144, top: 476, width: 56, height: 300 })
+          .png()
+          .toBuffer(),
+        28,
+        150,
+        14,
+        144,
+        { gripRest: [14, 144] },
+      );
+    const crop = (x, y, w, h) =>
+      s(aligned)
+        .extract({ left: x * 2, top: y * 2, width: w * 2, height: h * 2 })
+        .png()
+        .toBuffer();
+    await add("blade" + suffix, await crop(0, 0, 172, 207), 172, 207, 86, 204, {
       blade: [86, 101],
-      butt: [86, 609],
+      socket: [86, 204],
+    });
+    await add("shaft" + suffix, await crop(61, 201, 50, 409), 50, 409, 25, 58, {
+      socket: [25, 3],
+      grip1: [25, 58],
+      grip2: [25, 180],
+      gripDash: [25, 144.75],
+      gripRest: [25, 181],
+      butt: [25, 408],
     });
     await piece(
       gear,

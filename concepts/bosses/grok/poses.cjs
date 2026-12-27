@@ -15,6 +15,13 @@ const move = (x, y, a, dx, dy) => {
     y + dy * Math.cos(a) + dx * Math.sin(a),
   ];
 };
+function axe(x, y, a, sy = 1, broken = false) {
+  const suffix = broken ? "_broken" : "";
+  return [
+    p("shaft" + suffix, x, y, a, 1, sy),
+    p("blade" + suffix, ...move(x, y, a, 0, -55 * sy), a),
+  ];
+}
 const poses = {};
 for (const name of [
   "stand",
@@ -104,7 +111,7 @@ for (const name of [
     hands.push(
       arm(1, ...move(shoulders[1], ys, -24 + test * 60, 0, 145), false),
     );
-  if (walk) out.push(p("axe", ...ax));
+  if (walk) out.push(...axe(...ax));
   out.push(
     p(face, hx, neck, ha),
     p("ahoge", ...anchor(33, -165), ha + 24),
@@ -116,12 +123,12 @@ for (const name of [
       p("spark_a", -235, -358),
       p("spark_b", 26, -406),
     );
-  if (!walk && !test) out.push(p(half ? "axe_broken" : "axe", ...ax));
+  if (!walk && !test) out.push(...axe(...ax, 1, half));
   out.push(...hands);
 }
 poses.dash = [
   p("sweep_l", 116, -80, -7),
-  p("axe", -19, 48, -84.4, 1, 0.95),
+  ...axe(-19, 48, -84.4, 0.95),
   p("rush", 55, 49),
   p("sweep_r", 156, -26, 4),
   p("crown", 72, -111, -18),
@@ -130,9 +137,12 @@ poses.rest = [
   p("skirt", 0, -166, 0, 0.89, 1.73),
   p("droop_l", -65, -81, 23),
   p("droop_r", 64, -73, -30),
-  p("axe", -122, 3, 205, 0.96, 0.665),
+
   p("rest_body", -19, -10),
+  ...axe(-139.5, -12, 230, 0.43),
   p("rest_head", -37, -84, -6),
+  p("rest_grip", -99, -46, 230, 1, 0.43),
+  p("fingers_l", -99, -46, 50),
   p("crown", -51, -224, -24),
   p("dizzy", -147, -268, 12, 0.75, 0.75),
   p("dizzy", 29, -256, 28, 0.72, 0.72),
@@ -140,6 +150,6 @@ poses.rest = [
 poses.kneel = [
   p("kneel", 0, 75),
   p("crown", -25, -135, -24),
-  p("axe", -164, 132, -94, 0.85, 0.77),
+  ...axe(-164, 132, -94, 0.77),
 ];
 module.exports = poses;
