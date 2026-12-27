@@ -9,29 +9,29 @@ const gold = [
 const hit = [
   [0, 0.5],
   [0.5, 1.5],
-  [1, 3],
+  [0.8, 2.5],
   [2, 4.5],
   [4, 7],
 ] as const;
 const hp = [
   [90, 100],
   [80, 100],
-  [70, 90],
+  [75, 95],
   [55, 80],
   [40, 65],
 ] as const;
 const clear = [
   [95, 100],
   [95, 100],
-  [92, 100],
+  [95, 100],
   [88, 100],
-  [75, 90],
+  [70, 90],
 ] as const;
 const victory = {
   dodge: [70, 92],
   walk: [70, 88],
-  normal: [45, 65],
-  newbie: [10, 25],
+  normal: [50, 70],
+  newbie: [25, 40],
 } as const;
 type Range = readonly [number, number];
 const fmt = (n: number) => (Number.isFinite(n) ? String(+n.toFixed(2)) : "—");
@@ -82,9 +82,9 @@ export function summarize(bot: Bot, policy: Policy, runs: Run[]) {
       "。" +
       (bot === "newbie"
         ? "到达第 3 波 " +
-          percentage(rate(wave(3).length, count), [80, 100]) +
+          percentage(rate(wave(3).length, count), [90, 100]) +
           "，到达第 4 波 " +
-          percentage(rate(wave(4).length, count), [60, 80]) +
+          percentage(rate(wave(4).length, count), [80, 100]) +
           "。"
         : ""),
     "",
@@ -104,9 +104,11 @@ export function summarize(bot: Bot, policy: Policy, runs: Run[]) {
             rate(passed.length, all.length),
             bot === "walk"
               ? clear[i]
-              : bot === "dodge" && i === 0
-                ? [95, 100]
-                : undefined,
+              : bot === "newbie" && i === 3
+                ? [55, 100]
+                : bot === "dodge" && i === 0
+                  ? [95, 100]
+                  : undefined,
           ),
           metric(avg, bot === "dodge" ? hit[i] : undefined),
           triple(all.map((w) => w.hits)),
@@ -138,7 +140,7 @@ export function summarize(bot: Bot, policy: Policy, runs: Run[]) {
     "- Grok 击杀耗时（" +
       grok.length +
       " 局） " +
-      triple(grok, [12, 20], 8) +
+      triple(grok, [11, 20], 8) +
       " 秒。第 4 波过波者中击杀率 " +
       percentage(
         rate(fourth.filter((w) => w.first).length, fourth.length),
