@@ -27,9 +27,20 @@ async function put(group, key, input, w, h, ax = 0.5, ay = 0.5) {
     joints: { root: [1024, 1024] },
   };
   (groups[group] ??= []).push(key);
+  let image = await input.resize(w, h, { fit: "fill" }).png().toBuffer();
+  if ((group === "F15" || group === "F16") && key !== "crack") {
+    const pixels = await s(image).ensureAlpha().raw().toBuffer();
+    for (let i = 0; i < pixels.length; i += 4) {
+      const shade = Math.min(1, pixels[i] / 105, (255 - pixels[i]) / 72);
+      pixels[i] -= Math.round(9 * shade);
+      pixels[i+1] -= Math.round(6 * shade);
+      pixels[i+2] += Math.round(14 * shade);
+    }
+    image = await s(pixels, {raw:{width:w,height:h,channels:4}}).png().toBuffer();
+  }
   pack.add(w + 8, h + 8, {
     key,
-    input: await input.resize(w, h, { fit: "fill" }).png().toBuffer(),
+    input: image,
   });
 }
 async function cut(src, [left, top, width, height], brightness = 1) {

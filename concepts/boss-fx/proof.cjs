@@ -318,7 +318,7 @@ require("../deepseek/hero-v2/tools/common.cjs")(async (p, url) => {
                 0,
                 !!j,
               );
-            art(4 + j, x, 521, 121, 90);
+            art(4 + j, x, 521, 121, 90, 1, 0, true);
           }
         }
         if (k === "stars") {
