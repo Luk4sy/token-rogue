@@ -150,6 +150,24 @@ async function add(name, w, h, u, v, pixels, mask = false) {
             for (let c = 0; c < 4; c++)
               data[k + c] = Math.round((data[k + c] * (w - 1 - x)) / 7 + (data[y * w * 4 + c] * (x - w + 8)) / 7);
         }
+      // 保留原蒙皮的 alpha 和连接处，只取全息稿的颜色。
+      if (list === body && i >= 6) {
+        const rgb = await sharp(dir + "holo.png")
+          .extract({ left: left + l, top: top + t, width: r - l + 1, height: b - t + 1 })
+          .flatten({ background: "#edffff" })
+          .resize(w, h, { fit: "fill" })
+          .raw()
+          .toBuffer();
+        for (let j = 0; j < w * h; j++) {
+          const u = (j % w) / w,
+            v = Math.floor(j / w) / h;
+          if (name === "stock") data[4 * j + 3] *= clamp((0.94 - u - Math.abs(v - 0.51) * 0.26) * 12);
+          if (name === "fluke") data[4 * j + 3] *= clamp((0.96 - u - Math.abs(v - 0.47) * 1.1) * 20);
+          data[j * 4] = rgb[j * 3];
+          data[j * 4 + 1] = Math.min(255, Math.max(142, 1.6 * rgb[j * 3 + 1] - 150));
+          data[j * 4 + 2] = rgb[j * 3 + 2];
+        }
+      }
       await add(name, w, h, u, v, data, list === body && i < 5);
     }
   const pack = new MaxRectsPacker(1024, 1024, 0, { smart: false, pot: false, square: false });

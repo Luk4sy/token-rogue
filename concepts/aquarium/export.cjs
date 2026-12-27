@@ -70,38 +70,7 @@ async function main() {
     .removeAlpha()
     .png()
     .toBuffer();
-  await sharp(bg)
-    .webp({ quality: 92 })
-    .toFile(title + "title_bg.webp");
-  const hair = await sharp(bg)
-    .extract({ left: 660, top: 268, width: 241, height: 233 })
-    .ensureAlpha()
-    .raw()
-    .toBuffer();
-  for (let i = 0; i < hair.length; i += 4) {
-    const x = (i / 4) % 241,
-      y = Math.floor(i / 4 / 241);
-    hair[i + 3] =
-      255 *
-      Math.max(
-        0,
-        Math.min(
-          1,
-          (1 - ((x - 115) / 122) ** 2 - ((y - 112) / 125) ** 2) * 3,
-          (x - 11) / 28,
-          (216 - y) / 32,
-          (y - 4) / 16,
-        ),
-      );
-  }
-  const ends = await sharp(hair, { raw: { width: 241, height: 233, channels: 4 } })
-    .resize(244, 236)
-    .png()
-    .toBuffer();
-  await empty(1920, 1080)
-    .composite([{ input: ends, left: 660, top: 266 }])
-    .webp({ quality: 96 })
-    .toFile(title + "title_hair.webp");
+  await require("../pages/endings/hair.cjs")(bg, title);
   const fx = await Promise.all(
     [
       [72, 394, 200, 127],
