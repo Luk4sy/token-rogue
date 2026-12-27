@@ -4,6 +4,7 @@ import type { GameEvent, GameState, RenderFrame } from "../contract/types";
 import { Danger } from "./danger";
 import { mirrorStep, sampleStep } from "./gait";
 import { HeroMotion } from "./heroMotion";
+import { hurtFlash } from "./hurtFlash";
 import { Running } from "./running";
 import { Spring } from "./spring";
 
@@ -295,5 +296,37 @@ describe("判定外圈", () => {
     see(d, state, 40, [hurt]);
     for (let i = 0; i < 12; i++) see(d, state, 40);
     expect(d.amount).toBe(1);
+  });
+});
+
+describe("受击无敌闪白", () => {
+  const at = (invulnTicks: number, extra: object = {}, phase = "playing", alpha = 1) => {
+    const { state } = stage(() => ({}));
+    Object.assign(state.player, { invulnTicks }, extra);
+    (state as { phase: string }).phase = phase;
+    return hurtFlash({ state, alpha });
+  };
+  it("只改 invulnTicks 就有变化，归零立刻没有残留", () => {
+    expect(at(39)).toBeGreaterThan(0.5);
+    for (const alpha of [0, 0.3, 1]) expect(at(0, {}, "playing", alpha)).toBe(0);
+  });
+  it("始终留得住五官", () => {
+    for (let i = 1; i <= 39; i++) expect(at(i)).toBeLessThanOrEqual(0.6);
+  });
+  it.each([60, 120, 180])("%iHz 下整段无敌闪 5 次", (hz) => {
+    const seen: number[] = [];
+    for (let i = 0; i < (hz * 45) / 60; i++) {
+      const t = (i * 60) / hz,
+        done = Math.floor(t + 1e-6);
+      seen.push(at(Math.max(0, 39 - done), {}, "playing", Math.max(0, t - done)));
+    }
+    const flashes = seen.filter((v, i) => v > 0.3 && (seen[i - 1] ?? 0) <= 0.3).length;
+    expect(flashes).toBe(5);
+    expect(seen.at(-1)).toBe(0);
+  });
+  it("暂停停住，冲刺和结局不闪", () => {
+    expect(at(39, {}, "paused", 0.4)).toBe(at(39, {}, "playing", 0.4));
+    expect(at(39, { dashTicks: 5 })).toBe(0);
+    expect(at(39, {}, "gameover")).toBe(0);
   });
 });

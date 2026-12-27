@@ -5,6 +5,7 @@ import { Assets, Container, defaultFilterVert, Filter, GlProgram, Point, Rectang
 import { ARENA_HEIGHT, ARENA_WIDTH, type RenderFrame } from "../contract/types";
 import { sampleStep } from "./gait";
 import { FACE_FRONT, HeroMotion } from "./heroMotion";
+import { hurtFlash } from "./hurtFlash";
 import { cutReactions, Reactions, type ReactionAtlas } from "./reactions";
 
 /** 侧身用到的图集零件。profile 只取脸的锚点。 */
@@ -65,6 +66,7 @@ type Art = Awaited<ReturnType<typeof loadHero>>;
 // 合成角色轮廓后再描边，关节交叠处不会出现白缝。采样间距为逻辑像素。
 function outline() {
   return new Filter({
+    resources: { flashUniforms: { uFlash: { value: 0, type: "f32" } } },
     resolution: "inherit",
     antialias: "on",
     padding: 4,
@@ -77,6 +79,7 @@ function outline() {
       uniform highp vec4 uInputSize;
       uniform vec4 uInputClamp;
       uniform vec4 uInputPixel;
+      uniform float uFlash;
       float edge(vec2 v) {
         return texture(uTexture,clamp(vTextureCoord+v*uInputSize.zw,uInputClamp.xy,uInputClamp.zw)).a;
       }
@@ -85,6 +88,8 @@ function outline() {
         vec2 px=uInputPixel.zw;
         vec3 around=texture(uTexture,vTextureCoord+vec2(px.x,0.)).rgb+texture(uTexture,vTextureCoord-vec2(px.x,0.)).rgb+texture(uTexture,vTextureCoord+vec2(0.,px.y)).rgb+texture(uTexture,vTextureCoord-vec2(0.,px.y)).rgb;
         c.rgb=clamp(c.rgb+mix(1.38,0.87,step(1.5,uInputPixel.x*uInputSize.z))*(c.rgb-around*.25)*smoothstep(.85,1.,c.a),vec3(0.),vec3(c.a));
+        // 只换颜色不动透明度，外圈深色描边保持原样。
+        c.rgb=mix(c.rgb,vec3(c.a),uFlash);
         float outer=0.,inner=0.;
         for(int i=0;i<8;i++){
           float a=float(i)*0.785398;
@@ -178,6 +183,7 @@ export class HeroRig {
     const m = this.motion;
     m.update(frame, x, y);
     this.view.position.set(x, y);
+    this.rim.resources.flashUniforms.uniforms.uFlash = hurtFlash(frame);
     const tilt = -0.6 * m.dashY * m.dashFacing;
     this.slide.visible = m.prone;
     this.reactions.view.visible = !this.slide.visible && m.frontal;
