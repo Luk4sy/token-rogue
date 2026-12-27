@@ -1,3 +1,4 @@
+import { inSight } from "./sight";
 import { twinDown } from "./boss";
 import {
   ARENA_WIDTH,
@@ -286,7 +287,9 @@ function advance(f: Frame, b: ProjectileState) {
       b.x >= -b.radius &&
       b.y >= -b.radius &&
       b.x <= ARENA_WIDTH + b.radius &&
-      b.y <= ARENA_HEIGHT + b.radius
+      b.y <= ARENA_HEIGHT + b.radius &&
+      (b.faction !== "enemy" ||
+        dist(b, s.player) <= (c.rules.enemyShotMaxDist ?? Infinity))
     );
   if (b.returning)
     return b.ticksLeft > 0 && dist(b, s.player) > boom.catchRadius;
@@ -375,14 +378,20 @@ export function collect({ s, c, events }: Frame) {
 
 // 出场 tick 保留完整的首发倒计时，之后按 1/60 秒推进。
 export function enemyFire({ s, c, events }: Frame, firstNewId: number) {
+  const hold = ticks(c.rules.enemyHoldFireSec ?? 0);
   for (const e of s.enemies) {
     if (
       (e.enemyId !== "ad_turret" && e.enemyId !== "gemini_twin") ||
       e.action !== "move" ||
-      e.id >= firstNewId ||
-      --e.shotCooldownTicks > 0
+      e.id >= firstNewId
     )
       continue;
+    // 准备开火时离框，回到框内仍需完整预警。
+    if (e.shotCooldownTicks <= hold && !inSight(s.player, e)) {
+      e.shotCooldownTicks = hold;
+      continue;
+    }
+    if (--e.shotCooldownTicks > 0) continue;
     const shot = c.enemies[e.enemyId].shot,
       dir = direction(e, s.player);
     e.shotCooldownTicks = ticks(shot.intervalSec);

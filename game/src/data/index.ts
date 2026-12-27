@@ -310,6 +310,7 @@ export const gameContent: GameContent = {
       goldPieces: 1,
     },
     grok_elite: {
+      catchUp: { distance: 420, speed: 200 },
       id: "grok_elite",
       name: "暴走女王 Grok",
       radius: 30,
@@ -327,6 +328,7 @@ export const gameContent: GameContent = {
       restSec: 0.7,
     },
     gemini_twin: {
+      catchUp: { distance: 420, speed: 200 },
       id: "gemini_twin",
       name: "黑心双子 Gemini",
       radius: 26,
@@ -431,6 +433,8 @@ export const gameContent: GameContent = {
     },
   ],
   rules: {
+    enemyHoldFireSec: 0.3,
+    enemyShotMaxDist: 900,
     spawnWarningSec: 0.8,
     spawnMinPlayerDist: 180,
     spawnRetryCandidates: 8,

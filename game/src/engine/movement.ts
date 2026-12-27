@@ -1,3 +1,4 @@
+import { spawnBox } from "./sight";
 import {
   WALKABLE as bounds,
   TICKS_PER_SECOND as Hz,
@@ -71,10 +72,11 @@ export function spawn({ s, c, events }: Frame) {
     def = c.waves[w.wave - 1]!,
     r = c.rules,
     p = s.player;
+  const area = spawnBox(p);
   const roll = () => random(s.rng, "spawn");
   const point = () => ({
-    x: bounds.minX + roll() * (bounds.maxX - bounds.minX),
-    y: bounds.minY + roll() * (bounds.maxY - bounds.minY),
+    x: area.minX + roll() * (area.maxX - area.minX),
+    y: area.minY + roll() * (area.maxY - area.minY),
   });
   // 正常按均匀分布拒绝采样。自定义内容把安全距离设得过大时也能结束。
   function safePoint() {
@@ -83,8 +85,8 @@ export function spawn({ s, c, events }: Frame) {
       if (dist(p, q) >= r.spawnMinPlayerDist) return q;
     }
     const corner = {
-      x: p.x - bounds.minX > bounds.maxX - p.x ? bounds.minX : bounds.maxX,
-      y: p.y - bounds.minY > bounds.maxY - p.y ? bounds.minY : bounds.maxY,
+      x: p.x - area.minX > area.maxX - p.x ? area.minX : area.maxX,
+      y: p.y - area.minY > area.maxY - p.y ? area.minY : area.maxY,
     };
     return dist(p, corner) >= r.spawnMinPlayerDist ? corner : null;
   }
@@ -211,7 +213,10 @@ export function chase(f: Frame, firstNewId: number) {
     }
     const d = dist(e, s.player);
     if (!d) continue;
-    const k = Math.min(1, c.enemies[e.enemyId].moveSpeed / Hz / d);
+    const def = c.enemies[e.enemyId];
+    const boost = "catchUp" in def ? def.catchUp : undefined;
+    const speed = boost && d > boost.distance ? boost.speed : def.moveSpeed;
+    const k = Math.min(1, speed / Hz / d);
     e.x += (s.player.x - e.x) * k;
     e.y += (s.player.y - e.y) * k;
   }
