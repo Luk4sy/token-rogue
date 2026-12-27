@@ -207,13 +207,33 @@
   transition: none;
 }
 
-.ui-page-backdrop-layer-hair {
+.ui-page-backdrop-layer-hair.is-loaded,
+.ui-page-backdrop-layer-hair.is-cached {
   animation: ui-backdrop-hair-sway 4s ease-in-out infinite;
   will-change: transform;
 }
 
-.ui-page-backdrop-layer-fx {
+.ui-page-backdrop-layer-fx.is-loaded,
+.ui-page-backdrop-layer-fx.is-cached {
   animation: ui-backdrop-fx-float 6s ease-in-out infinite;
+  will-change: transform;
+}
+
+.ui-page-backdrop-layer-water.is-loaded,
+.ui-page-backdrop-layer-water.is-cached {
+  animation: ui-backdrop-water-surge 3.6s ease-in-out infinite;
+  will-change: transform;
+}
+
+.ui-page-backdrop-layer-confetti.is-loaded,
+.ui-page-backdrop-layer-confetti.is-cached {
+  animation: ui-backdrop-confetti-fall 7s linear infinite;
+  will-change: transform, opacity;
+}
+
+.ui-page-backdrop-layer-whale.is-loaded,
+.ui-page-backdrop-layer-whale.is-cached {
+  animation: ui-backdrop-whale-float 5.5s ease-in-out infinite;
   will-change: transform;
 }
 
@@ -237,9 +257,49 @@
   }
 }
 
+@keyframes ui-backdrop-water-surge {
+  0%,
+  100% {
+    transform: scale(1, 1);
+  }
+  50% {
+    transform: scale(1.028, 1.036);
+  }
+}
+
+@keyframes ui-backdrop-confetti-fall {
+  0% {
+    transform: translate3d(-3px, -16px, 0);
+    opacity: 0.12;
+  }
+  12% {
+    opacity: 1;
+  }
+  50% {
+    transform: translate3d(4px, 20px, 0);
+    opacity: 1;
+  }
+  88% {
+    opacity: 1;
+  }
+  100% {
+    transform: translate3d(-2px, 56px, 0);
+    opacity: 0.12;
+  }
+}
+
+@keyframes ui-backdrop-whale-float {
+  0%,
+  100% {
+    transform: translate3d(0, 4px, 0) rotate(-2deg);
+  }
+  50% {
+    transform: translate3d(3px, -14px, 0) rotate(2deg);
+  }
+}
+
 @media (prefers-reduced-motion: reduce) {
-  .ui-page-backdrop-layer-hair,
-  .ui-page-backdrop-layer-fx {
+  .ui-page-backdrop-img.ui-page-backdrop-layer {
     animation: none;
     transform: none;
     will-change: auto;
@@ -255,6 +315,12 @@
 
 .ui-page-backdrop.is-dimmed .ui-page-backdrop-scrim {
   background: rgba(5, 10, 20, 0.56);
+}
+
+.ui-page-backdrop.is-shop .ui-page-backdrop-scrim,
+.ui-page-backdrop.is-victory .ui-page-backdrop-scrim,
+.ui-page-backdrop.is-gameover .ui-page-backdrop-scrim {
+  background: rgba(5, 10, 20, 0.12);
 }
 
 /* ───────────── 开始页两栏排版（≥1024px 左 56% 右 44%；<1024px 单栏居中并压暗背景） ───────────── */
@@ -332,6 +398,12 @@
   .ui-page-backdrop.is-title .ui-page-backdrop-scrim {
     background: rgba(5, 10, 20, 0.76);
     backdrop-filter: blur(3px);
+  }
+
+  .ui-page-backdrop.is-shop .ui-page-backdrop-scrim,
+  .ui-page-backdrop.is-victory .ui-page-backdrop-scrim,
+  .ui-page-backdrop.is-gameover .ui-page-backdrop-scrim {
+    background: rgba(5, 10, 20, 0.28);
   }
 
   .ui-title-layout {
@@ -805,6 +877,8 @@
 }
 
 .ui-levelup-shell {
+  position: relative;
+  z-index: 1;
   margin: auto;
   flex-shrink: 0;
   width: min(1160px, 100%);
@@ -936,6 +1010,8 @@
 }
 
 .ui-shop-inner {
+  position: relative;
+  z-index: 1;
   margin: auto 0;
   flex-shrink: 0;
   display: flex;
@@ -1356,6 +1432,8 @@
 /* ───────────── 结算页 ───────────── */
 
 .ui-result-card {
+  position: relative;
+  z-index: 1;
   width: min(500px, 100%);
 }
 
