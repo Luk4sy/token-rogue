@@ -1,6 +1,7 @@
 import { tryLoad } from "./assets";
 import { loadAquarium, ORB_RADIUS } from "./aquarium";
 import { loadHero } from "./heroRig";
+import { type AmbientArt, loadAmbient } from "./ambient";
 import { loadMobs } from "./mobAtlas";
 import { loadBossFx } from "./bossFx";
 import { loadAtlas, PartAtlas } from "./partAtlas";
@@ -22,6 +23,7 @@ export interface StageTextures {
   whales: PartAtlas | null;
   /** 水刀、分身炮台和主角事件的零件，缺图时为 null，退回矢量图。 */
   surge: PartAtlas | null;
+  ambient: AmbientArt | null;
   bossFx: PartAtlas | null;
   grok: PartAtlas | null;
   gemini: PartAtlas | null;
@@ -502,8 +504,8 @@ export async function createStageTextures(renderer: Renderer): Promise<StageText
   const base = import.meta.env.BASE_URL || "/";
   const root = base.replace(/\/?$/, "/") + "assets/";
   const generated: Texture[] = [];
-  const [aquarium, bossFx, grokArt, geminiArt, hero, mobs, whaleArt, surgeArt, whale_gun, think_ray, boom_whale, mini_turret] = await Promise.all([
-    loadAquarium(root), loadBossFx(root), loadAtlas(root, "grok", "暴走女王", "bosses"),
+  const [aquarium, ambient, bossFx, grokArt, geminiArt, hero, mobs, whaleArt, surgeArt, whale_gun, think_ray, boom_whale, mini_turret] = await Promise.all([
+    loadAquarium(root), loadAmbient(root), loadBossFx(root), loadAtlas(root, "grok", "暴走女王", "bosses"),
     loadAtlas(root, "gemini", "黑心双子", "bosses"), loadHero(root), loadMobs(root), loadAtlas(root, "whales", "鲸鱼弹丸"),
     loadAtlas(root, "surge", "射线、分身炮台和升级合成特效"),
     loadOrbit(renderer, root + "orbit/", "whale_gun", generated), loadOrbit(renderer, root + "orbit/", "think_ray", generated),
@@ -584,6 +586,7 @@ export async function createStageTextures(renderer: Renderer): Promise<StageText
 
   return {
     aquarium,
+    ambient,
     bossFx,
     grok,
     gemini,
@@ -624,6 +627,7 @@ export async function createStageTextures(renderer: Renderer): Promise<StageText
     chargeAura,
     destroy() {
       hero?.destroy();
+      ambient?.atlas.destroy();
       bossFx?.destroy();
       grok?.destroy();
       gemini?.destroy();
