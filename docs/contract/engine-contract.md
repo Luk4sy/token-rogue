@@ -179,7 +179,7 @@ game/
 
 **视野框**：以玩家圆心为中心的 `SIGHT_WIDTH × SIGHT_HEIGHT`，碰到 `0..ARENA_WIDTH`、`0..ARENA_HEIGHT` 就整体往里移，不缩小。敌人在不在框里按圆心算，含边界。
 - 刷怪点取视野框和 `WALKABLE` 的交集，首次选点、换点和 Boss 都一样；换点的随机候选也只在交集里取。
-- 框外的炮台和双子，`shotCooldownTicks` 照减，但最低停在 `Math.round(enemyHoldFireSec * 60)`（18），进框后从那里继续。已低于 18 时离框也退回 18，不保留余数。画面在 `0 < shotCooldownTicks ≤ 18` 时亮开火预备，所以框外停在 18 时也会亮，这时敌人多半在屏幕外。
+- 框外的炮台和双子，`shotCooldownTicks` 照减，但最低停在 `Math.round(enemyHoldFireSec * 60)`（18），进框后从那里继续。已低于 18 时离框也退回 18，不保留余数。**只在 `move` 时这样处理**：换位的 `aim`、`dash` 期间 `shotCooldownTicks` 完全停住，在不在框里都不变，回到 `move` 后再按本条算。画面在 `0 < shotCooldownTicks ≤ 18` 时亮开火预备，所以框外停在 18 时也会亮，这时敌人多半在屏幕外。
 - 框外的 Grok 停在 `move`，`actionTicks` 停在 1 继续追；双子只要有一只在框外，两只的 `swapCooldownTicks` 就停在 1。条件满足的那个 tick 立即开始。
 - 已经开始的瞄准、冲锋和换位照常做完，不看视野框。
 - Boss 追赶：Grok 和双子在 `move` 时，离玩家超过 `catchUp.distance` 就把移速换成 `catchUp.speed`。
