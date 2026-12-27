@@ -12,11 +12,22 @@ export interface Rect {
   maxX: number;
   maxY: number;
 }
-/** 竞技场逻辑尺寸；pointer 与所有实体坐标都用这个坐标系 */
-export const ARENA_WIDTH = 1200;
-export const ARENA_HEIGHT = 760;
+/** 整张地图的逻辑尺寸，比屏幕大；pointer 与所有实体坐标都用这个坐标系，和镜头无关 */
+export const ARENA_WIDTH = 1800;
+export const ARENA_HEIGHT = 1140;
 /** 玩家圆心可到达的范围 */
-export const WALKABLE: Readonly<Rect> = { minX: 52, minY: 68, maxX: 1148, maxY: 712 };
+export const WALKABLE: Readonly<Rect> = { minX: 52, minY: 68, maxX: 1748, maxY: 1092 };
+/** 镜头一次看到的大小，固定不缩放；画面按它（不是按地图）等比适配窗口。只归画面，引擎不用 */
+export const VIEW_WIDTH = 1200;
+export const VIEW_HEIGHT = 760;
+/** 镜头跟随：离主角 deadZone 以内不动，超出后按时间常数 followSec 追上，最多偏 maxOffset */
+export const CAMERA = { deadZone: 24, maxOffset: 60, followSec: 0.1 } as const;
+/**
+ * 视野框（规则用）：以主角为中心，碰到地图边 0..ARENA 就整体往里移，不缩小。
+ * 刷怪和敌人出手都按它判断，按圆心算、含边界；引擎不需要知道镜头在哪里。
+ */
+export const SIGHT_WIDTH = 1080;
+export const SIGHT_HEIGHT = 640;
 
 export type Tier = 1 | 2 | 3 | 4;
 export type UpgradeTier = 1 | 2 | 3;
@@ -151,8 +162,13 @@ export interface EnemyShotDef {
   /** 一次发射的颗数与相邻夹角 */
   count: number;
   spreadDeg: number;
-  /** 弹丸最远飞行距离；null = 飞出场地才消失 */
+  /** 弹丸最远飞行距离；null = 没有射程，离开地图或离玩家超过 rules.enemyShotMaxDist 才消失 */
   maxTravel: number | null;
+}
+/** 离玩家超过 distance 时按 speed（px/s）靠近，回到 distance 以内恢复原速 */
+export interface BossCatchUp {
+  distance: number;
+  speed: number;
 }
 export type EnemyDef =
   | EnemyDefBase<"popup_bug">
@@ -165,6 +181,8 @@ export type EnemyDef =
       dashSpeed: number;
       dashDamage: number;
       restSec: number;
+      /** v2 新增；数据表补上后改为必填 */
+      catchUp?: BossCatchUp;
     })
   | (EnemyDefBase<"gemini_twin"> & {
       /** intervalSec 为单只的间隔，两只错开半个周期 */
@@ -174,6 +192,8 @@ export type EnemyDef =
       swapIntervalSec: number;
       swapWarnSec: number;
       swapDashSec: number;
+      /** v2 新增；数据表补上后改为必填 */
+      catchUp?: BossCatchUp;
     });
 export type EnemyTable = { [K in EnemyId]: Extract<EnemyDef, { id: K }> };
 
@@ -209,6 +229,10 @@ export interface RulesDef {
   spawnWarningSec: number;
   spawnMinPlayerDist: number;
   spawnRetryCandidates: number;
+  /** 敌人在视野框外时，开火倒计时最低停在这里，进框后才继续。v2 新增；数据表补上后改为必填 */
+  enemyHoldFireSec?: number;
+  /** 敌弹离玩家超过这个距离就移除。v2 新增；数据表补上后改为必填 */
+  enemyShotMaxDist?: number;
   /** 存活敌人（含 Boss）加预警的合计上限；只限制杂兵刷出，逐只判断 */
   maxAliveEnemies: number;
   sweepSec: number;
@@ -693,10 +717,14 @@ export interface RenderFrame {
   deltaMs: number;
 }
 export interface StageRenderer {
-  /** 创建画布放进 host，并自行跟随 host 尺寸等比适配；完成前不会调用 render */
+  /** 创建画布放进 host，并自行把 VIEW_WIDTH × VIEW_HEIGHT 等比适配到 host；完成前不会调用 render */
   mount(host: HTMLElement): Promise<void>;
   render(frame: RenderFrame): void;
-  /** 视口坐标（clientX / clientY）转竞技场坐标；落在竞技场外返回 null */
+  /**
+   * 视口坐标（clientX / clientY）转地图坐标，要加上当前镜头位置；落在镜头画面外（黑边）返回 null。
+   * 镜头取最近一次 render 用的位置，不含震屏。app 每个 step 都会用同一个屏幕位置重新调用，
+   * 所以指针不动、镜头在走时，返回值必须跟着变。
+   */
   toArena(clientX: number, clientY: number): { x: number; y: number } | null;
   destroy(): void;
 }

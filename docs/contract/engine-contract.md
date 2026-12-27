@@ -1,6 +1,6 @@
 # 引擎接口契约
 
-> **状态：v1.3 已冻结（2026-12-27），覆盖完整 5 波。** 变更办法见第 6 节。  
+> **状态：v2 已冻结（2026-12-27），完整 5 波加大地图。** 变更办法见第 6 节。  
 > **负责人**：主程。改动必须由主程提交。  
 > **规则与数值**：见 [Spec](../superpowers/specs/2026-12-26-mvp-tech-design.md)。本文不定义玩法；两边冲突时退回主策裁定。  
 > **类型的唯一来源**：[`game/src/contract/types.ts`](../../game/src/contract/types.ts)（脚手架已合并，第 5 节不再放代码）。
@@ -36,7 +36,15 @@ game/
 
 - 测试文件 `*.test.ts(x)` 与被测代码放在一起，不受上表的导入限制（引擎测试需要导入 `data`），但禁用 API 照样适用。
 - 固定导出名：`src/engine/index.ts` 导出 `createEngine: CreateEngine`；`src/data/index.ts` 导出 `gameContent: GameContent`；`src/render/index.ts` 导出 `createRenderer: CreateRenderer`；`src/audio/index.ts` 导出 `createSoundPlayer: CreateSoundPlayer`；`src/ui/index.ts` 导出 React 组件 `GameUi`，属性为 `GameUiProps`。`app` 与 `sim` 只从这些入口导入。
-- 场地尺寸与可行走范围是契约常量（`ARENA_WIDTH`、`ARENA_HEIGHT`、`WALKABLE`），渲染、输入换算和引擎共用，数据表里不再重复。
+- 场地尺寸是契约常量，数据表里不再重复：
+
+  | 常量 | 值 | 谁用 |
+  | --- | --- | --- |
+  | `ARENA_WIDTH / HEIGHT` | `1800 × 1140`，整张地图 | 引擎、渲染 |
+  | `WALKABLE` | `x 52..1748`、`y 68..1092` | 引擎、渲染 |
+  | `VIEW_WIDTH / HEIGHT` | `1200 × 760`，镜头一次看到的大小 | 只有渲染。**引擎不得使用** |
+  | `CAMERA` | 不动区 `24px`、最多偏 `60px`、时间常数 `0.1s` | 只有渲染 |
+  | `SIGHT_WIDTH / HEIGHT` | `1080 × 640`，视野框 | 引擎 |
 - TypeScript 至少开启 `strict`、`noUncheckedIndexedAccess`、`verbatimModuleSyntax`、`isolatedModules`。
 
 ## 2. 时间推进
@@ -62,7 +70,7 @@ game/
 
 **`wave_sweep` 期间**只做玩家移动（含冲刺）、掉落飞行和拾取。全部掉落视为已吸住，每 tick 飞行距离取 `max(pickupFlySpeed / 60, 剩余距离 / sweepTicksLeft)`，这样再远也能按时飞到；最后一个 tick 把剩余掉落全部入账，再切换阶段。弧线由渲染层加偏移表现。
 
-**开波重置**（`start_run` 与进入下一波的 `leave_shop`）：血量回满；第 `n` 槽冷却设为 `slotFireStaggerSec × n`；无敌、击退、冲刺及其冷却清零。玩家回到场地中心 `(600, 380)`，`prev` 等于当前位置，`moving` 为 `false`。`bossesExpected` 设为本波 `boss.count`（没有则为 0），`bossesSpawned` 归零，`clearReason` 清为 `null`。朝向：`start_run` 设为 `(1, 0)`，`leave_shop` 保留上一波最后的朝向。最后一波之后的 `leave_shop` 进入 `victory`，不做开波重置。
+**开波重置**（`start_run` 与进入下一波的 `leave_shop`）：血量回满；第 `n` 槽冷却设为 `slotFireStaggerSec × n`；无敌、击退、冲刺及其冷却清零。玩家回到地图中心 `(900, 570)`，`prev` 等于当前位置，`moving` 为 `false`。`bossesExpected` 设为本波 `boss.count`（没有则为 0），`bossesSpawned` 归零，`clearReason` 清为 `null`。朝向：`start_run` 设为 `(1, 0)`，`leave_shop` 保留上一波最后的朝向。最后一波之后的 `leave_shop` 进入 `victory`，不做开波重置。
 
 **吸豆结束后去哪里**（在最后一个 `wave_sweep` tick 判断）：
 1. 是最后一波且 `shopAfterLastWave` 为 `false`：直接 `victory`，未选的升级作废。
@@ -142,7 +150,7 @@ game/
 
 **输入**：
 - `moveX / moveY` 是方向意图，由引擎归一化；非零时优先于 `pointer`。
-- `pointer` 是竞技场逻辑坐标；指针被 HUD 或弹窗遮住、离开画布、失焦、未启用跟随时必须传 `null`。
+- `pointer` 是地图坐标，已经算上镜头位置，引擎直接用；指针被 HUD 或弹窗遮住、离开画布、失焦、未启用跟随时必须传 `null`。
 - `dash` 是边沿信号：每次按下只在紧接着的一个 `step` 里为 `true`。该帧没有 step 时保留到下一帧；补多步时只给第一步。阶段切换或失焦时，未送出的 `dash` 作废。冷却中的 `dash` 直接忽略，不排队。
 - 冲刺方向在开始时锁定，记在 `dashDirX / dashDirY`。
 
@@ -153,7 +161,8 @@ game/
 **表现层如何拼起来**：`render`、`ui`、`audio` 互不导入，全部由 `app` 连接。
 - 每个动画帧，`app` 先推进引擎，再把同一批事件各交给 `renderer.render` 和 `sound.handle` 一次；界面只拿快照，不拿事件。
 - 画布在下、界面在上。`GameUi` 的根节点设 `pointer-events: none`，只有控件和弹窗设 `auto`，这样指针移到控件上时画布自然收不到事件。
-- 屏幕坐标换算成竞技场坐标由 `renderer.toArena` 提供，因为等比适配归渲染层。
+- 屏幕坐标换算成地图坐标由 `renderer.toArena` 提供，因为等比适配和镜头都归渲染层。它用最近一次 `render` 的镜头位置，**不含震屏**；落在 `1200 × 760` 画面外（黑边）返回 `null`。`app` 每个 `step` 都拿同一个屏幕位置重新换算，所以指针停着不动时，主角会跟着镜头一直走。
+- 镜头不进 `GameState`，也不进 `RenderFrame`。`run_started` 和 `wave_started` 时直接对准主角，`paused` 时不动。
 - 界面自身的声音通过 `actions.cue` 发出。购买、刷新、合并、卖出、升级成功的声音由事件触发，界面不要再发一次；操作被拒绝时由界面发 `denied`。
 
 **渲染须知**：弹丸从玩家中心发出，环绕武器只是外观，其位置由 `render` 自行计算。击退、出生保护等影响判定的位移只能由引擎产生。
@@ -164,9 +173,16 @@ game/
 
 **命中的品阶**：`enemy_hit.tier` 取**发射时**的品阶，和伤害、暴击一样在发射时锁定，命中时不再去查武器槽。射线取开火那把武器的品阶；水炮和回旋鱼（去程、回程）取弹丸的 `tier`；炮台弹取炮台的 `tier`，也就是放下炮台时的品阶。
 
-**弹丸寿命**：`maxTravel` 非空时，发射时设 `ticksLeft = Math.round(maxTravel / projectileSpeed * 60)`，所以实际距离与 `maxTravel` 最多差半个 tick 的路程。所有弹丸整个圆离开 `ARENA_WIDTH × ARENA_HEIGHT` 后移除，不是离开 `WALKABLE` 就移除。**唯一例外是回旋大肥鱼**，见下。
+**弹丸寿命**：`maxTravel` 非空时，发射时设 `ticksLeft = Math.round(maxTravel / projectileSpeed * 60)`，所以实际距离与 `maxTravel` 最多差半个 tick 的路程。所有弹丸整个圆离开 `ARENA_WIDTH × ARENA_HEIGHT` 后移除，不是离开 `WALKABLE` 就移除。敌弹离玩家圆心超过 `rules.enemyShotMaxDist` 也移除。**唯一例外是回旋大肥鱼**，见下。
 
 **回旋大肥鱼**：发射时 `ticksLeft = Math.round(range / outSpeed * 60)`、`hitsLeft = null`。去程飞满，或圆心碰到 `0..ARENA_WIDTH`、`0..ARENA_HEIGHT` 的边缘（位置夹回边上），就在当 tick 折返：`returning = true`，清空 `hitIds`，`ticksLeft = Math.round(maxReturnSec * 60)`。回程每 tick 朝玩家当前位置重算速度，圆心距玩家不超过 `catchRadius` 或 `ticksLeft` 用完时移除。它不会因为出界被移除。
+
+**视野框**：以玩家圆心为中心的 `SIGHT_WIDTH × SIGHT_HEIGHT`，碰到 `0..ARENA_WIDTH`、`0..ARENA_HEIGHT` 就整体往里移，不缩小。敌人在不在框里按圆心算，含边界。
+- 刷怪点取视野框和 `WALKABLE` 的交集，首次选点、换点和 Boss 都一样；换点的随机候选也只在交集里取。
+- 框外的炮台和双子，`shotCooldownTicks` 照减，但最低停在 `Math.round(enemyHoldFireSec * 60)`（18），进框后从那里继续。画面在 `0 < shotCooldownTicks ≤ 18` 时亮开火预备，所以框外停在 18 时也会亮，这时敌人多半在屏幕外。
+- 框外的 Grok 停在 `move`，`actionTicks` 停在 1 继续追；双子只要有一只在框外，两只的 `swapCooldownTicks` 就停在 1。条件满足的那个 tick 立即开始。
+- 已经开始的瞄准、冲锋和换位照常做完，不看视野框。
+- Boss 追赶：Grok 和双子在 `move` 时，离玩家超过 `catchUp.distance` 就把移速换成 `catchUp.speed`。
 
 **Boss 冲锋与换位**：
 - `aim` 开始时就写好 `dirX / dirY` 和 `dashSpeed`，并放一条 `telegraph`；`dash` 开始的 tick 移除它。Boss 死亡，或换位预警中死了一只，当 tick 移除。
@@ -197,10 +213,17 @@ game/
 | v1.2 | 2026-12-27 | 完整 5 波。新增必填字段：`EnemyState.bossIndex`、`WaveRuntime.clearReason`、`RunStats.killedBy`、`HudView.bosses[].index / name`、`UpgradeView.options[].valueText`、`ResultView.killedBy / clearReason`；新增类型 `WaveClearReason`。写明回旋鱼折返、Boss 冲锋判定、吸豆后的去向、射线结算时机。没有新增事件，没有改名或删除 |
 | v1.1 补充 | 2026-12-27 | 只加说明，类型不变：掉落的 `radius` 恒为 0，不能用来决定画多大；`secondsPlayed` 向下取整 |
 | v1.3 | 2026-12-27 | 新增必填字段 `enemy_hit.tier`，供画面按品阶区分命中特效。没有新增事件，没有改名或删除，不影响规则和数值 |
+| **v2** | 2026-12-27 | 大地图。**改值**：`ARENA_WIDTH / HEIGHT` 改为 `1800 × 1140`，`WALKABLE` 同步，开波位置改为 `(900, 570)`。**改含义**：`ARENA_*` 不再等于屏幕大小；`toArena` 要算上镜头，画面外返回 `null`。新增常量 `VIEW_*`、`CAMERA`、`SIGHT_*`；新增 `BossCatchUp` 和可选字段 `grok_elite.catchUp`、`gemini_twin.catchUp`、`rules.enemyHoldFireSec`、`rules.enemyShotMaxDist`。事件、状态和快照没有变 |
 
 v1.2 各方要补的：假引擎、引擎和 UI 已补齐，`src/app/realEngine.test.ts` 检查引擎给出的真实值；美术用 `bossIndex` 区分双子配色。
 
 v1.3 各方要补的：假引擎和引擎已补齐，`engine/weapons.test.ts` 检查四种武器报的都是发射时的品阶；美术 2.0 第 2 步用它区分命中特效。
+
+v2 各方要补的：
+- 假引擎、线框画面已补齐。线框镜头在 `src/app/dev/camera.ts`，可以对照，但 `render` 不能导入它。
+- 玩法程序：在数据表填四个可选字段（`420 / 200`、`0.3`、`900`），引擎按上面的“视野框”一节实现。填好后主程把字段改为必填。
+- 动作：镜头、`toArena`，以及所有把 `ARENA_*` 当屏幕大小用的地方。
+- UI、音效：不用改。
 
 已接受的取舍：`getState()` 用活引用换性能，只靠类型约束只读；不提供直接设置状态的入口，边界用例用自定义 `GameContent` 或引擎内部测试工具构造。
 
