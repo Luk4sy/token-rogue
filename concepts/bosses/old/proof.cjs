@@ -1,7 +1,7 @@
 const fs = require("fs"),
-  dir = "concepts/bosses/",
-  sharp = require("../deepseek/hero-v2/tools/node_modules/sharp");
-require("../deepseek/hero-v2/tools/common.cjs")(async (p, url) => {
+  dir = "concepts/bosses/old/",
+  sharp = require("../../deepseek/hero-v2/tools/node_modules/sharp");
+require("../../deepseek/hero-v2/tools/common.cjs")(async (p, url) => {
   await p.route("**/mob-check", (r) =>
     r.fulfill({
       contentType: "text/html",
