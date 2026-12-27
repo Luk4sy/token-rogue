@@ -1,4 +1,5 @@
 import { Aquarium, orbScale } from "./aquarium";
+import { BossFx } from "./bossFx";
 import { BossArrows, BossLights } from "./bossScene";
 import { Camera } from "./camera";
 import { Confluence } from "./confluence";
@@ -8,10 +9,12 @@ import { HeroRig } from "./heroRig";
 import { leanBody } from "./launch";
 import { isMob } from "./mobAtlas";
 import { Mobs } from "./mobs";
+import type { Box } from "./grokRig";
 import { type Hero, PlainHero } from "./plainHero";
 import { Ball, Dart, Shots } from "./shots";
 import { Orb } from "./orb";
 import { Pods } from "./pods";
+import { Queen } from "./queen";
 import { Ray } from "./ray";
 import { Spirit } from "./spirit";
 import { SurgeFx } from "./surgeFx";
@@ -49,6 +52,8 @@ import {
 const WEAPON_ORBIT_RADIUS = 88;
 /** 离画面边这么远以外的不画。最长的是回旋大肥鱼的水尾，再加上震屏。 */
 const NEARBY = 90;
+/** 女王连斧头带翅膀伸得最远的距离，加上震屏。 */
+const QUEEN_REACH = 150;
 
 function lerp(prev: number, curr: number, alpha: number): number {
   return prev + (curr - prev) * alpha;
@@ -188,6 +193,7 @@ export function createPixiStage(options: PixiStageOptions = {}): StageRenderer {
   let playerProjPool: SpritePool | null = null;
   let beamGraphic: Graphics | null = null;
   let mobs: Mobs | null = null;
+  let queen: Queen | null = null;
   let shots: Shots | null = null;
   let water: WaterFx | null = null;
   let spirit: Spirit | null = null;
@@ -603,7 +609,7 @@ export function createPixiStage(options: PixiStageOptions = {}): StageRenderer {
 
     // 1. 波末撤走的敌人原地单个淡出（保留真实剪影，向天空淡青漂浮收缩，与爆散击杀截然不同）
     for (const ghost of fx.fadeGhosts) {
-      if (!ghost.active || (mobs && isMob(ghost.enemyId)) || !camera.sees(ghost.x, ghost.y, NEARBY)) continue;
+      if (!ghost.active || (mobs && isMob(ghost.enemyId)) || (queen && ghost.enemyId === "grok_elite") || !camera.sees(ghost.x, ghost.y, NEARBY)) continue;
       const t = ghost.ageMs / ghost.lifeMs;
       const tex = enemyTextureOf(textures, ghost.enemyId, ghost.bossIndex, false, false);
       const sprite = enemyPool.acquire(tex);
@@ -617,7 +623,7 @@ export function createPixiStage(options: PixiStageOptions = {}): StageRenderer {
 
     // 2. 存活敌人（弹窗虫 / 广告炮台 / 胖史莱姆 / Grok 4 态 / Gemini 双子 0金1紫粉）
     for (const e of state.enemies) {
-      if (mobs && isMob(e.enemyId)) continue;
+      if ((mobs && isMob(e.enemyId)) || (queen && e.enemyId === "grok_elite")) continue;
       const x = lerp(e.prevX, e.x, alpha);
       const y = lerp(e.prevY, e.y, alpha);
       if (!camera.sees(x, y, NEARBY)) continue;
@@ -871,11 +877,12 @@ export function createPixiStage(options: PixiStageOptions = {}): StageRenderer {
       for (const { view } of group?.live.values() ?? []) view.visible = camera.sees(view.x, view.y, NEARBY);
   };
 
-  /** 这只 Boss 现在画出来的半宽和半高。 */
-  const bossHalf = (e: DeepReadonly<GameState>["enemies"][number]): readonly [number, number] => {
+  /** 这只 Boss 现在画出来的身体外框。 */
+  const bossBox = (e: DeepReadonly<GameState>["enemies"][number]): Box => {
+    if (queen && e.enemyId === "grok_elite") return queen.rig.box;
     const { width, height } = enemyTextureOf(textures!, e.enemyId, e.bossIndex, false);
     const scale = e.radius / enemyBaseRadius(e.enemyId) / 2;
-    return [width * scale, height * scale];
+    return [-width * scale, -height * scale, width * scale, height * scale];
   };
 
   const renderFxVisuals = () => {
@@ -1045,14 +1052,25 @@ export function createPixiStage(options: PixiStageOptions = {}): StageRenderer {
       beamLayer.addChild(beamGraphic);
 
       // 5. 普通怪与精英/Boss、状态叠加、6 槽环绕武器
+      // Boss 在下、杂兵在上，免得杂兵藏在 Boss 身后。
       const enemyLayer = new Container();
+      const bossFx = textures.bossFx && new BossFx(textures.bossFx);
+      if (textures.grok) {
+        queen = new Queen(textures.grok, bossFx, water);
+        fx.queenTop = queen.headroom;
+        if (bossFx) enemyLayer.addChild(bossFx.low.view);
+        enemyLayer.addChild(queen.view);
+        if (bossFx) enemyLayer.addChild(bossFx.near.view, bossFx.top.view);
+        enemyLayer.addChild(queen.bits.view);
+        edgeLayer.addChild(queen.ring);
+      }
+      enemyPool = new SpritePool(enemyLayer, textures.popupBug, 72);
+      enemyOverlayPool = new SpritePool(enemyLayer, textures.muzzleFlare, 32);
       if (textures.mobs) {
         mobs = new Mobs(textures.mobs);
         fx.simpleKills = false;
         enemyLayer.addChild(mobs.view);
       }
-      enemyPool = new SpritePool(enemyLayer, textures.popupBug, 72);
-      enemyOverlayPool = new SpritePool(enemyLayer, textures.muzzleFlare, 32);
 
       const weaponLayer = new Container();
       weaponSprites = Array.from({ length: WEAPON_SLOT_COUNT }, () => {
@@ -1165,7 +1183,6 @@ export function createPixiStage(options: PixiStageOptions = {}): StageRenderer {
 
       floorLayer?.update(frame, camera);
       lights?.update(frame, camera);
-      arrows?.update(frame, camera, bossHalf);
       renderTelegraphs(state);
       renderPickups(state, alpha, playerX, playerY);
       renderTurrets(state, alpha);
@@ -1181,6 +1198,13 @@ export function createPixiStage(options: PixiStageOptions = {}): StageRenderer {
       if (hero) ray?.update(frame, hero.brow, playerX, playerY);
       if (!ray) renderBeamsAndExplosions();
       mobs?.update(frame, playerX, playerY);
+      queen?.update(frame, playerX, playerY);
+      if (queen) {
+        fx.queenTop = queen.headroom;
+        if (queen.slammed) fx.bumpShake(4);
+        if (!camera.sees(queen.rig.x, queen.rig.y, QUEEN_REACH)) queen.view.visible = false;
+      }
+      arrows?.update(frame, camera, bossBox);
       renderEnemies(state, alpha, playerX, playerY);
       renderOrbitWeapons(state, playerX, playerY);
       confluence?.update(frame, (slot) => weaponSprites[slot]!.position);
@@ -1204,6 +1228,7 @@ export function createPixiStage(options: PixiStageOptions = {}): StageRenderer {
       fx.reset();
       hero?.destroy();
       mobs?.destroy();
+      queen?.destroy();
       spirit?.destroy();
       shots?.destroy();
       if (textures) {
@@ -1233,6 +1258,7 @@ export function createPixiStage(options: PixiStageOptions = {}): StageRenderer {
       playerProjPool = null;
       beamGraphic = null;
       mobs = null;
+      queen = null;
       shots = null;
       water = null;
       spirit = null;

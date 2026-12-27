@@ -6,6 +6,7 @@ import type { EnemyId, GamePhase, RenderFrame } from "../contract/types";
 import type { Layout } from "./aquarium";
 import { BossArrows, BossLights, bossOnStage, markFor, spread } from "./bossScene";
 import { Camera } from "./camera";
+import type { Box } from "./grokRig";
 import { PartAtlas, type AtlasData } from "./partAtlas";
 
 const read = (path: string) => JSON.parse(readFileSync("public/assets/" + path, "utf8")) as unknown;
@@ -64,19 +65,27 @@ describe("屏幕外的 Boss 箭头", () => {
   const camera = new Camera();
 
   it("身体还露着一点就不画，整个出去才画在边内 28px，指向它", () => {
-    expect(markFor(camera, 1529, 570, 30, 30)).toBeNull();
-    expect(markFor(camera, 1531, 570, 30, 30)).toMatchObject({ x: 1172, y: 380, angle: 0 });
-    expect(markFor(camera, 200, 570, 30, 30)).toMatchObject({ x: 28, y: 380 });
-    expect(Math.abs(markFor(camera, 200, 570, 30, 30)!.angle)).toBeCloseTo(Math.PI);
-    expect(markFor(camera, 900, 1050, 30, 30)).toMatchObject({ x: 600, y: 732, angle: Math.PI / 2 });
-    const corner = markFor(camera, 1700, 1090, 30, 30)!;
+    expect(markFor(camera, 1529, 570, [-30, -30, 30, 30])).toBeNull();
+    expect(markFor(camera, 1531, 570, [-30, -30, 30, 30])).toMatchObject({ x: 1172, y: 380, angle: 0 });
+    expect(markFor(camera, 200, 570, [-30, -30, 30, 30])).toMatchObject({ x: 28, y: 380 });
+    expect(Math.abs(markFor(camera, 200, 570, [-30, -30, 30, 30])!.angle)).toBeCloseTo(Math.PI);
+    expect(markFor(camera, 900, 1050, [-30, -30, 30, 30])).toMatchObject({ x: 600, y: 732, angle: Math.PI / 2 });
+    const corner = markFor(camera, 1700, 1090, [-30, -30, 30, 30])!;
     expect(corner).toMatchObject({ x: 1172, y: 732 });
     expect(corner.angle).toBeGreaterThan(0);
     expect(corner.angle).toBeLessThan(Math.PI / 2);
   });
 
+  it("头顶和脚底离圆心不一样远时，上下各按自己那边算", () => {
+    const box: Box = [-60, -108, 60, 41];
+    expect(markFor(camera, 900, 1057, box)).toBeNull();
+    expect(markFor(camera, 900, 1059, box)).toMatchObject({ y: 732 });
+    expect(markFor(camera, 900, 150, box)).toBeNull();
+    expect(markFor(camera, 900, 148, box)).toMatchObject({ y: 28 });
+  });
+
   it("越远越淡，最低 60%", () => {
-    const [near, mid, far] = [1531, 1700, 9000].map((x) => markFor(camera, x, 570, 30, 30)!.alpha);
+    const [near, mid, far] = [1531, 1700, 9000].map((x) => markFor(camera, x, 570, [-30, -30, 30, 30])!.alpha);
     expect(near).toBeGreaterThan(0.99);
     expect(mid).toBeLessThan(near!);
     expect(mid).toBeGreaterThan(0.6);
@@ -85,16 +94,16 @@ describe("屏幕外的 Boss 箭头", () => {
 
   it("两只双子各用各的颜色，挤在一处时沿屏幕边错开；杂兵没有箭头", () => {
     const arrows = new BossArrows(Texture.WHITE);
-    const half = () => [30, 30] as const;
+    const box = (): Box => [-30, -30, 30, 30];
     const shown = () => arrows.view.children.filter((a) => a.visible);
-    arrows.update(frame({ enemies: [boss("gemini_twin", 1700, 570), boss("popup_bug", 1700, 300), boss("gemini_twin", 1700, 575, 1)] }), camera, half);
+    arrows.update(frame({ enemies: [boss("gemini_twin", 1700, 570), boss("popup_bug", 1700, 300), boss("gemini_twin", 1700, 575, 1)] }), camera, box);
     const [a, b] = shown();
     expect([a!.tint, b!.tint]).toEqual([0xfbbf24, 0xe879f9]);
     expect(a!.x).toBe(1172);
     expect(b!.y - a!.y).toBeCloseTo(28);
-    arrows.update(frame({ enemies: [boss("grok_elite", 1700, 570)] }), camera, half);
+    arrows.update(frame({ enemies: [boss("grok_elite", 1700, 570)] }), camera, box);
     expect(shown().map((s) => s.tint)).toEqual([0xff4d6d]);
-    arrows.update(frame({ enemies: [boss("popup_bug", 1700, 570)] }), camera, half);
+    arrows.update(frame({ enemies: [boss("popup_bug", 1700, 570)] }), camera, box);
     expect(shown()).toHaveLength(0);
   });
 

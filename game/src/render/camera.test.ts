@@ -8,9 +8,9 @@ import { Camera, type Point } from "./camera";
 const MID = { x: 900, y: 570 };
 const tick = (
   camera: Camera, hero: Point, deltaMs = 1000 / 60,
-  { phase = "playing" as GamePhase, runId = 1, events = [] as GameEvent[] } = {},
+  { phase = "playing" as GamePhase, runId = 1, events = [] as GameEvent[], player = hero } = {},
 ) => {
-  camera.update({ state: { phase, runId }, events, deltaMs }, hero);
+  camera.update({ state: { phase, runId, player }, events, deltaMs }, hero);
   return { x: camera.x, y: camera.y };
 };
 const at = (hero: Point) => {
@@ -88,6 +88,22 @@ describe("镜头", () => {
       expect(x >= camera.left - slack && x + SIGHT_WIDTH <= camera.left + VIEW_WIDTH + slack).toBe(true);
       expect(y >= camera.top - slack && y + SIGHT_HEIGHT <= camera.top + VIEW_HEIGHT + slack).toBe(true);
     }
+  });
+
+  it("冲刺时画出来的主角落后真实位置一步，视野框按真实位置算仍在画面里", () => {
+    const camera = at(MID);
+    let x = MID.x,
+      loose = 0;
+    for (let i = 0; i < 11; i++) {
+      const drawn = { x, y: MID.y };
+      x += (220 * 2.6) / 60;
+      loose = Math.max(loose, x - drawn.x);
+      tick(camera, drawn, 1000 / 60, { player: { x, y: MID.y } });
+      expect(x + SIGHT_WIDTH / 2).toBeLessThanOrEqual(camera.left + VIEW_WIDTH + 1e-6);
+    }
+    // 只按画出来的位置限，会超出这么多
+    expect(loose).toBeGreaterThan(9);
+    expect(x - camera.x).toBeCloseTo(60, 6);
   });
 
   it("只看得见画面里和边上一圈的东西", () => {

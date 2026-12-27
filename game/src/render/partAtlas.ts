@@ -4,9 +4,11 @@ import { tryLoad } from "./assets";
 type Region = {
   x: number; y: number; w: number; h: number; left: number; top: number;
   pivot: [number, number]; joints?: Record<string, [number, number]>;
+  /** 和另一个零件共用一块图，左右翻过来用。 */
+  mirrorOf?: string;
 };
-/** 零件、锚点、顺时针角度、是否左右镜像，按从后往前排。 */
-export type Placement = [part: string, x: number, y: number, degrees?: number, mirrored?: boolean];
+/** 零件、锚点、顺时针角度、是否左右镜像、横向和纵向倍率，按从后往前排。 */
+export type Placement = [part: string, x: number, y: number, degrees?: number, mirrored?: boolean, wide?: number, tall?: number];
 /** 四阶外观：描边颜色、水尾长度、气泡和金星的个数。 */
 export interface TierLook {
   tint: string;
@@ -34,14 +36,15 @@ export class PartAtlas {
 
   /** 锚点在贴图里的比例。 */
   anchor(name: string) {
-    const { pivot, x, y, w, h } = this.data.parts[name]!;
+    const own = this.data.parts[name]!;
+    const { pivot, x, y, w, h } = own.mirrorOf ? this.data.parts[own.mirrorOf]! : own;
     return { x: (pivot[0] - x) / (2 * w), y: (pivot[1] - y) / (2 * h) };
   }
 
   sprite(name: string) {
     const s = new Sprite(this.textures[name]!);
     s.anchor.copyFrom(this.anchor(name));
-    s.scale.set(0.25);
+    s.scale.set(this.data.parts[name]!.mirrorOf ? -0.25 : 0.25, 0.25);
     return s;
   }
 
@@ -68,11 +71,11 @@ export class PartAtlas {
   }
 }
 
-/** 读 assets/<name>/<name>.json 和同名 png，缺任何一个都返回 null。 */
-export async function loadAtlas(root: string, name: string, label: string) {
+/** 读 assets/<folder>/<name>.json 和同名 png，缺任何一个都返回 null。 */
+export async function loadAtlas(root: string, name: string, label: string, folder = name) {
   const [data, sheet] = await Promise.all([
-    tryLoad<AtlasData>(`${root}${name}/${name}.json`, label),
-    tryLoad<Texture>(`${root}${name}/${name}.png`, label),
+    tryLoad<AtlasData>(`${root}${folder}/${name}.json`, label),
+    tryLoad<Texture>(`${root}${folder}/${name}.png`, label),
   ]);
   if (!data || !sheet) return null;
   sheet.source.autoGenerateMipmaps = true;
