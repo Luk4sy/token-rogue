@@ -19,10 +19,12 @@ const EDGE_EPSILON = 1e-6;
 
 /** 画面上方至少留出的像素。顶部状态栏底边在 42px，主角贴上边时头才不会钻到它下面。 */
 export const TOP_INSET = 44;
+/** 画面下方至少留出的像素，给 Boss 血条和冲刺条。每一波都留，Boss 出场时画面大小才不会变。 */
+export const BOTTOM_INSET = 42;
 
-/** 计算 1200×760 画面在容器矩形内的等比适配参数：左右居中，上下也居中，但上方至少留 TOP_INSET */
+/** 计算 1200×760 画面在容器矩形内的等比适配参数：左右居中，上下按整个窗口居中，但上方至少留 TOP_INSET、下方至少留 BOTTOM_INSET */
 export function computeViewport(width: number, height: number): FittedViewport {
-  if (width <= 0 || height <= TOP_INSET) {
+  if (width <= 0 || height <= TOP_INSET + BOTTOM_INSET) {
     return {
       scale: 0,
       offsetX: 0,
@@ -31,11 +33,11 @@ export function computeViewport(width: number, height: number): FittedViewport {
       arenaPixelHeight: 0,
     };
   }
-  const scale = Math.min(width / VIEW_WIDTH, (height - TOP_INSET) / VIEW_HEIGHT);
+  const scale = Math.min(width / VIEW_WIDTH, (height - TOP_INSET - BOTTOM_INSET) / VIEW_HEIGHT);
   const arenaPixelWidth = VIEW_WIDTH * scale;
   const arenaPixelHeight = VIEW_HEIGHT * scale;
   const rawOffsetX = (width - arenaPixelWidth) / 2;
-  const offsetY = Math.max(TOP_INSET, (height - arenaPixelHeight) / 2);
+  const offsetY = Math.max(TOP_INSET, Math.min(height - BOTTOM_INSET - arenaPixelHeight, (height - arenaPixelHeight) / 2));
   return {
     scale,
     offsetX: Math.abs(rawOffsetX) < 1e-9 ? 0 : rawOffsetX,

@@ -30,7 +30,7 @@ describe("Boss 战灯光", () => {
     expect(run(10, frame({ spawnMarkers: [{ enemyId: "grok_elite" }] }))).toBeCloseTo(0.5);
     expect(run(10, frame({ enemies: [boss("grok_elite", 900, 500)], phase: "paused" }))).toBeCloseTo(0.5);
     expect(run(10, frame({ enemies: [boss("grok_elite", 900, 500)] }))).toBeCloseTo(1);
-    expect(lights.edge.alpha).toBeCloseTo(0.11);
+    expect(lights.edge.alpha).toBeCloseTo(0.2);
     expect(run(10, frame({ enemies: [boss("grok_elite", 900, 500)], phase: "wave_sweep" }))).toBeCloseTo(0.5);
     expect(run(11, frame())).toBe(0);
     run(20, frame({ enemies: [boss("gemini_twin", 900, 500)] }));

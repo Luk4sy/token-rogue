@@ -47,7 +47,7 @@ describe("createPixiStage 初始化与错误传播", () => {
     document.body.append(host);
     const stage = createPixiStage({ headlessTestMode: true });
     await stage.mount(host);
-    vi.spyOn(host.querySelector("canvas")!, "getBoundingClientRect").mockReturnValue({ left: 0, top: 0, width: 1200, height: 804 } as DOMRect);
+    vi.spyOn(host.querySelector("canvas")!, "getBoundingClientRect").mockReturnValue({ left: 0, top: 0, width: 1200, height: 846 } as DOMRect);
     const show = (x: number, y: number, events: GameEvent[] = [], phase = "playing", deltaMs = 1000 / 60) =>
       stage.render({
         state: {
