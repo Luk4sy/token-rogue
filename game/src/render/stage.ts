@@ -3,6 +3,7 @@ import { Danger } from "./danger";
 import { HeroRig } from "./heroRig";
 import { isMob } from "./mobAtlas";
 import { Mobs } from "./mobs";
+import { type Hero, PlainHero } from "./plainHero";
 import { Application, BitmapText, Container, Graphics, Sprite, type Texture } from "pixi.js";
 import type {
   DeepReadonly,
@@ -174,7 +175,7 @@ export function createPixiStage(options: PixiStageOptions = {}): StageRenderer {
   let enemyOverlayPool: SpritePool | null = null;
   let weaponSprites: Sprite[] = [];
   let footAuraSprite: Sprite | null = null;
-  let hero: HeroRig | null = null;
+  let hero: Hero | null = null;
   let particlePool: SpritePool | null = null;
   let shockwavePool: SpritePool | null = null;
   let hitboxGraphic: Graphics | null = null;
@@ -1022,7 +1023,7 @@ export function createPixiStage(options: PixiStageOptions = {}): StageRenderer {
       const playerLayer = new Container();
       footAuraSprite = new Sprite(textures.floorAura);
       footAuraSprite.anchor.set(0.5);
-      hero = new HeroRig(textures.hero);
+      hero = textures.hero ? new HeroRig(textures.hero) : new PlainHero();
       playerLayer.addChild(footAuraSprite, hero.view);
 
       // 战斗粒子与冲击波（含 Boss 击杀特效：严格置于判定点与敌弹之下，绝不挡弹幕）

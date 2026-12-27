@@ -1,8 +1,9 @@
 import { Profile, Slide, SLIDE_HEAD } from "./profile";
 import { Running } from "./running";
 import { SoftPart, type SoftName } from "./softPart";
-import { Assets, Container, defaultFilterVert, Filter, GlProgram, Point, Sprite, type Texture } from "pixi.js";
+import { Container, defaultFilterVert, Filter, GlProgram, Point, Sprite, Texture } from "pixi.js";
 import { ARENA_HEIGHT, ARENA_WIDTH, type RenderFrame } from "../contract/types";
+import { tryLoad } from "./assets";
 import { sampleStep } from "./gait";
 import { FACE_FRONT, HeroMotion } from "./heroMotion";
 import { hurtFlash } from "./hurtFlash";
@@ -33,13 +34,13 @@ const SCALE = 110 / 1222;
 const FACE_CENTER = { x: 150, y: 150 };
 
 export async function loadHero(base: string) {
-  const image = (path: string) => Assets.load<Texture>(base + path + ".png");
   const [atlas, sheet, wave, wake] = await Promise.all([
-    Assets.load<Atlas>(base + "hero/compact.json"),
-    image("hero/compact"),
-    image("water/wave"),
-    image("water/wake"),
+    tryLoad<Atlas>(base + "hero/compact.json", "主角"),
+    tryLoad<Texture>(base + "hero/compact.png", "主角"),
+    tryLoad<Texture>(base + "water/wave.png", "冲刺水浪"),
+    tryLoad<Texture>(base + "water/wake.png", "冲刺水痕"),
   ]);
+  if (!atlas || !sheet) return null;
   sheet.source.autoGenerateMipmaps = true;
   sheet.source.updateMipmaps();
   const cut = cutReactions(atlas, sheet.source);
@@ -55,15 +56,15 @@ export async function loadHero(base: string) {
     atlas: regions,
     front: atlas,
     frontParts: cut,
-    wave,
-    wake,
+    wave: wave ?? Texture.EMPTY,
+    wake: wake ?? Texture.EMPTY,
     destroy() {
       for (const tex of Object.values(cut)) tex.destroy(false);
     },
   };
 }
 
-type Art = Awaited<ReturnType<typeof loadHero>>;
+type Art = NonNullable<Awaited<ReturnType<typeof loadHero>>>;
 
 // 合成角色轮廓后再描边，关节交叠处不会出现白缝。采样间距为逻辑像素。
 function outline() {

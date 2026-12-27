@@ -1,5 +1,6 @@
-import { Assets, Container, Sprite, type Texture } from "pixi.js";
+import { Container, Sprite, Texture } from "pixi.js";
 import { ARENA_HEIGHT, ARENA_WIDTH, WALKABLE, type RenderFrame } from "../contract/types";
+import { tryLoad } from "./assets";
 
 const { minX, minY, maxX, maxY } = WALKABLE;
 const width = maxX - minX,
@@ -14,12 +15,14 @@ export const panels = {
 } as const;
 type Panel = keyof typeof panels;
 const walls = Object.keys(panels) as Panel[];
-type Art = Record<Panel | "ripple", Texture>;
+type Art = Record<Panel | "ripple", Texture | null>;
+/** 缺图时用纯色块，地面和墙的明暗仍分得开。 */
+const plain: Record<Panel, number> = { floor: 0x062338, top: 0x0d3350, bottom: 0x0d3350, left: 0x0d3350, right: 0x0d3350 };
 export async function loadAquarium(root: string): Promise<Art> {
   const art = {} as Art;
   await Promise.all(
     [...walls, "ripple" as const].map(async (key) => {
-      art[key] = await Assets.load<Texture>(root + "aquarium/" + key + ".webp");
+      art[key] = await tryLoad<Texture>(root + "aquarium/" + key + ".webp", "场地");
     }),
   );
   return art;
@@ -45,12 +48,13 @@ export class Aquarium extends Container {
     super();
     for (const key of walls) {
       const [x, y, w, h] = panels[key];
-      const sprite = this.addChild(new Sprite(art[key]));
+      const sprite = this.addChild(new Sprite(art[key] ?? Texture.WHITE));
+      if (!art[key]) sprite.tint = plain[key];
       sprite.position.set(x, y);
       sprite.setSize(w, h);
     }
     this.ripples = patches.map(([, , w], i) => {
-      const sprite = this.addChild(new Sprite(art.ripple));
+      const sprite = this.addChild(new Sprite(art.ripple ?? Texture.EMPTY));
       sprite.anchor.set(0.5);
       sprite.setSize(w, w * 0.38);
       if (i % 2) sprite.scale.x *= -1;

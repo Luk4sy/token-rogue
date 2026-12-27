@@ -1,7 +1,8 @@
+import { tryLoad } from "./assets";
 import { loadAquarium, ORB_RADIUS } from "./aquarium";
 import { loadHero } from "./heroRig";
 import { loadMobs } from "./mobAtlas";
-import { Assets, BitmapFont, Graphics, type Renderer, type Texture } from "pixi.js";
+import { BitmapFont, Graphics, type Renderer, type Texture } from "pixi.js";
 import type { WeaponId } from "../contract/types";
 import { TIER_COLORS, TIER_GLOWS, TWIN_COLORS } from "./visualModel";
 
@@ -268,8 +269,27 @@ function buildGeminiTwin(renderer: Renderer, palette: "gold" | "magenta" | "flas
 
 // ───────────── 四种环绕武器 × 四品阶 ─────────────
 
-async function loadOrbit(base: string, id: WeaponId) {
-  return Promise.all([Assets.load<Texture>(base+id+".png"), Assets.load<Texture>(base+id+"_rim.png")]);
+const WEAPON_SHAPES: Record<WeaponId, (g: Graphics) => Graphics> = {
+  whale_gun: (g) => g.poly([-46, -16, 50, -16, 50, 8, -10, 8, -16, 40, -40, 40]),
+  think_ray: (g) => g.star(0, 0, 4, 52, 16),
+  boom_whale: (g) => g.poly([-40, -44, 8, -46, 48, 0, 8, 46, -40, 44, -4, 0]),
+  mini_turret: (g) => g.roundRect(-36, -6, 72, 44, 10).rect(-6, -40, 52, 28),
+};
+
+/** 图标和描边成对使用，缺任何一张就整对换成简单图形。generated 收下新建的贴图，供销毁。 */
+async function loadOrbit(renderer: Renderer, base: string, id: WeaponId, generated: Texture[]): Promise<[Texture, Texture]> {
+  const [icon, rim] = await Promise.all([
+    tryLoad<Texture>(base + id + ".png", "环绕武器"),
+    tryLoad<Texture>(base + id + "_rim.png", "环绕武器描边"),
+  ]);
+  if (icon && rim) return [icon, rim];
+  const shape = WEAPON_SHAPES[id];
+  const drawn: [Texture, Texture] = [
+    bake(renderer, (g) => shape(g).fill(0x8bd8ff).stroke({ color: 0x0b254a, width: 5, join: "round" })),
+    bake(renderer, (g) => shape(g).stroke({ color: 0xffffff, width: 13, join: "round" })),
+  ];
+  generated.push(...drawn);
+  return drawn;
 }
 
 // ───────────── 友方分身炮台（底座 + 旋转炮管）─────────────
@@ -472,9 +492,10 @@ export async function createStageTextures(renderer: Renderer): Promise<StageText
 
   const base = import.meta.env.BASE_URL || "/";
   const root = base.replace(/\/?$/, "/") + "assets/";
+  const generated: Texture[] = [];
   const [aquarium, hero, mobs, whale_gun, think_ray, boom_whale, mini_turret] = await Promise.all([
-    loadAquarium(root), loadHero(root), loadMobs(root), loadOrbit(root+"orbit/", "whale_gun"), loadOrbit(root+"orbit/", "think_ray"),
-    loadOrbit(root+"orbit/", "boom_whale"), loadOrbit(root+"orbit/", "mini_turret"),
+    loadAquarium(root), loadHero(root), loadMobs(root), loadOrbit(renderer, root + "orbit/", "whale_gun", generated), loadOrbit(renderer, root + "orbit/", "think_ray", generated),
+    loadOrbit(renderer, root + "orbit/", "boom_whale", generated), loadOrbit(renderer, root + "orbit/", "mini_turret", generated),
   ]);
   const weapons = { whale_gun, think_ray, boom_whale, mini_turret };
 
@@ -511,7 +532,7 @@ export async function createStageTextures(renderer: Renderer): Promise<StageText
   const dizzyStar = buildDizzyStar(renderer);
   const chargeAura = buildChargeAura(renderer);
 
-  const generated: Texture[] = [
+  generated.push(
     popupBug,
     popupBugFlash,
     adTurret,
@@ -541,7 +562,7 @@ export async function createStageTextures(renderer: Renderer): Promise<StageText
     muzzleFlare,
     dizzyStar,
     chargeAura,
-  ];
+  );
 
 
   return {
@@ -580,7 +601,7 @@ export async function createStageTextures(renderer: Renderer): Promise<StageText
     dizzyStar,
     chargeAura,
     destroy() {
-      hero.destroy();
+      hero?.destroy();
       mobs?.destroy();
       for (const tex of generated) tex.destroy(true);
     },
