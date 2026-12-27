@@ -25,6 +25,8 @@ const RED: SlotSpec[] = [
 export function setupScene(battle: Battle, scene: Scene): GameEvent[] {
   const { state } = battle;
   const events: GameEvent[] = [];
+  /** 相对玩家的位置 */
+  const near = (dx: number, dy: number) => ({ x: state.player.x + dx, y: state.player.y + dy });
   const goTo = (phases: GamePhase[], reason: WaveClearReason = "timeout") => {
     for (const to of phases) {
       if (to === "wave_sweep") {
@@ -134,6 +136,18 @@ export function setupScene(battle: Battle, scene: Scene): GameEvent[] {
     case "gemini":
       bossFight("gemini_twin", 5);
       break;
+    case "boss-away":
+      // 双子每 8 秒被放到地图另一头，自己加速追回来。站到地图边上，它们会更久在屏幕外
+      endless(5, [["whale_gun", 1]]);
+      battle.maxMobs = 0;
+      state.wave.bossesExpected = 2;
+      for (let i = 0; i < 2; i++) {
+        const twin = addEnemy(battle, "gemini_twin", near(400, 0));
+        twin.hp = twin.maxHp = 1e6;
+      }
+      battle.bossAwayTicks = 1;
+      state.player.x = state.player.prevX = 300;
+      break;
     case "stress": {
       battle.mode = "stress";
       state.wave.wave = 5;
@@ -160,7 +174,7 @@ export function setupScene(battle: Battle, scene: Scene): GameEvent[] {
       state.wave.ticksLeft = 300;
       battle.hpMul = 10;
       state.wave.bossesExpected = 1;
-      addEnemy(battle, "grok_elite", { x: 160, y: 160 });
+      addEnemy(battle, "grok_elite", near(-440, -220));
       crowd(MOBS, 12, 60);
       break;
     case "levelup":
@@ -201,10 +215,10 @@ export function setupScene(battle: Battle, scene: Scene): GameEvent[] {
       break;
     case "gameover-boss":
       state.wave.bossesExpected = 2;
-      addEnemy(battle, "gemini_twin", { x: 330, y: 250 });
-      addEnemy(battle, "gemini_twin", { x: 880, y: 520 });
+      addEnemy(battle, "gemini_twin", near(-270, -130));
+      addEnemy(battle, "gemini_twin", near(280, 140));
       crowd(MOBS, 6, 8);
-      for (let i = 0; i < 5; i++) addShot(battle, "enemy_star", { x: 500, y: 330 }, 0.4 + (i - 2) * Math.PI / 12);
+      for (let i = 0; i < 5; i++) addShot(battle, "enemy_star", near(-100, -50), 0.4 + (i - 2) * Math.PI / 12);
       die(5, "gemini_twin");
       break;
   }

@@ -140,7 +140,7 @@ export function summarize(bot: Bot, policy: Policy, runs: Run[]) {
     "- Grok 击杀耗时（" +
       grok.length +
       " 局） " +
-      triple(grok, [11, 20], 8) +
+      triple(grok, [11, 20], 7.2) +
       " 秒。第 4 波过波者中击杀率 " +
       percentage(
         rate(fourth.filter((w) => w.first).length, fourth.length),

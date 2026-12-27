@@ -5,6 +5,9 @@ import type { GameContent, GameEvent, EnemyState } from "../contract/types";
 import { collect, fire, shoot } from "./combat";
 import { hurt, move, spawn } from "./movement";
 import { fresh, xpNeed, type Frame } from "./state";
+import { ARENA_WIDTH, ARENA_HEIGHT, WALKABLE } from "../contract/types";
+const cx = ARENA_WIDTH / 2,
+  cy = ARENA_HEIGHT / 2;
 
 const idle = { moveX: 0, moveY: 0, pointer: null, dash: false };
 const config = {
@@ -29,7 +32,7 @@ function frame(): Frame {
   s.phase = "playing";
   return { s, c, events: [] };
 }
-function bug(id: number, x = 600, y = 380): EnemyState {
+function bug(id: number, x = cx, y = cy): EnemyState {
   return {
     id,
     x,
@@ -81,7 +84,9 @@ test.each([48, 49])("波末剩余 %i tick 时检查改点预警截止时间", (l
   });
   spawn(f);
   expect(f.events.some((e) => e.type === "spawn_relocated")).toBe(left > 48);
-  expect(f.s.spawnMarkers.map((m) => m.ticksLeft)).toEqual(left > 48 ? [48] : []);
+  expect(f.s.spawnMarkers.map((m) => m.ticksLeft)).toEqual(
+    left > 48 ? [48] : [],
+  );
 });
 
 test("第 1 波从第 30 tick 开始每 60 tick 发起一批预警", () => {
@@ -213,7 +218,7 @@ test("07 走进预警点后改点并重新等待 48 tick", () => {
 });
 test("08 重叠目标只命中编号小的一只", () => {
   const f = frame();
-  f.s.enemies = [bug(5, 620), bug(6, 620)];
+  f.s.enemies = [bug(5, cx + 20), bug(6, cx + 20)];
   fire(f);
   shoot(f);
   expect(f.s.enemies.map((e) => e.hp)).toEqual([6, 24]);
@@ -226,10 +231,10 @@ test("09 经验曲线与连续升级", () => {
   ]);
   f.s.pickups.push({
     id: 2,
-    x: 600,
-    y: 380,
-    prevX: 600,
-    prevY: 380,
+    x: cx,
+    y: cy,
+    prevX: cx,
+    prevY: cy,
     radius: 0,
     kind: "xp",
     value: 42,
@@ -244,7 +249,7 @@ test("16 磁铁 20 次击杀金币零头累计", () => {
   f.s.player.stats.goldDropPct = f.c.items.big_magnet.effect.goldDropPct!;
   f.s.weapons[1] = null;
   for (let i = 0; i < 20; i++) {
-    f.s.enemies.push(bug(100 + i, 620));
+    f.s.enemies.push(bug(100 + i, cx + 20));
     while (f.s.enemies.length) {
       f.s.weapons[0]!.cooldownTicks = 0;
       fire(f);
@@ -282,7 +287,7 @@ test("19 各阶段状态可 JSON 往返", () => {
 test("同伤害取先出场者，受击后击退和无敌，冲刺免伤", () => {
   const f = frame();
   f.c.enemies.popup_bug.contactDamage = 8;
-  f.s.enemies = [bug(4, 590), bug(5, 610)];
+  f.s.enemies = [bug(4, cx - 10), bug(5, cx + 10)];
   hurt(f);
   expect(f.s.player.hp).toBe(72);
   expect(f.s.player.invulnTicks).toBe(39);
@@ -290,7 +295,7 @@ test("同伤害取先出场者，受击后击退和无敌，冲刺免伤", () =>
     move(f, idle);
     hurt(f);
   }
-  expect(f.s.player.x).toBeCloseTo(624);
+  expect(f.s.player.x).toBeCloseTo(cx + 24);
   expect(f.s.player.hp).toBe(72);
   f.s.player.invulnTicks = 0;
   move(f, { ...idle, dash: true });
@@ -299,13 +304,13 @@ test("同伤害取先出场者，受击后击退和无敌，冲刺免伤", () =>
 });
 test("20 最远角掉落 54 tick 内全部入账", () => {
   const f = frame();
-  Object.assign(f.s.player, { x: 52, y: 68 });
+  Object.assign(f.s.player, { x: WALKABLE.minX, y: WALKABLE.minY });
   f.s.pickups.push({
     id: 2,
-    x: 1148,
-    y: 712,
-    prevX: 1148,
-    prevY: 712,
+    x: WALKABLE.maxX,
+    y: WALKABLE.maxY,
+    prevX: WALKABLE.maxX,
+    prevY: WALKABLE.maxY,
     radius: 0,
     kind: "gold",
     value: 91,
@@ -320,7 +325,7 @@ test("20 最远角掉落 54 tick 内全部入账", () => {
 });
 test("22 水炮无命中飞行至第 59 tick 消失", () => {
   const f = frame();
-  f.s.enemies = [bug(3, 1000)];
+  f.s.enemies = [bug(3, cx + 400)];
   fire(f);
   f.s.enemies = [];
   expect(f.s.projectiles[0]?.ticksLeft).toBe(59);
@@ -328,17 +333,17 @@ test("22 水炮无命中飞行至第 59 tick 消失", () => {
   expect(f.s.projectiles[0]?.ticksLeft).toBe(1);
   shoot(f);
   expect(f.s.projectiles).toHaveLength(0);
-  f.s.enemies = [bug(4, 1025)];
+  f.s.enemies = [bug(4, cx + 425)];
   shoot(f);
   expect(f.s.enemies[0]!.hp).toBe(24);
 });
 test("键盘优先、鼠标停距、冲刺锁向和暂停", () => {
   const g = begin();
-  g.step({ ...idle, pointer: { x: 601, y: 380 } });
-  expect(g.getState().player.x).toBe(600);
-  g.step({ ...idle, pointer: { x: 400, y: 380 }, moveX: 1, dash: true });
+  g.step({ ...idle, pointer: { x: cx + 1, y: cy } });
+  expect(g.getState().player.x).toBe(cx);
+  g.step({ ...idle, pointer: { x: cx - 200, y: cy }, moveX: 1, dash: true });
   for (let i = 0; i < 10; i++) g.step({ ...idle, moveX: -1, dash: true });
-  expect(g.getState().player.x).toBeCloseTo(600 + (11 * 220 * 2.6) / 60);
+  expect(g.getState().player.x).toBeCloseTo(cx + (11 * 220 * 2.6) / 60);
   expect(g.getState().stats.dashCount).toBe(1);
   g.dispatch({ type: "pause" });
   expect(g.step(idle)).toEqual([]);

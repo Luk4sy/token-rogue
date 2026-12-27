@@ -3,6 +3,9 @@ import type { EnemyState, Tier, WeaponId } from "../contract/types";
 import { gameContent } from "../data";
 import { fresh, type Frame } from "./state";
 import { fire, shoot } from "./combat";
+import { ARENA_WIDTH, ARENA_HEIGHT, WALKABLE } from "../contract/types";
+const cx = ARENA_WIDTH / 2,
+  cy = ARENA_HEIGHT / 2;
 
 function setup(weaponId: WeaponId, tier: Tier = 1): Frame {
   const c = structuredClone(gameContent);
@@ -17,7 +20,7 @@ function setup(weaponId: WeaponId, tier: Tier = 1): Frame {
   s.phase = "playing";
   return { c, s, events: [] };
 }
-function enemy(f: Frame, x: number, hp: number, y = 380): EnemyState {
+function enemy(f: Frame, x: number, hp: number, y = cy): EnemyState {
   const e: EnemyState = {
     id: f.s.nextEntityId++,
     enemyId: "popup_bug",
@@ -42,11 +45,11 @@ function enemy(f: Frame, x: number, hp: number, y = 380): EnemyState {
 }
 test("同帧射线按当前血量、距离、出场顺序索敌，跳过死者和沿途目标", () => {
   const f = setup("think_ray");
-  const near = enemy(f, 635, 10),
-    far = enemy(f, 850, 24),
-    first = enemy(f, 720, 24),
-    second = enemy(f, 480, 24),
-    outside = enemy(f, 1100, 200);
+  const near = enemy(f, cx + 35, 10),
+    far = enemy(f, cx + 250, 24),
+    first = enemy(f, cx + 120, 24),
+    second = enemy(f, cx - 120, 24),
+    outside = enemy(f, cx + 500, 200);
   f.s.weapons[1] = { ...f.s.weapons[0]! };
   fire(f);
   expect(
@@ -57,9 +60,9 @@ test("同帧射线按当前血量、距离、出场顺序索敌，跳过死者�
 test("红射线击杀仍爆破，133 取半为 67，命中相切的圆", () => {
   const f = setup("think_ray", 4);
   f.s.player.stats.damagePct = 11;
-  const main = enemy(f, 800, 130),
-    edge = enemy(f, 885, 100),
-    outside = enemy(f, 886, 100);
+  const main = enemy(f, cx + 200, 130),
+    edge = enemy(f, cx + 285, 100),
+    outside = enemy(f, cx + 286, 100);
   fire(f);
   expect([main.hp, edge.hp, outside.hp]).toEqual([0, 33, 100]);
   expect(f.events.map((e) => e.type)).toEqual([
@@ -79,7 +82,7 @@ test("红射线击杀仍爆破，133 取半为 67，命中相切的圆", () => {
 test("回旋鱼每程各命中一次，沿途暴击固定，玩家移动后仍能收回", () => {
   const f = setup("boom_whale");
   f.c.rules.critChanceCap = f.s.player.stats.critChance = 100;
-  const e = enemy(f, 720, 200);
+  const e = enemy(f, cx + 120, 200);
   fire(f);
   f.s.player.stats.critChance = 0;
   for (let i = 0; i < 57; i++) shoot(f);
@@ -102,13 +105,13 @@ test("回旋鱼每程各命中一次，沿途暴击固定，玩家移动后仍�
 });
 test("回旋鱼圆心触边提前折返", () => {
   const f = setup("boom_whale");
-  f.s.player.x = 1148;
-  enemy(f, 1170, 200);
+  f.s.player.x = WALKABLE.maxX;
+  enemy(f, ARENA_WIDTH - 30, 200);
   fire(f);
   for (let i = 0; i < 9; i++) shoot(f);
-  expect(f.s.projectiles[0]).toMatchObject({ x: 1200, returning: true });
+  expect(f.s.projectiles[0]).toMatchObject({ x: ARENA_WIDTH, returning: true });
   shoot(f);
-  expect(f.s.projectiles[0]!.x).toBeLessThan(1200);
+  expect(f.s.projectiles[0]!.x).toBeLessThan(ARENA_WIDTH);
 });
 test("无敌人也放炮台，按槽和全场分别替换最早的炮台", () => {
   const f = setup("mini_turret");
@@ -128,7 +131,7 @@ test("无敌人也放炮台，按槽和全场分别替换最早的炮台", () =>
 });
 test("炮台当帧开火，攻速只影响射击，继承实时伤害，存活 480 tick", () => {
   const f = setup("mini_turret");
-  enemy(f, 700, 200);
+  enemy(f, cx + 100, 200);
   f.s.player.stats.attackSpeedPct = 100;
   fire(f);
   expect(f.s.projectiles[0]).toMatchObject({ kind: "turret_shot", damage: 12 });
@@ -149,7 +152,7 @@ test.each(["whale_gun", "think_ray", "boom_whale", "mini_turret"] as const)(
   "%s 命中报告发射时的品阶",
   (weaponId) => {
     const f = setup(weaponId, 2);
-    enemy(f, 660, 200);
+    enemy(f, cx + 60, 200);
     fire(f);
     f.s.weapons[0]!.tier = 4;
     for (let i = 0; i < 12; i++) shoot(f);
@@ -162,7 +165,7 @@ test.each(["whale_gun", "think_ray", "boom_whale", "mini_turret"] as const)(
 test("同帧两把水炮分别报告各自品阶", () => {
   const f = setup("whale_gun", 1);
   f.s.weapons[1] = { ...f.s.weapons[0]!, tier: 3 };
-  enemy(f, 630, 200);
+  enemy(f, cx + 30, 200);
   fire(f);
   shoot(f);
   expect(f.events.filter((e) => e.type === "enemy_hit")).toMatchObject([
@@ -175,7 +178,7 @@ test("炮台放置后再升槽位品阶，后续炮弹仍报告放置时的品�
   const f = setup("mini_turret", 3);
   fire(f);
   f.s.weapons[0]!.tier = 4;
-  enemy(f, 625, 200);
+  enemy(f, cx + 25, 200);
   fire(f);
   shoot(f);
   expect(f.events.filter((e) => e.type === "enemy_hit")).toMatchObject([

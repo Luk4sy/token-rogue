@@ -11,6 +11,8 @@ let host: HTMLElement;
 let canvas: HTMLElement;
 let hud: HTMLElement;
 let input: InputController;
+/** 镜头左上角 */
+let camera: { x: number; y: number };
 const togglePause = vi.fn();
 
 // jsdom 没有完整的 PointerEvent，用 MouseEvent 补上需要的字段
@@ -34,11 +36,12 @@ beforeEach(() => {
   canvas = document.querySelector<HTMLElement>("canvas")!;
   hud = document.querySelector<HTMLElement>("#hud")!;
   top = canvas;
+  camera = { x: 0, y: 0 };
   togglePause.mockClear();
   input = createInput({
     host, togglePause, getPhase: () => phase, hitTest: () => top,
     // x 小于 100 的地方当作黑边
-    toArena: (x, y) => (x < 100 ? null : { x: x * 2, y: y * 2 }),
+    toArena: (x, y) => (x < 100 ? null : { x: x * 2 + camera.x, y: y * 2 + camera.y }),
   });
 });
 afterEach(() => input.destroy());
@@ -48,6 +51,19 @@ test("开启跟随时给出场地坐标；未开启且未按住时为 null", () 
   expect(input.takeStep().pointer).toBeNull();
   input.setFollowPointer(true);
   expect(input.takeStep().pointer).toEqual({ x: 600, y: 400 });
+});
+
+test("指针不动、镜头在走时，每个 step 都按同一屏幕位置重新换算", () => {
+  input.setFollowPointer(true);
+  pointer("pointermove");
+  expect(input.takeStep().pointer).toEqual({ x: 600, y: 400 });
+  camera = { x: 30, y: 0 };
+  expect(input.takeStep().pointer).toEqual({ x: 630, y: 400 });
+  camera = { x: 600, y: 380 };
+  expect(input.takeStep().pointer).toEqual({ x: 1200, y: 780 });
+  // 黑边不会因为镜头移动变成有效坐标
+  pointer("pointermove", { clientX: 50 });
+  expect(input.takeStep().pointer).toBeNull();
 });
 
 test("按住画布左键才跟随，松开、右键、从控件上按下都不算", () => {

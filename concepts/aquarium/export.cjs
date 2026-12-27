@@ -1,5 +1,6 @@
 const sharp = require("../deepseek/hero-v2/tools/node_modules/sharp");
 const a = "concepts/aquarium/",
+  legacy = a + "archive/",
   dest = "game/public/assets/aquarium/",
   title = "game/public/assets/pages/";
 const empty = (width, height) => sharp({ create: { width, height, channels: 4, background: "#00000000" } });
@@ -14,7 +15,7 @@ async function main() {
   }
   await sharp(floor, { raw: { width: 1299, height: 788, channels: 3 } })
     .webp({ quality: 93 })
-    .toFile(dest + "floor.webp");
+    .toFile(legacy + "floor.webp");
 
   // 两侧整条导出后按契约位置切开，边界落在同一条连续的管线上。
   const sides = [];
@@ -40,7 +41,7 @@ async function main() {
     await sharp(side)
       .extract({ left: 0, top: 136, width: 104, height: 1288 })
       .webp({ quality: 96 })
-      .toFile(dest + name + ".webp");
+      .toFile(legacy + name + ".webp");
   }
   for (const [name, y, h, x, width, top, height] of [
     ["top", 0, 56, 107, 1363, 0, 136],
@@ -53,7 +54,7 @@ async function main() {
     await empty(2400, height)
       .composite([caps[0], rail, caps[1]].map((input, i) => ({ input, left: [0, 104, 2296][i], top: 0 })))
       .webp({ quality: 96 })
-      .toFile(dest + name + ".webp");
+      .toFile(legacy + name + ".webp");
   }
   const { data, info } = await cut("water", 0, 0, 1774, 540)
     .resize(640)

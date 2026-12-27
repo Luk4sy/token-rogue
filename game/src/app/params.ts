@@ -1,5 +1,5 @@
 export const SCENES = [
-  "battle", "mobs", "weapons", "weapons-red", "bullets", "grok", "gemini", "stress", "sweep",
+  "battle", "mobs", "weapons", "weapons-red", "bullets", "grok", "gemini", "boss-away", "stress", "sweep",
   "levelup", "shop", "shop-full", "shop-poor", "victory", "victory-timeout", "gameover", "gameover-boss",
 ] as const;
 export type Scene = (typeof SCENES)[number];

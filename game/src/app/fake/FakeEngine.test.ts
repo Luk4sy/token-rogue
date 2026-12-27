@@ -1,7 +1,9 @@
 import { expect, test } from "vitest";
-import type { CardIndex, GameEvent, GamePhase, InputFrame, RunConfig, SlotIndex } from "../../contract/types";
+import type { CardIndex, GameEvent, GamePhase, GameState, InputFrame, RunConfig, SlotIndex } from "../../contract/types";
 import { WALKABLE } from "../../contract/types";
 import { type Scene, SCENES } from "../params";
+import type { Battle } from "./battle";
+import { farthestPoint, inSight, walkableSight } from "./geometry";
 import { ITEM_IDS, ITEMS, WEAPON_IDS, WEAPONS } from "./catalog";
 import { createFakeEngine } from "./FakeEngine";
 import { gameContent } from "../../data";
@@ -36,7 +38,7 @@ test("预览里的道具价格与正式内容表一致", () => {
 test("每个场景直达对应阶段，事件里的阶段首尾相接，状态是纯 JSON", () => {
   const expected: Record<Scene, GamePhase> = {
     battle: "playing", mobs: "playing", weapons: "playing", "weapons-red": "playing", bullets: "playing",
-    grok: "playing", gemini: "playing", stress: "playing", sweep: "playing", levelup: "levelup",
+    grok: "playing", gemini: "playing", "boss-away": "playing", stress: "playing", sweep: "playing", levelup: "levelup",
     shop: "shop", "shop-full": "shop", "shop-poor": "shop", victory: "victory",
     "victory-timeout": "victory", gameover: "gameover", "gameover-boss": "gameover",
   };
@@ -114,7 +116,7 @@ test("正常一局：站着不动会阵亡，重开后状态干净", () => {
 test("冲刺：无敌、出事件、进入冷却", () => {
   const s = open(null);
   expect(count([...s.engine.step({ ...idle, dash: true })], "player_dashed")).toBe(1);
-  expect(s.engine.getState().player.x).toBeGreaterThan(600);
+  expect(s.engine.getState().player.x).toBeGreaterThan(900);
   expect(s.engine.getUiSnapshot().hud.dashCooldownRatio).toBe(1);
   expect(count([...s.engine.step({ ...idle, dash: true })], "player_dashed")).toBe(0);
 });
@@ -385,4 +387,111 @@ test("从标题能连续走完 5 波，最后直接通关，不进商店", () =>
   const lastRun = s.events.slice(s.events.map((e) => e.type).lastIndexOf("run_started"));
   expect(lastRun.flatMap((e) => (e.type === "wave_started" ? [e.wave] : []))).toEqual([1, 2, 3, 4, 5]);
   expect(lastRun.at(-1)).toEqual({ type: "phase_changed", from: "wave_sweep", to: "victory" });
+});
+
+test("大地图：贴着墙角时，红叉只在视野框内；从框外不开火、不瞄准、不换位", () => {
+  const corner: InputFrame = { ...idle, moveX: -1, moveY: -1 };
+  for (const scene of ["mobs", "grok", "gemini", "boss-away"] as const) {
+    const s = open(scene);
+    for (let i = 0; i < 3600; i++) {
+      const known = new Map(s.engine.getState().enemies.map((e) => [e.id, { x: e.x, y: e.y }]));
+      const events = s.engine.step(i < 900 ? corner : idle);
+      const { player, enemies } = s.engine.getState();
+      for (const e of events) {
+        if (e.type === "spawn_warned" || e.type === "spawn_relocated") expect(inSight(player, e)).toBe(true);
+        if (e.type === "enemy_fired") expect(inSight(player, e), `${scene} 开火`).toBe(true);
+        if (e.type === "dash_warned") {
+          for (const b of enemies) {
+            if (b.enemyId === e.enemyId) expect(inSight(player, known.get(b.id)!), `${scene} 预警`).toBe(true);
+          }
+        }
+      }
+    }
+  }
+});
+
+test("大地图：Boss 掉队时按 200px/s 追上，回到 420px 内恢复原速", () => {
+  const s = open("boss-away");
+  let far = 0;
+  let back = 0;
+  for (let i = 0; i < 479; i++) {
+    const dashing = s.engine.getState().enemies.some((e) => e.action === "dash");
+    s.run(1);
+    if (dashing) continue;
+    const { player, enemies } = s.engine.getState();
+    for (const e of enemies) {
+      const before = Math.hypot(e.prevX - player.x, e.prevY - player.y);
+      const step = Math.hypot(e.x - e.prevX, e.y - e.prevY) * 60;
+      if (e.action !== "move") continue;
+      if (before > 421) { far++; expect(step).toBeCloseTo(200, 3); }
+      else if (before < 419) { back++; expect(step).toBeLessThan(100); }
+    }
+  }
+  expect(far).toBeGreaterThan(60);
+  expect(back).toBeGreaterThan(0);
+});
+
+test("压力场景：玩家边走边冲，150 弹、62 敌、10 炮台、200 掉落都留在视野框附近", () => {
+  const s = open("stress");
+  for (let i = 0; i < 900; i++) {
+    const a = Math.floor(i / 150) * 2;
+    s.run(1, { ...idle, moveX: Math.cos(a), moveY: Math.sin(a), dash: i % 200 === 0 });
+    const { player, projectiles, enemies, turrets, pickups } = s.engine.getState();
+    expect([projectiles.length, enemies.length, turrets.length, pickups.length]).toEqual([150, 62, 10, 200]);
+    for (const b of [...projectiles, ...turrets, ...pickups]) expect(inSight(player, b)).toBe(true);
+    for (const e of enemies) if (e.action === "move") expect(inSight(player, e)).toBe(true);
+  }
+});
+
+test("换点和 Boss 出场：正好 8 个候选里最远的，第二只双子避开第一只", () => {
+  const { engine } = open("mobs");
+  const state = engine.getState() as GameState;
+  const draw = [0.5, 0.5, 0.9, 0.9, 0.1, 0.5, 0.99, 0.99, 0.2, 0.2, 0.8, 0.1, 0.05, 0.9, 0.9, 0.05, 0.01, 0.01, 0, 0];
+  const pick = (other?: { x: number; y: number }) => {
+    let i = 0;
+    const p = farthestPoint({ state, random: () => draw[i++]! } as Battle, other);
+    return { p, used: i };
+  };
+  const box = walkableSight(state.player);
+  const at = (u: number, v: number) => ({
+    x: box.minX + u * (box.maxX - box.minX), y: box.minY + v * (box.maxY - box.minY),
+  });
+  // 第一个点就在玩家身上，不算候选；第 9 个候选 (0, 0) 更远，但不该抽到
+  expect(pick()).toEqual({ p: at(0.99, 0.99), used: 18 });
+  expect(pick(at(0.99, 0.99)).p).toEqual(at(0.01, 0.01));
+});
+
+test("boss-away：多个种子下，换位线的两端始终对着两只双子，不会中途被送走", () => {
+  for (let seed = 0; seed < 8; seed++) {
+    const engine = createFakeEngine("boss-away");
+    engine.dispatch({ type: "start_run", config: { ...config, seed } });
+    let sent = 0;
+    for (let i = 0; i < 3000; i++) {
+      engine.step(idle);
+      const { enemies, telegraphs } = engine.getState();
+      const [a, b] = enemies;
+      if (a!.x > 1700 && a!.y < 80) sent++;
+      for (const t of telegraphs) expect([t.x1, t.y1, t.x2, t.y2]).toEqual([a!.x, a!.y, b!.x, b!.y]);
+    }
+    expect(sent).toBeGreaterThan(3);
+  }
+});
+
+test("大地图：开火倒计时不足 18 时离框退回 18，回到框内再亮满 18 tick 才开火", () => {
+  const { engine } = open("mobs");
+  const state = engine.getState() as GameState;
+  const turret = state.enemies.find((e) => e.enemyId === "ad_turret")!;
+  // 只留这一只，玩家不动也打不死它
+  Object.assign(state, { enemies: [turret], weapons: [null, null, null, null, null, null] });
+  state.wave.nextSpawnTicks = 1e6;
+  const { player } = state;
+  const step = () => engine.step(idle).some((e) => e.type === "enemy_fired");
+  turret.shotCooldownTicks = 5;
+  turret.x = player.x + 700;
+  turret.y = player.y;
+  for (let i = 0; i < 3; i++) expect(step()).toBe(false);
+  expect(turret.shotCooldownTicks).toBe(18);
+  turret.x = player.x + 400;
+  for (let i = 0; i < 17; i++) expect(step()).toBe(false);
+  expect(step()).toBe(true);
 });

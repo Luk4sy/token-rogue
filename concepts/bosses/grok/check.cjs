@@ -43,6 +43,10 @@ const d = "concepts/bosses/grok/",
       );
     boxes.push([x, y, w, h]);
   }
+  const skirt = await tex("skirt");
+  for (let y = 0; y < 4; y++)
+    for (let x = 0; x < 329; x++)
+      if (Math.abs(x - 164) > 65) assert.equal(skirt[(y * 329 + x) * 4 + 3], 0);
   const orig = await tex("head");
   for (const key of ["blink", "focus", "hurt", "rage"]) {
     const b = await tex(key);
@@ -50,15 +54,15 @@ const d = "concepts/bosses/grok/",
     assert(!b.equals(orig));
     for (let i = 3; i < b.length; i += 4) assert.equal(b[i], orig[i]);
   }
-  for (const key of ["axe", "axe_broken"]) {
+  for (const key of ["shaft", "shaft_broken"]) {
     const b = await tex(key);
     let max = 0;
-    for (let y = 220; y < 530; y++) {
+    for (let y = 19; y < 329; y++) {
       const row = [];
-      for (let x = 0; x < 172; x++)
-        if (b[(172 * y + x) * 4 + 3] > 127) row.push(x);
+      for (let x = 0; x < 50; x++)
+        if (b[(50 * y + x) * 4 + 3] > 127) row.push(x);
       assert(row.length > 10);
-      max = Math.max(max, Math.abs((row[0] + row.at(-1) + 1) / 2 - 86));
+      max = Math.max(max, Math.abs((row[0] + row.at(-1) + 1) / 2 - 25));
     }
     console.log(key, "shaft deviation", max);
     assert(max <= 1);
@@ -86,7 +90,7 @@ const d = "concepts/bosses/grok/",
     ["dash", "rush", "gripDash"],
     ["rest", "rest_body", "gripRest"],
   ]) {
-    const [x, y] = at(name, "axe", j),
+    const [x, y] = at(name, "shaft", j),
       [u, v] = at(
         name,
         arm,

@@ -11,6 +11,9 @@ import { createEngine } from "./index";
 import { fresh, type Frame } from "./state";
 import { spawn } from "./movement";
 import { fire, collect } from "./combat";
+import { ARENA_WIDTH, ARENA_HEIGHT, WALKABLE } from "../contract/types";
+const cx = ARENA_WIDTH / 2,
+  cy = ARENA_HEIGHT / 2;
 const idle = { moveX: 0, moveY: 0, dash: false, pointer: null };
 const config = {
   seed: 4,
@@ -32,10 +35,10 @@ function begin(c = wave(2)) {
 function orb(id: number, damage = 10): ProjectileState {
   return {
     id,
-    x: 596,
-    y: 380,
-    prevX: 596,
-    prevY: 380,
+    x: cx - 4,
+    y: cy,
+    prevX: cx - 4,
+    prevY: cy,
     radius: 7,
     faction: "enemy",
     kind: "enemy_orb",
@@ -94,7 +97,8 @@ test("胖史莱姆只追击，不冲锋，血量按第 3 波倍数计算", () =>
 });
 test("弹丸仅在整个圆飞出后消失", () => {
   const { g, s } = begin();
-  s.projectiles.push({ ...orb(2), x: 1203 });
+  s.player.x = WALKABLE.maxX;
+  s.projectiles.push({ ...orb(2), x: ARENA_WIDTH + 3 });
   g.step(idle);
   expect(s.projectiles).toHaveLength(1);
   g.step(idle);
@@ -120,8 +124,8 @@ test("发射者同帧被射线击杀，飞出的球仍然致命并记录发射�
   c.rules.maxAliveEnemies = 1;
   const { g, s } = begin(c);
   for (let i = 0; i < 155; i++) g.step(idle);
-  s.enemies[0]!.x = 700;
-  s.enemies[0]!.y = 380;
+  s.enemies[0]!.x = cx + 100;
+  s.enemies[0]!.y = cy;
   s.player.hp = 1;
   s.weapons[0] = { weaponId: "think_ray", tier: 4, cooldownTicks: 0 };
   const events = g.step(idle).map((e) => e.type);
@@ -195,10 +199,10 @@ test.each([
         id: s.nextEntityId++,
         enemyId: id,
         bossIndex: 0,
-        x: 605,
-        y: 380,
-        prevX: 605,
-        prevY: 380,
+        x: cx + 5,
+        y: cy,
+        prevX: cx + 5,
+        prevY: cy,
         radius: def.radius,
         hp: 1,
         maxHp: 1,

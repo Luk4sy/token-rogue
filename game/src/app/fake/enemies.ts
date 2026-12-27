@@ -2,13 +2,17 @@
 import type { EnemyId, EnemyState, GameEvent, GameState, TelegraphState } from "../../contract/types";
 import type { Battle } from "./battle";
 import { ENEMIES } from "./catalog";
-import { body, clampToArena, direction, dist, DT, type Point, reach } from "./geometry";
+import { body, clampToArena, direction, dist, DT, inSight, type Point, reach } from "./geometry";
 import { addShot } from "./projectiles";
 
 const ORB_TICKS = 156;
 const STAR_TICKS = 264;
 const GROK = { chase: 132, aim: 51, dash: 25, rest: 42, speed: 600 };
 const SWAP = { interval: 390, aim: 54, dash: 21 };
+/** 视野框外开火倒计时停在 0.3 秒 */
+const HOLD_TICKS = 18;
+/** Boss 掉队时加速靠近 */
+const CATCH_UP = { distance: 420, speed: 200 };
 
 export const isBoss = (id: EnemyId) => id === "grok_elite" || id === "gemini_twin";
 
@@ -67,10 +71,23 @@ const dash = (e: EnemyState) => {
   walk(e, dir, reach(e, dir, e.dashSpeed * DT) / DT);
 };
 
+const bossSpeed = (e: EnemyState, player: Point) =>
+  dist(e, player) > CATCH_UP.distance ? CATCH_UP.speed : ENEMIES[e.enemyId].speed;
+/** 走一格开火倒计时，返回 true 表示这一 tick 开火；视野框外最低停在 0.3 秒，已低于它也退回来 */
+function readyToFire(e: EnemyState, player: Point): boolean {
+  if (e.shotCooldownTicks <= HOLD_TICKS && !inSight(player, e)) {
+    e.shotCooldownTicks = HOLD_TICKS;
+    return false;
+  }
+  return --e.shotCooldownTicks <= 0;
+}
+
 function stepGrok(battle: Battle, e: EnemyState, events: GameEvent[]) {
   const { player } = battle.state;
-  if (e.action === "move" && dist(e, player) > 1) walk(e, direction(e, player), ENEMIES.grok_elite.speed);
+  if (e.action === "move" && dist(e, player) > 1) walk(e, direction(e, player), bossSpeed(e, player));
   if (e.action === "dash") dash(e);
+  // 视野框外不开始瞄准，停在最后 1 tick 继续追
+  if (e.action === "move" && e.actionTicks <= 1 && !inSight(player, e)) return;
   if (--e.actionTicks > 0) return;
   switch (e.action) {
     case "move": {
@@ -99,7 +116,8 @@ function stepTwins(battle: Battle, twins: EnemyState[], events: GameEvent[]) {
   const { player } = battle.state;
   const [a, b] = twins;
   if (a && b) {
-    a.swapCooldownTicks--;
+    // 两只都在视野框内才开始换位，否则停在最后 1 tick
+    if (a.swapCooldownTicks > 1 || (inSight(player, a) && inSight(player, b))) a.swapCooldownTicks--;
     b.swapCooldownTicks = a.swapCooldownTicks;
     if (a.swapCooldownTicks <= 0) {
       for (const [e, other] of [[a, b], [b, a]] as const) {
@@ -129,9 +147,9 @@ function stepTwins(battle: Battle, twins: EnemyState[], events: GameEvent[]) {
     }
     const d = dist(e, player);
     const dir = direction(e, player);
-    walk(e, d < 240 ? { x: -dir.x, y: -dir.y } : d > 320 ? dir : { x: dir.y, y: -dir.x }, ENEMIES.gemini_twin.speed);
+    walk(e, d < 240 ? { x: -dir.x, y: -dir.y } : d > 320 ? dir : { x: dir.y, y: -dir.x }, bossSpeed(e, player));
     clampToArena(e);
-    if (battle.mode === "stress" || --e.shotCooldownTicks > 0) continue;
+    if (battle.mode === "stress" || !readyToFire(e, player)) continue;
     e.shotCooldownTicks = STAR_TICKS;
     const aim = Math.atan2(player.y - e.y, player.x - e.x);
     for (let i = -2; i <= 2; i++) addShot(battle, "enemy_star", e, aim + i * Math.PI / 12);
@@ -149,7 +167,7 @@ export function stepEnemies(battle: Battle, events: GameEvent[]) {
     if (e.enemyId === "grok_elite") stepGrok(battle, e, events);
     if (isBoss(e.enemyId)) continue;
     if (dist(e, player) > 1) walk(e, direction(e, player), ENEMIES[e.enemyId].speed);
-    if (e.enemyId !== "ad_turret" || battle.mode === "stress" || --e.shotCooldownTicks > 0) continue;
+    if (e.enemyId !== "ad_turret" || battle.mode === "stress" || !readyToFire(e, player)) continue;
     e.shotCooldownTicks = ORB_TICKS;
     addShot(battle, "enemy_orb", e, Math.atan2(player.y - e.y, player.x - e.x));
     events.push({ type: "enemy_fired", id: e.id, enemyId: e.enemyId, x: e.x, y: e.y });

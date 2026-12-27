@@ -2,9 +2,9 @@
 import type {
   BossId, EnemyId, GameEvent, GameState, InputFrame, WaveClearReason,
 } from "../../contract/types";
-import { WALKABLE } from "../../contract/types";
-import { addEnemy, cleanTelegraphs, stepEnemies } from "./enemies";
-import { addPickup, clamp, dist, DT, farPoint } from "./geometry";
+import { ARENA_HEIGHT, ARENA_WIDTH } from "../../contract/types";
+import { addEnemy, cleanTelegraphs, isBoss, stepEnemies } from "./enemies";
+import { addPickup, clampToArena, dist, DT, farPoint, farthestPoint, type Point } from "./geometry";
 import { hurtPlayer, moveProjectiles, stepStress } from "./projectiles";
 import { DASH_COOLDOWN_TICKS } from "./snapshot";
 import { fireWeapons, stepTurrets } from "./weapons";
@@ -13,6 +13,7 @@ const MARKER_TICKS = 48;
 const DASH_TICKS = 11;
 export const KNOCKBACK_TICKS = 7;
 const BOSS_RETURN_TICKS = 180;
+const BOSS_AWAY_TICKS = 480;
 export const SWEEP_TICKS = 54;
 /** 每波只打 15 秒，方便很快走完五波 */
 export const WAVE_TICKS = 900;
@@ -36,6 +37,8 @@ export interface Battle {
   /** Boss 场景：被打死后过 3 秒重新出场 */
   bossLoop: BossId | null;
   bossReturnTicks: number;
+  /** 还有几 tick 把 Boss 放到地图另一头，用来看屏幕外箭头；null = 不放 */
+  bossAwayTicks: number | null;
 }
 
 export const xpNeed = (level: number) =>
@@ -59,9 +62,17 @@ function rollMob({ state, mobs, random }: Battle): EnemyId {
   return roll < bug ? "popup_bug" : roll < bug + turret ? "ad_turret" : "fat_slime";
 }
 
+/** 换点和 Boss 用：8 个候选里最远的，第二只双子还要避开第一只 */
+function farSpawn(battle: Battle, enemyId: EnemyId, self?: Point): Point {
+  const { enemies, spawnMarkers } = battle.state;
+  const other = enemyId !== "gemini_twin" ? undefined
+    : [...enemies, ...spawnMarkers].find((e) => e !== self && e.enemyId === enemyId);
+  return farthestPoint(battle, other);
+}
+
 export function addMarker(battle: Battle, enemyId: EnemyId, ticksLeft = MARKER_TICKS): GameEvent {
   const { state } = battle;
-  const p = farPoint(battle, 240);
+  const p = isBoss(enemyId) ? farSpawn(battle, enemyId) : farPoint(battle, 240);
   const id = state.nextEntityId++;
   state.spawnMarkers.push({ id, enemyId, ...p, ticksLeft, ticksTotal: MARKER_TICKS });
   return { type: "spawn_warned", markerId: id, enemyId, ...p };
@@ -99,6 +110,7 @@ export function stepPlaying(battle: Battle, input: InputFrame): GameEvent[] {
   state.wave.ticksLeft--;
   movePlayer(state, input, events);
   stepMarkers(battle, events);
+  if (battle.bossAwayTicks !== null) stepBossAway(battle, battle.bossAwayTicks - 1);
   stepEnemies(battle, events);
   if (mode === "stress") {
     stepStress(battle, events);
@@ -149,6 +161,25 @@ export function stepSweep(battle: Battle, input: InputFrame, events: GameEvent[]
   return state.wave.sweepTicksLeft <= 0;
 }
 
+/** 时间到了就送走。正在瞄准或冲锋时先等它做完，否则预警线会和本体对不上 */
+function stepBossAway(battle: Battle, left: number) {
+  const { state } = battle;
+  const busy = state.enemies.some((e) => e.action === "aim" || e.action === "dash");
+  battle.bossAwayTicks = left > 0 || busy ? left : BOSS_AWAY_TICKS;
+  if (left <= 0 && !busy) sendBossesAway(state);
+}
+/** 玩家在左半边就放到右边，反之亦然；两只分在上下两角 */
+function sendBossesAway({ player, enemies }: GameState) {
+  for (const e of enemies) {
+    if (e.enemyId !== "grok_elite" && e.enemyId !== "gemini_twin") continue;
+    e.x = player.x < ARENA_WIDTH / 2 ? ARENA_WIDTH : 0;
+    e.y = e.bossIndex ? ARENA_HEIGHT : 0;
+    clampToArena(e);
+    e.prevX = e.x;
+    e.prevY = e.y;
+  }
+}
+
 function movePlayer(state: GameState, input: InputFrame, events: GameEvent[]) {
   const p = state.player;
   p.prevX = p.x;
@@ -191,8 +222,7 @@ function movePlayer(state: GameState, input: InputFrame, events: GameEvent[]) {
     p.x += p.knockbackDirX * 24 / KNOCKBACK_TICKS;
     p.y += p.knockbackDirY * 24 / KNOCKBACK_TICKS;
   }
-  p.x = clamp(p.x, WALKABLE.minX, WALKABLE.maxX);
-  p.y = clamp(p.y, WALKABLE.minY, WALKABLE.maxY);
+  clampToArena(p);
 }
 
 function stepMarkers(battle: Battle, events: GameEvent[]) {
@@ -212,7 +242,8 @@ function stepMarkers(battle: Battle, events: GameEvent[]) {
   state.spawnMarkers = state.spawnMarkers.filter((marker) => {
     if (--marker.ticksLeft > 0) return true;
     if (dist(marker, state.player) < 180) {
-      const p = farPoint(battle, 240);
+      const { x, y } = farSpawn(battle, marker.enemyId, marker);
+      const p = { x, y };
       Object.assign(marker, p, { ticksLeft: MARKER_TICKS });
       events.push({ type: "spawn_relocated", markerId: marker.id, ...p });
       return true;

@@ -2,6 +2,9 @@ import { test, expect } from "vitest";
 import { gameContent } from "../data";
 import { createEngine } from "./index";
 import type { GameState, GameEvent } from "../contract/types";
+import { ARENA_WIDTH, ARENA_HEIGHT, WALKABLE } from "../contract/types";
+const cx = ARENA_WIDTH / 2,
+  cy = ARENA_HEIGHT / 2;
 
 const idle = { moveX: 0, moveY: 0, dash: false, pointer: null };
 function start() {
@@ -61,19 +64,19 @@ test.each([false, true])(
     until(431);
     const e = s.enemies[0]!;
     expect(e.action).toBe("move");
-    e.x = wall ? 1100 : 400;
-    e.y = 300;
+    e.x = wall ? WALKABLE.maxX - 48 : cx - 200;
+    e.y = cy - 80;
     s.player.x = e.x + 30;
-    s.player.y = 310;
+    s.player.y = e.y + 10;
     expect(until(432)[0]?.type).toBe("dash_warned");
     const line = s.telegraphs[0]!;
     expect(line.ticksLeft).toBe(51);
     expect(line.width).toBe(60);
-    if (wall) expect(line.x2).toBeCloseTo(1148);
+    if (wall) expect(line.x2).toBeCloseTo(WALKABLE.maxX);
     else expect(Math.hypot(line.x2 - e.x, line.y2 - e.y)).toBeCloseTo(250);
     expect(s.stats.damageTaken).toBeGreaterThanOrEqual(12);
-    s.player.x = 600;
-    s.player.y = 600;
+    s.player.x = cx;
+    s.player.y = cy + 220;
     until(482);
     expect(e.action).toBe("aim");
     expect(line.ticksLeft).toBe(1);
@@ -104,7 +107,7 @@ test.each([0, 15])(
     const { g, s, until } = start();
     until(432);
     const e = s.enemies[0]!;
-    s.player.x = e.x > 600 ? e.x - 250 : e.x + 250;
+    s.player.x = e.x > cx ? e.x - 250 : e.x + 250;
     s.player.y = e.y;
     s.player.stats.goldDropPct = bonus;
     s.weapons[0] = { weaponId: "think_ray", tier: 1, cooldownTicks: 0 };
