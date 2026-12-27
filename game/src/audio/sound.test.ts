@@ -215,7 +215,7 @@ describe("SoundPlayer（完整 5 波合成音效）", () => {
     expect(() => {
       player.handle([
         fireEvent(),
-        { type: "enemy_hit", id: 1, enemyId: "popup_bug", x: 10, y: 10, damage: 18, crit: false, weaponId: "whale_gun" },
+        { type: "enemy_hit", tier: 1, id: 1, enemyId: "popup_bug", x: 10, y: 10, damage: 18, crit: false, weaponId: "whale_gun" },
         pickupEvent(),
       ]);
       player.playCue("click");
@@ -447,14 +447,14 @@ describe("SoundPlayer（完整 5 波合成音效）", () => {
         name: "enemy_hit normal",
         trigger: () =>
           player.handle([
-            { type: "enemy_hit", id: 1, enemyId: "popup_bug", x: 10, y: 10, damage: 18, crit: false, weaponId: "whale_gun" },
+            { type: "enemy_hit", tier: 1, id: 1, enemyId: "popup_bug", x: 10, y: 10, damage: 18, crit: false, weaponId: "whale_gun" },
           ]),
       },
       {
         name: "enemy_hit crit",
         trigger: () =>
           player.handle([
-            { type: "enemy_hit", id: 2, enemyId: "popup_bug", x: 10, y: 10, damage: 31, crit: true, weaponId: "whale_gun" },
+            { type: "enemy_hit", tier: 1, id: 2, enemyId: "popup_bug", x: 10, y: 10, damage: 31, crit: true, weaponId: "whale_gun" },
           ]),
       },
       { name: "pickup_collected", trigger: () => player.handle([pickupEvent("gold")]) },
@@ -516,6 +516,7 @@ describe("SoundPlayer（完整 5 波合成音效）", () => {
       spam.push(fireEvent("whale_gun", 1));
       spam.push({
         type: "enemy_hit",
+        tier: 1,
         id: i,
         enemyId: "popup_bug",
         x: 100,
@@ -767,7 +768,7 @@ describe("SoundPlayer（完整 5 波合成音效）", () => {
     player.handle([
       fireEvent("whale_gun", 4),
       fireEvent("think_ray", 4),
-      { type: "enemy_hit", id: 1, enemyId: "popup_bug", x: 100, y: 100, damage: 100, crit: true, weaponId: "think_ray" },
+      { type: "enemy_hit", tier: 1, id: 1, enemyId: "popup_bug", x: 100, y: 100, damage: 100, crit: true, weaponId: "think_ray" },
       { type: "explosion", x: 100, y: 100, radius: 70 },
       pickupEvent("xp"),
       pickupEvent("gold"),
@@ -944,7 +945,7 @@ describe("SoundPlayer（完整 5 波合成音效）", () => {
       pickupEvent("xp"),
       pickupEvent("xp"),
       pickupEvent("xp"),
-      { type: "enemy_hit", id: 1, enemyId: "popup_bug", x: 10, y: 10, damage: 31, crit: true, weaponId: "whale_gun" },
+      { type: "enemy_hit", tier: 1, id: 1, enemyId: "popup_bug", x: 10, y: 10, damage: 31, crit: true, weaponId: "whale_gun" },
     ]);
 
     // 立刻重开并在同一时间点发出新局开火声，不能因为旧局声部占用槽位而被吞掉

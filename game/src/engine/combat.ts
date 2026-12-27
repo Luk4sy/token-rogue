@@ -50,6 +50,7 @@ function hit(
   f: Frame,
   e: EnemyState,
   weaponId: WeaponId,
+  tier: Tier,
   damage: number,
   crit: boolean,
 ) {
@@ -57,7 +58,7 @@ function hit(
   e.hp = Math.max(0, e.hp - damage);
   s.stats.damageByWeapon[weaponId] += damage;
   const info = { id: e.id, enemyId: e.enemyId, x: e.x, y: e.y };
-  events.push({ type: "enemy_hit", ...info, damage, crit, weaponId });
+  events.push({ type: "enemy_hit", ...info, damage, crit, weaponId, tier });
   if (e.hp === 0) {
     events.push({ type: "enemy_killed", ...info });
     if (e.enemyId === "gemini_twin") twinDown(f);
@@ -180,7 +181,7 @@ export function fire(f: Frame) {
     else if (weaponId === "think_ray" && target) {
       const t = c.weapons.think_ray.tiers[tier - 1]!;
       const { damage, crit } = rollDamage(f, t, t.bonusCritChance);
-      hit(f, target, weaponId, damage, crit);
+      hit(f, target, weaponId, tier, damage, crit);
       if (t.explosion) {
         const { radius, damageRatio } = t.explosion;
         events.push({ type: "explosion", x: target.x, y: target.y, radius });
@@ -190,7 +191,14 @@ export function fire(f: Frame) {
             other.hp > 0 &&
             dist(target, other) <= radius + other.radius
           )
-            hit(f, other, weaponId, Math.round(damage * damageRatio), false);
+            hit(
+              f,
+              other,
+              weaponId,
+              tier,
+              Math.round(damage * damageRatio),
+              false,
+            );
       }
     } else if (weaponId !== "think_ray" && target)
       launch(f, p, target, weaponId, tier);
@@ -304,7 +312,7 @@ export function shoot(f: Frame) {
     targets.sort((a, z) => dist(prev, a) - dist(prev, z) || a.id - z.id);
     for (const e of targets) {
       b.hitIds.push(e.id);
-      hit(f, e, b.sourceWeapon!, b.damage, b.crit);
+      hit(f, e, b.sourceWeapon!, b.tier!, b.damage, b.crit);
       if (b.hitsLeft !== null && --b.hitsLeft === 0) return false;
     }
     // 折返点属于去程，结算后再清空命中记录。

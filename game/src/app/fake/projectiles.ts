@@ -44,13 +44,14 @@ export function addShot(
 }
 
 export function hitEnemy(
-  battle: Battle, e: EnemyState, damage: number, crit: boolean, weaponId: WeaponId, events: GameEvent[],
+  battle: Battle, e: EnemyState, damage: number, crit: boolean, weaponId: WeaponId, tier: Tier,
+  events: GameEvent[],
 ) {
   const { state, random } = battle;
   const { enemyId, id, x, y } = e;
   e.hp = Math.max(0, e.hp - damage);
   state.stats.damageByWeapon[weaponId] += damage;
-  events.push({ type: "enemy_hit", id, enemyId, x, y, damage, crit, weaponId });
+  events.push({ type: "enemy_hit", id, enemyId, x, y, damage, crit, weaponId, tier });
   if (e.hp > 0) return;
   state.stats.kills++;
   state.stats.killsByEnemy[enemyId]++;
@@ -94,7 +95,7 @@ export function moveProjectiles(battle: Battle, events: GameEvent[]) {
       if (e.hp <= 0 || shot.hitIds.includes(e.id) || dist(shot, e) > shot.radius + e.radius) continue;
       shot.hitIds.push(e.id);
       if (shot.hitsLeft !== null) shot.hitsLeft--;
-      hitEnemy(battle, e, shot.damage, shot.crit, shot.sourceWeapon!, events);
+      hitEnemy(battle, e, shot.damage, shot.crit, shot.sourceWeapon!, shot.tier!, events);
     }
     if (shot.kind !== "boomerang") return shot.hitsLeft !== 0 && shot.ticksLeft > 0;
     if (shot.returning) return shot.ticksLeft > 0 && dist(shot, p) > 24;
@@ -163,7 +164,7 @@ export function stepStress(battle: Battle, events: GameEvent[]) {
     const crit = random() < 0.3;
     events.push({
       type: "enemy_hit", id: target.id, enemyId: target.enemyId, x: target.x, y: target.y,
-      damage: crit ? 133 : 78, crit, weaponId: "whale_gun",
+      damage: crit ? 133 : 78, crit, weaponId: "whale_gun", tier: 4,
     });
   }
   const turret = turrets[tick % turrets.length]!;
