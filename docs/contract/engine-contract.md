@@ -200,7 +200,7 @@ game/
 
 v1.2 各方要补的：假引擎、引擎和 UI 已补齐，`src/app/realEngine.test.ts` 检查引擎给出的真实值；美术用 `bossIndex` 区分双子配色。
 
-v1.3 各方要补的：假引擎已补；玩法程序改 `engine/combat.ts` 的 `hit()` 和三处调用并补单测；`render/fxState.test.ts`、`audio/sound.test.ts` 里手写的 `enemy_hit` 要加上 `tier`。补齐前类型检查不通过，不能合进 `main`。
+v1.3 各方要补的：假引擎和引擎已补齐，`engine/weapons.test.ts` 检查四种武器报的都是发射时的品阶；美术 2.0 第 2 步用它区分命中特效。
 
 已接受的取舍：`getState()` 用活引用换性能，只靠类型约束只读；不提供直接设置状态的入口，边界用例用自定义 `GameContent` 或引擎内部测试工具构造。
 
