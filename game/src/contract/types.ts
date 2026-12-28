@@ -46,7 +46,7 @@ export type ItemId =
   | "light_shoes"
   | "big_magnet";
 export type MobId = "popup_bug" | "ad_turret" | "fat_slime";
-export type BossId = "grok_elite" | "gemini_twin";
+export type BossId = "grok_elite" | "gemini_twin" | "gpt_boss";
 export type EnemyId = MobId | BossId;
 
 export type GamePhase =
@@ -256,7 +256,41 @@ export interface GeminiPhaseCycleDef {
   /** 无敌期单只双子每秒最多发几次 enemy_immune 事件（防刷屏），设计案 3 */
   immuneNotifyPerSec: number;
 }
+/** v5。直排用平行弹道，扇形用 shot.spreadDeg 表示相邻夹角。 */
+export interface GptBossDef extends EnemyDefBase<"gpt_boss"> {
+  catchUp: BossCatchUp;
+  keepDistanceMin: number;
+  keepDistanceMax: number;
+  moveSec: number;
+  restSec: number;
+  retreatDistance: number;
+  phase2HpRatio: number;
+  phases: readonly [GptPhaseDef, GptPhaseDef];
+  wall: GptWallDef;
+}
+export interface GptPhaseDef {
+  shot: EnemyShotDef;
+  aimSec: number;
+  wallCount: number;
+  wallCap: number;
+}
+export interface GptWallDef {
+  length: number;
+  radius: number;
+  hp: number;
+  durationSec: number;
+  gold: number;
+  shieldDistance: number;
+  interceptDistance: number;
+  edgeMargin: number;
+  minSpacing: number;
+  pushDistance: number;
+  maxAttempts: number;
+  nodeClearance: number;
+}
+
 export type EnemyDef =
+  | GptBossDef
   | EnemyDefBase<"popup_bug">
   | (EnemyDefBase<"ad_turret"> & { shot: EnemyShotDef })
   | EnemyDefBase<"fat_slime">
@@ -426,7 +460,7 @@ export interface InputFrame {
 export interface RunConfig extends Partial<MetaBonuses> {
   /** uint32 */
   seed: number;
-  /** 打到第几波结束；完整版 5，灰盒版 1 */
+  /** 打到第几波结束；v5 完整版 8，v4 完整版 5，单波 1 */
   lastWave: number;
   /** 最后一波后是否仍进商店；完整版 false，灰盒版 true */
   shopAfterLastWave: boolean;
@@ -508,7 +542,11 @@ export interface PlayerState extends BodyState {
 export type EnemyAction = "move" | "aim" | "dash" | "rest";
 /** Gemini 双子三态（与 move/aim/dash 正交）：normal 常规 / god 成神暴走无敌 / burnout 歇菜虚弱易伤 */
 export type BossPhase = "normal" | "god" | "burnout";
+export type GptPhase = 1 | 2;
+export type WallFormation = "shield" | "intercept";
 export interface EnemyState extends BodyState {
+  gptPhase?: GptPhase;
+  wallFormation?: WallFormation;
   enemyId: EnemyId;
   hp: number;
   maxHp: number;
@@ -543,6 +581,8 @@ export interface EnemyState extends BodyState {
 }
 export type ProjectileKind = "whale" | "boomerang" | "turret_shot" | "enemy_orb" | "enemy_star";
 export interface ProjectileState extends BodyState {
+  /** GPT 甩锅弹沿用 enemy_orb，按来源区分伤害归属和表现。 */
+  sourceEnemy?: EnemyId;
   kind: ProjectileKind;
   faction: "player" | "enemy";
   vx: number;
@@ -582,15 +622,29 @@ export interface SpawnMarkerState {
   ticksLeft: number;
   ticksTotal: number;
 }
+export type ObstacleBreakReason = "destroyed" | "expired" | "replaced" | "boss_dead" | "wave_sweep";
+export interface ObstacleState {
+  id: EntityId;
+  ownerId: EntityId;
+  x1: number;
+  y1: number;
+  x2: number;
+  y2: number;
+  radius: number;
+  hp: number;
+  maxHp: number;
+  ticksLeft: number;
+  ticksTotal: number;
+}
 /**
- * 冲锋预警。线段是圆心走过的路，宽为身体直径，两端是半圆，合起来就是真实会扫过的区域。
+ * 冲锋及筑墙预警。gpt_wall 两端为端帽圆心，width 是全宽。线段是圆心走过的路，宽为身体直径，两端是半圆，合起来就是真实会扫过的区域。
  * grok_dash 起点是 Grok，已按 WALKABLE 截断；gemini_swap 两端是两只双子的位置，整次换位只有一条，
  * ownerId 是 bossIndex 为 0 的那只。
  */
 export interface TelegraphState {
   id: EntityId;
   ownerId: EntityId;
-  kind: "grok_dash" | "gemini_swap";
+  kind: "grok_dash" | "gemini_swap" | "gpt_wall";
   x1: number;
   y1: number;
   x2: number;
@@ -651,6 +705,7 @@ export interface UpgradeOption {
   value: number;
 }
 export interface RunStats {
+  wallsDestroyed?: number;
   ticksPlayed: number;
   kills: number;
   killsByEnemy: Record<EnemyId, number>;
@@ -698,6 +753,8 @@ export interface GameState {
   pickups: PickupState[];
   spawnMarkers: SpawnMarkerState[];
   telegraphs: TelegraphState[];
+  /** v5 引擎始终提供，五波兼容期缺省按空数组。 */
+  obstacles?: ObstacleState[];
   /** v3 新增：当前活跃或预告中的数据节点（每波最多 1 个；未刷出、已占满或超时消失为 null） */
   dataNode?: DataNodeState | null;
   upgradeOptions: [UpgradeOption, UpgradeOption, UpgradeOption] | null;
@@ -708,6 +765,12 @@ export interface GameState {
 // ───────────── 事件（只用于表现）─────────────
 
 export type GameEvent =
+  | { type: "gpt_phase_changed"; id: EntityId; from: 1; to: 2; x: number; y: number }
+  | { type: "gpt_wall_warned"; ownerId: EntityId; formation: WallFormation; ticksTotal: number; telegraphIds: readonly EntityId[] }
+  | { type: "obstacle_spawned"; obstacle: DeepReadonly<ObstacleState>; telegraphId: EntityId }
+  | { type: "obstacle_hit"; id: EntityId; x: number; y: number; damage: number; hp: number; maxHp: number; weaponId: WeaponId }
+  | { type: "obstacle_broken"; id: EntityId; x: number; y: number; reason: ObstacleBreakReason }
+  | { type: "obstacle_crossed"; id: EntityId; x: number; y: number }
   | { type: "run_started"; runId: number }
   | { type: "phase_changed"; from: GamePhase; to: GamePhase }
   | { type: "wave_started"; wave: number }
@@ -862,10 +925,13 @@ export interface HudView {
   overclockSecondsLeft?: number;
   /** v3 新增：主角算力超频 Buff 总时长（秒，未生效为 0） */
   overclockDurationSec?: number;
+  /** v5 当前实体墙数量，预警不计。 */
+  obstacleCount?: number;
   /** 存活的 Boss，按 bossIndex 升序；index 就是 bossIndex，和画面上的配色对应 */
   bosses: readonly {
     id: EntityId;
     enemyId: BossId;
+    gptPhase?: GptPhase;
     index: number;
     name: string;
     hp: number;
@@ -949,6 +1015,9 @@ export interface UpgradeView {
   }[];
 }
 export interface ResultView {
+  /** v5 结算统计，五波缺省为 0。 */
+  gptKills?: number;
+  wallsDestroyed?: number;
   /** v4 成对提供。旧引擎缺失时 app 不入账。 */
   shardsEarned?: number;
   shardBreakdown?: ShardBreakdown;
@@ -963,7 +1032,7 @@ export interface ResultView {
   topWeapon: { weaponId: WeaponId; name: string; damage: number } | null;
   /** 仅 gameover 非空：被谁击倒 */
   killedBy: { enemyId: EnemyId; name: string } | null;
-  /** 仅 victory 非空：双子全灭，还是撑满时间 */
+  /** 仅 victory 非空：关底击杀或撑满时间 */
   clearReason: WaveClearReason | null;
 }
 export interface UiSnapshot {
