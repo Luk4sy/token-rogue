@@ -95,8 +95,9 @@ test.each(["{", "null", "[]", ...[
   expect(store.getSnapshot()).toMatchObject({ storage: "invalid", save: empty });
   await store.settle(result(25));
   expect(db.getItem()).toBe(raw);
-  expect(await store.clearMeta(true)).toBe(true);
-  expect(store.getSnapshot().storage).toBe("persistent");
+  expect(await store.clearMeta(true)).toBe(false);
+  expect(store.getSnapshot().storage).toBe("conflict");
+  expect(db.getItem()).toBe(raw);
 });
 
 test("禁用存储、读取受限或配额不足时仍可在本次会话改造", async () => {
@@ -198,4 +199,16 @@ test("待恢复内存进度不冲掉其他标签的有效写入", async () => {
   expect(await a.buyMetaUpgrade("meta_hp")).toBe(false);
   expect(a.getSnapshot().storage).toBe("conflict");
   expect(createMetaStore(upgrades, () => db).getSnapshot().save.shards).toBe(70);
+});
+
+test("读缓存仍是旧档时，外部新版事件立即阻断清档和结算", async () => {
+  const db = storage(), store = createMetaStore(upgrades, () => db);
+  await store.settle(result(168));
+  const original = db.getItem();
+  store.sync({ key: META_KEY, newValue: '{"version":2}' });
+  expect(store.getSnapshot()).toMatchObject({ storage: "conflict", unverified: true });
+  expect(await store.clearMeta(true)).toBe(false);
+  expect(await store.settle(result(35, 2))).toBe(false);
+  expect(db.getItem()).toBe(original);
+  expect(db.removeItem).not.toHaveBeenCalled();
 });

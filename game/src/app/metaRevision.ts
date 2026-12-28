@@ -41,6 +41,14 @@ function identity({ raw, epoch }: Image): string {
   catch { return ""; }
 }
 
+// 坏档只能凭已提交的 v1 写入标识核对。两个空标识不能证明缓存仍然有效。
+export function markedV1(raw: string): boolean {
+  try {
+    const value = JSON.parse(raw);
+    return value?.version === 1 && typeof value.writeId === "string" && value.writeId.length > 0;
+  } catch { return false; }
+}
+
 function same(a: Image, b: Image) {
   return a.raw === b.raw && a.epoch === b.epoch;
 }
@@ -51,7 +59,7 @@ function journal(value: unknown, valid: RevisionGuard["valid"]): value is Journa
       typeof j.id !== "string" || !j.image) return false;
   const { raw, epoch } = j.image;
   return (epoch === null || typeof epoch === "string") &&
-    (raw === null || (typeof raw === "string" && valid(raw))) &&
+    (raw === null || (typeof raw === "string" && (valid(raw) || (j.phase === "prepared" && markedV1(raw))))) &&
     (j.phase === "prepared" || !!j.id) && identity(j.image) === j.id;
 }
 

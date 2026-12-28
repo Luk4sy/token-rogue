@@ -57,7 +57,7 @@ export function createRuntime(params: AppParams, host: HTMLElement, { onReady, o
   const listeners = new AbortController();
   const { signal } = listeners;
   if (meta && !preview) window.addEventListener("storage", event => {
-    if (!event.key || event.key === META_KEY || event.key === EPOCH_KEY) meta.sync();
+    if (event.key === null || event.key === META_KEY || event.key === EPOCH_KEY) meta.sync(event);
   }, { signal });
   const eventLog = createEventLog();
   let raf = 0;

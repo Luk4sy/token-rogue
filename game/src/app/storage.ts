@@ -2,7 +2,7 @@ import {
   META_UPGRADE_IDS, type DeepReadonly, type MetaBonuses, type MetaSave, type MetaUpgradeId,
   type MetaUpgrades, type MetaView, type StatKey, type UiSnapshot,
 } from "../contract/types";
-import { withRevision } from "./metaRevision";
+import { markedV1, withRevision } from "./metaRevision";
 
 export const META_KEY = "token_rogue_meta_v1";
 type Backend = Pick<Storage, "getItem" | "setItem" | "removeItem">;
@@ -69,6 +69,7 @@ export function createMetaStore(table: MetaUpgrades, open?: () => Backend) {
   let lastSettled = 0;
   let dirty = false;
   let interrupted = false;
+  let unverified = false;
   let settlement: MetaView["settlement"];
   const listeners = new Set<() => void>();
   if (open) {
@@ -83,9 +84,9 @@ export function createMetaStore(table: MetaUpgrades, open?: () => Backend) {
     } catch { storage = "unavailable"; }
   }
 
-  function snapshot(): DeepReadonly<MetaView> & { interrupted: boolean } {
+  function snapshot(): DeepReadonly<MetaView> & { interrupted: boolean; unverified: boolean } {
     return {
-      save, storage, settlement, interrupted, ...bonuses(save, table),
+      save, storage, settlement, interrupted, unverified, ...bonuses(save, table),
       upgrades: META_UPGRADE_IDS.map(id => {
         const rank = save.ranks[id], def = table[id];
         const nextPrice = def.prices[rank] ?? null;
@@ -110,6 +111,13 @@ export function createMetaStore(table: MetaUpgrades, open?: () => Backend) {
       if (!current || dirty || storage === "invalid") storage = "conflict";
       else { save = current; observed = raw; storage = "persistent"; }
     }
+  }
+
+  function protect() {
+    storage = "conflict";
+    unverified = true;
+    publish();
+    return false;
   }
 
   type Change = (current: MetaSave) => MetaSave | null;
@@ -166,13 +174,19 @@ export function createMetaStore(table: MetaUpgrades, open?: () => Backend) {
     try {
       const ok = await navigator.locks.request(META_KEY, { mode: "exclusive" }, () => {
         entered = true;
-        if (typeof Storage === "undefined" || !(db instanceof Storage)) return apply(db);
+        if (typeof Storage === "undefined" || !(db instanceof Storage)) {
+          if (clear && storage === "invalid") return protect();
+          return apply(db);
+        }
         return withRevision(META_KEY, {
           read: () => ({ raw: db.getItem(META_KEY), epoch: db.getItem(EPOCH_KEY) }),
           valid: raw => decode(raw, table) !== null,
           plan(id) {
             refresh();
-            if (storage === "invalid" && !clear) return apply();
+            if (storage === "invalid") {
+              if (!clear) return apply();
+              if (!observed || !markedV1(observed)) return protect();
+            }
             const next = storage === "conflict" || (clear && original !== observed) ? null : change(save);
             if (!next) {
               if (view.storage !== storage || view.save !== save) publish();
@@ -214,7 +228,13 @@ export function createMetaStore(table: MetaUpgrades, open?: () => Backend) {
       listeners.add(notify);
       return () => { listeners.delete(notify); };
     },
-    sync() {
+    sync(event?: Pick<StorageEvent, "key" | "newValue">) {
+      // 另一页可能只改了主键，读缓存仍未更新。异常新值本身就足以阻止写回。
+      if (event?.key === META_KEY && event.newValue !== null && event.newValue !== observed &&
+          (!markedV1(event.newValue) || !decode(event.newValue, table))) {
+        protect();
+        return;
+      }
       try { refresh(); }
       catch { if (storage !== "invalid") storage = "unavailable"; }
       if (view.storage !== storage || view.save !== save) publish();

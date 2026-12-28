@@ -105,9 +105,8 @@ test("同标识但原文或代次变化、未知版本均不能恢复", async ()
   expect(guard.apply).not.toHaveBeenCalled();
 });
 
-test.each([1, 2])("旧标签缓存坏档，不能删除另页的 v%i 存档", async version => {
-  const idb = fixture();
-  const disk = new Map([[META_KEY, "{"]]);
+function tabs(raw: string) {
+  const disk = new Map([[META_KEY, raw]]);
   class Tab {
     constructor(private cache = disk) {}
     getItem(key: string) { return this.cache.get(key) ?? null; }
@@ -116,8 +115,58 @@ test.each([1, 2])("旧标签缓存坏档，不能删除另页的 v%i 存档", as
   }
   vi.stubGlobal("Storage", Tab);
   vi.stubGlobal("navigator", { locks: { request: (_: string, _options: object, run: () => unknown) => run() } });
-  const stale = createMetaStore(gameContent.metaUpgrades!, () => new Tab(new Map(disk)));
-  const current = createMetaStore(gameContent.metaUpgrades!, () => new Tab());
+  const open = (cache = disk) => createMetaStore(gameContent.metaUpgrades!, () => new Tab(cache));
+  return { disk, open };
+}
+
+test("外部仅替换主键时，旧缓存和空标识不能授权清档", async () => {
+  const guard = fixture();
+  const { disk, open } = tabs("{");
+  const stale = open(new Map(disk));
+  disk.set(META_KEY, '{"version":2}');
+  expect(await stale.clearMeta(true)).toBe(false);
+  expect(stale.getSnapshot()).toMatchObject({ storage: "conflict", unverified: true });
+  expect([...disk]).toEqual([[META_KEY, '{"version":2}']]);
+  expect(guard.marker()).toBeUndefined();
+});
+
+test("未知版本即使保留了旧提交标识也不能清除", async () => {
+  const guard = fixture("old");
+  const raw = '{"version":2,"writeId":"old"}';
+  const { disk, open } = tabs(raw);
+  expect(await open().clearMeta(true)).toBe(false);
+  expect([...disk]).toEqual([[META_KEY, raw]]);
+  expect(guard.marker()).toBe("old");
+});
+
+test("带标识的 v1 坏档在 prepared 中断后可重新确认清档", async () => {
+  const guard = fixture("bad", 2);
+  const raw = '{"version":1,"writeId":"bad"}';
+  const { disk, open } = tabs(raw);
+  expect(await open().clearMeta(true)).toBe(false);
+  expect(guard.marker()).toMatchObject({ phase: "prepared", image: { raw, epoch: null }, id: "bad" });
+  expect([...disk]).toEqual([[META_KEY, raw]]);
+  expect(await open().clearMeta(true)).toBe(true);
+  expect(disk.has(META_KEY)).toBe(false);
+  expect(guard.marker()).toBe(disk.get(EPOCH_KEY));
+});
+
+test("旧版无标识坏档的 prepared 缺少证据，保留现场", async () => {
+  const marker = { phase: "prepared", image: { raw: "{", epoch: null }, id: "" };
+  const guard = fixture(marker);
+  const { disk, open } = tabs("{");
+  const store = open();
+  expect(await store.clearMeta(true)).toBe(false);
+  expect(store.getSnapshot()).toMatchObject({ storage: "conflict", interrupted: true });
+  expect([...disk]).toEqual([[META_KEY, "{"]]);
+  expect(guard.marker()).toBe(marker);
+});
+
+test.each([1, 2])("旧标签缓存坏档，不能删除另页的 v%i 存档", async version => {
+  const idb = fixture("bad");
+  const { disk, open } = tabs('{"version":1,"writeId":"bad"}');
+  const stale = open(new Map(disk));
+  const current = open();
   expect(await current.clearMeta(true)).toBe(true);
   const epoch = disk.get(EPOCH_KEY);
   const next = JSON.stringify({ ...current.getSnapshot().save, version, writeId: "committed",
