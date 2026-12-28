@@ -146,7 +146,7 @@ export function moveProjectiles(battle: Battle, events: GameEvent[]) {
 }
 
 /** 只结算伤害最高的一次；真正打中的那颗弹丸才消失 */
-export function hurtPlayer(battle: Battle, events: GameEvent[]) {
+export function hurtPlayer(battle: Battle, events: GameEvent[], clearing: boolean) {
   const { state, mode } = battle;
   const p = state.player;
   if (p.invulnTicks > 0 || p.dashTicks > 0) return;
@@ -168,17 +168,15 @@ export function hurtPlayer(battle: Battle, events: GameEvent[]) {
   if (!taken) return;
   state.projectiles = state.projectiles.filter((s) => s.id !== taken.id);
   const dir = direction(taken.from, p);
-  p.hp = Math.max(0, p.hp - taken.damage);
+  p.hp = Math.max(clearing ? 1 : 0, p.hp - taken.damage);
   if (p.hp === 0 && mode !== "normal") p.hp = p.stats.maxHp;
-  if (p.hp === 0 && state.wave.ticksLeft > 0) state.stats.killedBy = taken.enemyId;
+  if (p.hp === 0) state.stats.killedBy = taken.enemyId;
   p.invulnTicks = 39;
   p.knockbackTicks = KNOCKBACK_TICKS;
   p.knockbackDirX = dir.x;
   p.knockbackDirY = dir.y;
   state.stats.damageTaken += taken.damage;
-  // 与契约一致：同 tick 过波时保底 1 血
-  const hp = state.wave.ticksLeft <= 0 ? Math.max(1, p.hp) : p.hp;
-  events.push({ type: "player_hit", damage: taken.damage, hp, x: p.x, y: p.y });
+  events.push({ type: "player_hit", damage: taken.damage, hp: p.hp, x: p.x, y: p.y });
 }
 
 /** 弹丸穿来穿去不消失；命中只出事件不扣血，数量因此保持恒定。事件密度按六把红武估 */

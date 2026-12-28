@@ -4,21 +4,23 @@ import { createFakeEngine } from "./FakeEngine";
 import { beginSweep, type Battle, waveBoss } from "./battle";
 import { addShot, hitEnemy, moveProjectiles } from "./projectiles";
 import { canPlace, landWalls, resolveWalls, wallDistance } from "./walls";
-import { spawnNodeWarning } from "./dataNode";
+import { addEnemy } from "./enemies";
+import { spawnNodeWarning, stepDataNode } from "./dataNode";
 
 const idle = { moveX: 0, moveY: 0, dash: false, pointer: null };
 const config = { seed: 3, lastWave: 8, shopAfterLastWave: false, levelUpEnabled: true };
 
 function preview(scene: Parameters<typeof createFakeEngine>[0] = "gpt") {
   const engine = createFakeEngine(scene);
-  expect(engine.dispatch({ type: "start_run", config }).ok).toBe(true);
+  const initial = engine.dispatch({ type: "start_run", config });
+  if (!initial.ok) throw new Error("预览启动失败");
   const state = engine.getState() as GameState;
   state.weapons.fill(null);
   const events: GameEvent[] = [];
   const run = (ticks: number) => {
     for (let i = 0; i < ticks; i++) events.push(...engine.step(idle));
   };
-  return { engine, state, events, run, battle: { state, random: () => 0.5 } as Battle };
+  return { engine, state, events, initial: initial.events, run, battle: { state, hpMul: 1, random: () => 0.5 } as Battle };
 }
 const wall: ObstacleState = {
   id: 888, ownerId: 2, x1: 900, x2: 900, y1: 490, y2: 650, radius: 14,
@@ -27,7 +29,8 @@ const wall: ObstacleState = {
 
 test.each([["gpt", 1, 60, 2, 3], ["gpt-rage", 2, 51, 3, 5]] as const)(
   "%s 阶段、开火、冻结预警、落墙与后撤", (scene, phase, aim, count, shots) => {
-    const { state, engine, run, events } = preview(scene);
+    const { state, engine, run, events, initial } = preview(scene);
+    expect(engine.getUiSnapshot().hud?.bosses[0]?.gptPhase).toBe(phase);
     run(108);
     expect(engine.getUiSnapshot().hud).toMatchObject({ wave: 8, lastWave: 8, bosses: [{ gptPhase: phase }] });
     expect(state.projectiles).toHaveLength(shots);
@@ -44,7 +47,7 @@ test.each([["gpt", 1, 60, 2, 3], ["gpt-rage", 2, 51, 3, 5]] as const)(
     expect(state.obstacles).toHaveLength(count);
     expect(state.telegraphs).toHaveLength(0);
     expect(state.enemies[0]).toMatchObject({ action: "rest", actionTicks: 72, gptPhase: 2 });
-    expect(events.filter(e => e.type === "gpt_phase_changed")).toHaveLength(1);
+    expect([...initial, ...events].filter(e => e.type === "gpt_phase_changed")).toHaveLength(1);
     expect(events.filter(e => e.type === "obstacle_spawned")).toHaveLength(count);
     state.obstacles!.forEach((w, i, walls) => {
       const { x1, x2, y1, y2 } = markers[i]!;
@@ -179,4 +182,70 @@ test("达上限先移除最早一段，暂停冻结墙寿命，重开清空", ()
   expect(state.obstacles[0]!.ticksLeft).toBe(480);
   expect(engine.dispatch({ type: "start_run", config }).ok).toBe(true);
   expect(engine.getState().obstacles).toEqual([]);
+});
+
+test.each([1, 600])("GPT 与玩家同 tick 致死，剩余 %i tick 时保底胜利", ticksLeft => {
+  const { state, battle, run, events, engine } = preview(null);
+  Object.assign(state.wave, { wave: 8, bossesExpected: 1, ticksLeft });
+  const boss = addEnemy(battle, "gpt_boss", { x: 1100, y: 570 });
+  boss.hp = state.player.hp = 1;
+  addShot(battle, "whale", boss, 0);
+  addShot(battle, "enemy_orb", state.player, 0).sourceEnemy = "gpt_boss";
+  run(1);
+  expect(state.phase).toBe("wave_sweep");
+  expect(state.player.hp).toBe(1);
+  expect(events.filter(e => e.type === "player_hit")).toMatchObject([{ hp: 1 }]);
+  expect(state.stats.killedBy).toBeNull();
+  expect(events.some(e => e.type === "player_died")).toBe(false);
+  run(state.wave.sweepTicksLeft);
+  expect(engine.getUiSnapshot().result).toMatchObject({ killedBy: null, clearReason: "bosses_dead", gptKills: 1 });
+});
+
+test.each([false, true])("正对墙杂兵绕端点追击，横墙 %s", horizontal => {
+  const { state, battle, run } = preview("gpt");
+  state.enemies = [];
+  const barrier = horizontal ? { ...wall, x1: 820, x2: 980, y1: 670, y2: 670 } : { ...wall, x1: 1000, x2: 1000 };
+  state.obstacles = [barrier];
+  const mob = addEnemy(battle, "popup_bug", horizontal ? { x: 900, y: 770 } : { x: 1100, y: 570 });
+  for (let i = 0; i < 240; i++) {
+    run(1);
+    expect(wallDistance(mob, barrier)).toBeGreaterThanOrEqual(29 - 1e-6);
+    if (Math.hypot(mob.x - 900, mob.y - 570) < 35) return;
+  }
+  throw new Error(`杂兵未绕过墙 ${mob.x},${mob.y}`);
+});
+
+test.each([890, 910])("冲刺从 %i 收招恰在中心线，穿越事件与落侧一致", prevX => {
+  const { state, events } = preview();
+  state.obstacles = [{ ...wall }];
+  Object.assign(state.player, { prevX, x: 900, dashTicks: 0 });
+  resolveWalls(state, events, true);
+  expect(Math.abs(state.player.x - 900)).toBe(26);
+  expect((state.player.x - 900) * (prevX - 900)).toBeLessThan(0);
+  expect(events.filter(e => e.type === "obstacle_crossed")).toHaveLength(1);
+});
+
+test("12 个候选均不合法时不回填中心，下一 tick 重新采样", () => {
+  const { state, battle, events } = preview(null);
+  Object.assign(battle, { mode: "normal", random: () => 0 });
+  Object.assign(state.wave, { wave: 8, ticksLeft: 500 });
+  state.obstacles = [{ ...wall, x1: 220, x2: 220, y1: 220, y2: 380 }];
+  stepDataNode(battle, events);
+  expect(state.dataNode).toBeNull();
+  expect(events).toEqual([]);
+  battle.random = () => 0.5;
+  stepDataNode(battle, events);
+  expect(state.dataNode).toMatchObject({ x: 900, y: 580 });
+});
+
+test("未击杀 GPT 时致死弹仍正常归因", () => {
+  const { state, battle, run, events, engine } = preview(null);
+  Object.assign(state.wave, { wave: 8, bossesExpected: 1 });
+  addEnemy(battle, "gpt_boss", { x: 1100, y: 570 });
+  state.player.hp = 1;
+  addShot(battle, "enemy_orb", state.player, 0).sourceEnemy = "gpt_boss";
+  run(1);
+  expect(events.filter(e => e.type === "player_hit")).toMatchObject([{ hp: 0 }]);
+  expect(state.phase).toBe("gameover");
+  expect(engine.getUiSnapshot().result?.killedBy?.enemyId).toBe("gpt_boss");
 });

@@ -151,17 +151,18 @@ export function stepPlaying(battle: Battle, input: InputFrame): GameEvent[] {
     stepTurrets(battle, events);
     moveProjectiles(battle, events);
   }
-  hurtPlayer(battle, events);
   state.enemies = state.enemies.filter((e) => e.hp > 0);
+  const { wave } = state;
+  const bossesDead = wave.bossesExpected > 0 && wave.bossesSpawned === wave.bossesExpected &&
+    !state.enemies.some((e) => isBoss(e.enemyId));
+  const finalKill = bossesDead && wave.wave === 8;
+  hurtPlayer(battle, events, mode === "normal" && (finalKill || wave.ticksLeft <= 0));
   cleanTelegraphs(state);
   stepPickups(state, events, false);
   while (mode === "stress" && state.pickups.length < STRESS.pickups) {
     addPickup(battle, farPoint(battle, 200), state.pickups.length % 2 ? "xp" : "gold", 1);
   }
 
-  const { wave } = state;
-  const bossesDead = wave.bossesExpected > 0 && wave.bossesSpawned === wave.bossesExpected &&
-    !state.enemies.some((e) => isBoss(e.enemyId));
   if (mode !== "normal") {
     if (wave.ticksLeft <= 0) wave.ticksLeft = wave.ticksTotal;
     if (battle.bossLoop && bossesDead) {
@@ -170,7 +171,7 @@ export function stepPlaying(battle: Battle, input: InputFrame): GameEvent[] {
     } else if (battle.bossReturnTicks > 0 && --battle.bossReturnTicks === 0) {
       events.push(...warnBoss(battle, battle.bossLoop!));
     }
-  } else if (bossesDead && wave.wave === 8) {
+  } else if (finalKill) {
     events.push(...beginSweep(battle, "bosses_dead"));
   } else if (wave.ticksLeft <= 0) {
     events.push(...beginSweep(battle, "timeout"));

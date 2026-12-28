@@ -29,10 +29,10 @@ const NODE_BASE_GOLD: readonly number[] = [0, 0, 25, 35, 45, 50, 55, 65, 70];
 const MILESTONES = [25, 50, 75] as const;
 
 /** 在安全区采样 12 个候选点：优先选距玩家 320..620px 的首个点，否则取离 450px 最近者 */
-export function pickNodePoint(battle: Battle): Point {
+export function pickNodePoint(battle: Battle): Point | null {
   const { player } = battle.state;
   const { minX, minY, maxX, maxY } = NODE_SAFE_ZONE;
-  let fallback: Point = { x: 900, y: 570 };
+  let fallback: Point | null = null;
   let bestDelta = Infinity;
   for (let i = 0; i < NODE_CANDIDATES; i++) {
     const candidate = {
@@ -54,7 +54,7 @@ export function pickNodePoint(battle: Battle): Point {
 export function spawnNodeWarning(battle: Battle, events: GameEvent[], fixedPoint?: Point) {
   const { state } = battle;
   const p = fixedPoint ?? pickNodePoint(battle);
-  if (state.obstacles?.some(w => wallDistance(p, w) < 160)) return;
+  if (!p || state.obstacles?.some(w => wallDistance(p, w) < 160)) return;
   const id = state.nextEntityId++;
   state.dataNode = {
     id,
@@ -154,7 +154,10 @@ export function stepDataNode(battle: Battle, events: GameEvent[]) {
 
   // 预览场景（scene=koth）：占满或超时后 3 秒自动刷新下一个节点
   if (battle.nodeLoop && !state.dataNode && battle.nodeRespawnTicks > 0) {
-    if (--battle.nodeRespawnTicks === 0) spawnNodeWarning(battle, events);
+    if (--battle.nodeRespawnTicks === 0) {
+      spawnNodeWarning(battle, events);
+      if (!state.dataNode) battle.nodeRespawnTicks = 1;
+    }
     return;
   }
 

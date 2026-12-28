@@ -1,7 +1,7 @@
 import type { GameEvent, GameState, ObstacleBreakReason, ObstacleState, ProjectileState } from "../../contract/types";
 import { WALKABLE } from "../../contract/types";
 import type { Battle } from "./battle";
-import { addPickup, clamp, segmentDist, type Point } from "./geometry";
+import { addPickup, clamp, direction, segmentDist, type Point } from "./geometry";
 
 export type Segment = Pick<ObstacleState, "x1" | "y1" | "x2" | "y2">;
 const start = (w: Segment) => ({ x: w.x1, y: w.y1 });
@@ -19,14 +19,31 @@ export function canPlace(w: Segment, others: Segment[]) {
   });
 }
 
-function push(p: Point & { prevX: number; prevY: number }, w: ObstacleState, clearance: number) {
+/** 追击下一步被挡时沿胶囊切线绕近端，正中固定选起点。 */
+export function chaseDirection(mob: Point & { radius: number }, target: Point, walls: ObstacleState[] | undefined, stride: number) {
+  const dir = direction(mob, target);
+  if (!walls?.length) return dir;
+  const next = { x: mob.x + dir.x * stride, y: mob.y + dir.y * stride };
+  for (const w of walls) {
+    if (wallDistance(next, w) >= mob.radius + w.radius || side(w, mob) * side(w, target) >= 0) continue;
+    const dx = w.x2 - w.x1, dy = w.y2 - w.y1;
+    const t = clamp(((mob.x - w.x1) * dx + (mob.y - w.y1) * dy) / (dx * dx + dy * dy), 0, 1);
+    const normal = direction({ x: w.x1 + dx * t, y: w.y1 + dy * t }, mob);
+    const turn = (t <= 0.5 ? 1 : -1) * Math.sign(side(w, mob));
+    return { x: -normal.y * turn, y: normal.x * turn };
+  }
+  return dir;
+}
+
+function push(p: Point & { prevX: number; prevY: number }, w: ObstacleState, clearance: number, crossing = false) {
   const dx = w.x2 - w.x1, dy = w.y2 - w.y1;
   const t = clamp(((p.x - w.x1) * dx + (p.y - w.y1) * dy) / (dx * dx + dy * dy), 0, 1);
   const x = w.x1 + dx * t, y = w.y1 + dy * t;
   const d = Math.hypot(p.x - x, p.y - y);
   if (d >= clearance) return;
   const length = Math.hypot(dx, dy);
-  const sign = side(w, { x: p.prevX, y: p.prevY }) < 0 ? -1 : 1;
+  // 收招恰落中心线，两侧等距时沿穿越方向推出。
+  const sign = (side(w, { x: p.prevX, y: p.prevY }) < 0 ? -1 : 1) * (crossing ? -1 : 1);
   p.x = x + clearance * (d > 1e-6 ? (p.x - x) / d : -dy * sign / length);
   p.y = y + clearance * (d > 1e-6 ? (p.y - y) / d : dx * sign / length);
 }
@@ -43,7 +60,7 @@ export function resolveWalls(state: GameState, events: GameEvent[], dashing: boo
         if (wallDistance({ x, y }, w) < 1e-5) events.push({ type: "obstacle_crossed", id: w.id, x, y });
       }
     }
-    if (!p.dashTicks) push(p, w, p.radius + w.radius);
+    if (!p.dashTicks) push(p, w, p.radius + w.radius, dashing);
     for (const mob of state.enemies) if (mob.enemyId !== "gpt_boss") push(mob, w, mob.radius + w.radius);
   }
 }

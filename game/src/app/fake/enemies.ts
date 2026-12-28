@@ -4,6 +4,7 @@ import { TICKS_PER_SECOND } from "../../contract/types";
 import type { Battle } from "./battle";
 import { ENEMIES } from "./catalog";
 import { body, clampToArena, direction, dist, DT, inSight, type Point, reach } from "./geometry";
+import { chaseDirection } from "./walls";
 import { stepGpt } from "./gpt";
 import { addShot } from "./projectiles";
 
@@ -306,7 +307,8 @@ export function stepEnemies(battle: Battle, events: GameEvent[], firstNewId: num
     if (e.enemyId === "gpt_boss" && e.id < firstNewId) stepGpt(battle, e, events);
     if (e.enemyId === "grok_elite") stepGrok(battle, e, events);
     if (isBoss(e.enemyId)) continue;
-    if (dist(e, player) > 1) walk(e, direction(e, player), ENEMIES[e.enemyId].speed);
+    const speed = ENEMIES[e.enemyId].speed;
+    if (dist(e, player) > 1) walk(e, chaseDirection(e, player, state.obstacles, speed * DT), speed);
     if (e.enemyId !== "ad_turret" || battle.mode === "stress" || !readyToFire(e, player)) continue;
     e.shotCooldownTicks = ORB_TICKS;
     addShot(battle, "enemy_orb", e, Math.atan2(player.y - e.y, player.x - e.x));

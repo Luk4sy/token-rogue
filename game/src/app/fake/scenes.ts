@@ -5,6 +5,7 @@ import type { Scene } from "../params";
 import { addMarker, type Battle, STRESS, warnBoss, xpNeed } from "./battle";
 import { ENEMIES, upgradeOption } from "./catalog";
 import { spawnNodeWarning } from "./dataNode";
+import { updateGptPhase } from "./gpt";
 import { addEnemy } from "./enemies";
 import { addPickup, body, farPoint, randomPoint } from "./geometry";
 import { addShot } from "./projectiles";
@@ -142,6 +143,7 @@ export function setupScene(battle: Battle, scene: Scene): GameEvent[] {
       const boss = addEnemy(battle, "gpt_boss", near(340, 0));
       if (scene === "gpt-rage") boss.hp = boss.maxHp / 2;
       events.push({ type: "enemy_spawned", id: boss.id, enemyId: boss.enemyId, x: boss.x, y: boss.y });
+      updateGptPhase(boss, events);
       break;
     }
     case "grok":
