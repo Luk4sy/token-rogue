@@ -117,7 +117,10 @@ export const BattleHud: FC<BattleHudProps> = ({
   const overclockPct = showOverclock ? clampPct((overclockSec / overclockDuration) * 100) : 0;
 
   const dataNode = hud.dataNode ?? null;
-  const nodeProgressPct = dataNode ? Math.floor(clampPct(dataNode.progress * 100)) : 0;
+  const progress = dataNode?.progress ?? 0;
+  const wholePct = Math.floor(clampPct(progress * 100));
+  // 0.29 × 100 会略小于 29。用原始比例核对下一档，避免把真正未达标的进度向上取整。
+  const nodeProgressPct = progress === (wholePct + 1) / 100 ? wholePct + 1 : wholePct;
 
   const blurThen = (fn: () => void) => (e: MouseEvent<HTMLButtonElement>) => {
     e.currentTarget.blur();
