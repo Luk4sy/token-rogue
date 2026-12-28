@@ -331,6 +331,15 @@ test("双子：扇形星弹、一条换位预警线、换到对方的位置；�
   expect(has(s.events, { type: "enemy_fired", enemyId: "gemini_twin" })).toBe(true);
 });
 
+test.each(["gemini", "gemini-cycle"] as const)("%s 两只双子出生血量与正式表一致", scene => {
+  const s = open(scene);
+  // 假引擎允许落地当帧受击，移除武器以只检查出生值。
+  (s.engine.getState() as GameState).weapons.fill(null);
+  s.run(48);
+  const hp = gameContent.enemies.gemini_twin.hp;
+  expect(s.engine.getUiSnapshot().hud.bosses.map(b => [b.hp, b.maxHp])).toEqual([[hp, hp], [hp, hp]]);
+});
+
 test("双子同一 tick 落地：先发起预警的是 0 号", () => {
   const s = open("gemini");
   let checked = 0;

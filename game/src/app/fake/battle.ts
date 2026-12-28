@@ -46,8 +46,6 @@ export interface Battle {
   nodeSpawnedThisWave: boolean;
   /** 是否开启 Gemini 双子三态循环（v0.2.0 第 1 批） */
   geminiCycle: boolean;
-  /** 指定场景下覆盖 Boss 初始血量（例如 gemini-cycle 使用 3200） */
-  bossHpOverride: number | null;
 }
 
 export const xpNeed = (level: number) =>

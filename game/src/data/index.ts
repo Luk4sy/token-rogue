@@ -332,7 +332,7 @@ export const gameContent: GameContent = {
       id: "gemini_twin",
       name: "黑心双子 Gemini",
       radius: 26,
-      hp: 3200,
+      hp: 2400,
       phaseCycle: {
         firstNormalSec: 4,
         normalSec: 3,

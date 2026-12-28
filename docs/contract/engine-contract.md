@@ -240,7 +240,7 @@ game/
 
 v3 各方要补的：
 - 主程（`contract/`、`app/`、`game/dev.html`）：已补齐契约 v3、假引擎 KOTH 与双子三态模拟、线框对照画面及 `scene=koth` / `scene=gemini-cycle` 预览。
-- 玩法程序（`data/`、`engine/`、`sim/`）：按设计案第 3.1 / 3.2 节在 `data/` 补齐 `rules.dataNode`、`waves[].dataNode` 与 `enemies.gemini_twin.phaseCycle`（过渡血量 `3200`）；在 `engine/` 实现 KOTH 与双子三态并填齐所有 v3 状态/快照/事件字段，补齐对应单测并跑 1000 局模拟。
+- 玩法程序（`data/`、`engine/`、`sim/`）：按设计案第 3.1 / 3.2 节在 `data/` 补齐 `rules.dataNode`、`waves[].dataNode` 与 `enemies.gemini_twin.phaseCycle`（过渡血量每只 `2400`）；在 `engine/` 实现 KOTH 与双子三态并填齐所有 v3 状态/快照/事件字段，补齐对应单测并跑 1000 局模拟。
 - 动作（`render/`）：消费 `state.dataNode`、`player.overclockTicks`、`EnemyState.bossPhase/invulnerable/phaseCharging` 及全部 v3 事件实现地面占点圈、进度弧、爆发光环、屏外青色箭头、双子无敌盾环/限频「免疫」飘字、歇菜抱袖冒烟眩晕与 `vulnerable` 破甲命中反馈；注意兼容 v2 可选字段未提供时的安全回退。
 - UI（`ui/`）：消费 `hud.dataNode`、`hud.nodesCaptured`、`hud.overclockSecondsLeft / overclockDurationSec` 与 `hud.bosses[].bossPhase / bossPhaseSecondsLeft / invulnerable / damageTakenMul`，在 Boss 血条加形态徽章与倒计时、顶部安全区加 1.2s 切态/节点轻量横幅、HUD 加 6s 超频条；界面不拿事件，只读快照，注意兼容可选字段。
 - 音效（`audio/`）：监听 `node_warned / node_spawned / node_progress / node_left / node_captured / node_expired / boss_phase_changed / enemy_immune` 与 `enemy_hit.vulnerable` 实现雷达提示、递升脉冲、占满和弦、成神蓄力/过载泄气、限频金属格挡与破甲命中层。
