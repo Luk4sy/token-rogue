@@ -8,6 +8,8 @@ import { BOOM_RADIUS, ENEMIES, GUN_HITS, GUN_RADIUS, WEAPONS } from "./catalog";
 import {
   addPickup, body, clamp, clampToArena, direction, dist, DT, type Point, segmentDist, sightBox, walkableSight,
 } from "./geometry";
+import { hitWalls, removeWall } from "./walls";
+import { updateGptPhase } from "./gpt";
 import { GEMINI_PHASE, isBoss } from "./enemies";
 
 const SPEED: Record<ProjectileKind, number> = {
@@ -75,12 +77,19 @@ export function hitEnemy(
     tier,
     ...(vulnerable ? { vulnerable: true } : {}),
   });
+  if (enemyId === "gpt_boss") {
+    updateGptPhase(e, events);
+    if (!e.hp) {
+      for (const w of state.obstacles ?? []) removeWall(state, w, "boss_dead", events);
+      state.telegraphs = state.telegraphs.filter(t => t.ownerId !== id);
+    }
+  }
   if (e.hp > 0) return;
   state.stats.kills++;
   state.stats.killsByEnemy[enemyId]++;
   events.push({ type: "enemy_killed", id, enemyId, x, y });
   const { xp, gold } = ENEMIES[enemyId];
-  const pieces = isBoss(enemyId) ? 10 : 1;
+  const pieces = enemyId === "gpt_boss" ? 12 : isBoss(enemyId) ? 10 : 1;
   const drop = (kind: "xp" | "gold", value: number) => {
     const p = { x: x + (random() - 0.5) * e.radius * 2, y: y + (random() - 0.5) * e.radius * 2 };
     clampToArena(p);
@@ -116,6 +125,7 @@ export function moveProjectiles(battle: Battle, events: GameEvent[]) {
       const { x, y, radius: r } = shot;
       return x > -r && y > -r && x < ARENA_WIDTH + r && y < ARENA_HEIGHT + r && dist(shot, p) <= ENEMY_SHOT_MAX_DIST;
     }
+    if (hitWalls(battle, shot, events)) return false;
     for (const e of state.enemies) {
       if (shot.hitsLeft === 0) break;
       if (e.hp <= 0 || shot.hitIds.includes(e.id) || dist(shot, e) > shot.radius + e.radius) continue;
@@ -151,7 +161,7 @@ export function hurtPlayer(battle: Battle, events: GameEvent[]) {
   if (mode !== "stress") {
     for (const s of state.projectiles) {
       if (s.faction !== "enemy" || s.id === battle.demoOrbId || dist(s, p) >= s.radius + p.radius) continue;
-      consider(s.id, s, s.kind === "enemy_star" ? "gemini_twin" : "ad_turret", s.damage);
+      consider(s.id, s, s.sourceEnemy ?? (s.kind === "enemy_star" ? "gemini_twin" : "ad_turret"), s.damage);
     }
   }
   const taken = hit as { id: number; from: Point; enemyId: EnemyId; damage: number } | null;

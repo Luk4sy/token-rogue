@@ -14,6 +14,9 @@ export function createEventLog() {
       for (const event of events) {
         // 带上是谁或切态/里程碑信息，便于美术、UI、音效对照验证
         const detail =
+          event.type === "obstacle_broken" ? event.reason :
+          event.type === "gpt_phase_changed" ? "GPT 1→2" :
+          event.type === "gpt_wall_warned" ? event.formation :
           event.type === "boss_phase_changed"
             ? `${event.enemyId} ${event.from}->${event.to}`
             : event.type === "node_progress"

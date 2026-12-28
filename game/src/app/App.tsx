@@ -12,10 +12,17 @@ export function App({ params }: { params: AppParams }) {
 
   // 运行时随 effect 创建和销毁：改 render/ 或 audio/ 触发热更新时会整套重建
   useEffect(() => {
-    const created = createRuntime(params, host.current!, {
-      onReady: () => setRuntime(created),
-      onError: setError,
-    });
+    let created: Runtime;
+    try {
+      created = createRuntime(params, host.current!, {
+        onReady: () => setRuntime(created),
+        onError: setError,
+      });
+    } catch (cause) {
+      if (!(cause instanceof RangeError)) throw cause;
+      setError(cause.message);
+      return;
+    }
     return () => {
       created.destroy();
       setRuntime(null);

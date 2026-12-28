@@ -40,9 +40,11 @@ export function DevPanel({ snapshot, settings, actions, eventLog }: GameUiProps 
       {(hud.overclockSecondsLeft ?? 0) > 0 && (
         <div>算力超频：+25% 伤/速｜剩余 {hud.overclockSecondsLeft}s</div>
       )}
+      {!!hud.obstacleCount && <div>免责墙 {hud.obstacleCount} 段</div>}
       {hud.bosses.map((b) => (
         <div key={b.id}>
           {b.name} {b.index + 1} 号：{b.hp}/{b.maxHp}
+          {b.gptPhase && `｜阶段 ${b.gptPhase}`}
           {b.bossPhase === "god" && `｜⚡无敌 ${b.bossPhaseSecondsLeft}s`}
           {b.bossPhase === "burnout" && `｜💦易伤×${b.damageTakenMul} ${b.bossPhaseSecondsLeft}s`}
         </div>

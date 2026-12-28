@@ -38,7 +38,7 @@ test("预览里的道具价格与正式内容表一致", () => {
 test("每个场景直达对应阶段，事件里的阶段首尾相接，状态是纯 JSON", () => {
   const expected: Record<Scene, GamePhase> = {
     battle: "playing", mobs: "playing", weapons: "playing", "weapons-red": "playing", bullets: "playing",
-    grok: "playing", gemini: "playing", "gemini-cycle": "playing", "boss-away": "playing", koth: "playing",
+    gpt: "playing", "gpt-rage": "playing", grok: "playing", gemini: "playing", "gemini-cycle": "playing", "boss-away": "playing", koth: "playing",
     stress: "playing", sweep: "playing", levelup: "levelup",
     shop: "shop", "shop-full": "shop", "shop-poor": "shop", victory: "victory",
     "victory-timeout": "victory", gameover: "gameover", "gameover-boss": "gameover",

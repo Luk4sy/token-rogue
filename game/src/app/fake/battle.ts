@@ -8,6 +8,7 @@ import { addEnemy, cleanTelegraphs, isBoss, stepEnemies } from "./enemies";
 import { addPickup, clampToArena, dist, DT, farPoint, farthestPoint, type Point } from "./geometry";
 import { hurtPlayer, moveProjectiles, stepStress } from "./projectiles";
 import { DASH_COOLDOWN_TICKS } from "./snapshot";
+import { removeWall, resolveWalls } from "./walls";
 import { fireWeapons, stepTurrets } from "./weapons";
 
 const MARKER_TICKS = 48;
@@ -16,7 +17,7 @@ export const KNOCKBACK_TICKS = 7;
 const BOSS_RETURN_TICKS = 180;
 const BOSS_AWAY_TICKS = 480;
 export const SWEEP_TICKS = 54;
-/** 每波只打 15 秒，方便很快走完五波 */
+/** 每波只打 15 秒，方便很快走完八波 */
 export const WAVE_TICKS = 900;
 
 /** normal 正常打完一波；battle 不会死也不结束；stress 另外把同屏数量钉在上限 */
@@ -58,9 +59,12 @@ const WAVES: readonly { interval: number; weights: readonly [number, number, num
   { interval: 50, weights: [55, 25, 20] },
   { interval: 45, weights: [50, 30, 20] },
   { interval: 40, weights: [45, 30, 25] },
+  { interval: 40, weights: [45, 25, 30] },
+  { interval: 40, weights: [40, 30, 30] },
+  { interval: 40, weights: [40, 30, 30] },
 ];
 export const waveBoss = (wave: number): BossId | null =>
-  wave === 4 ? "grok_elite" : wave === 5 ? "gemini_twin" : null;
+  wave === 4 ? "grok_elite" : wave === 6 ? "gemini_twin" : wave === 8 ? "gpt_boss" : null;
 
 function rollMob({ state, mobs, random }: Battle): EnemyId {
   if (mobs) return mobs[Math.floor(random() * mobs.length)]!;
@@ -97,6 +101,8 @@ export function beginSweep({ state }: Battle, reason: WaveClearReason): GameEven
   state.phase = "wave_sweep";
   state.wave.sweepTicksLeft = SWEEP_TICKS;
   state.wave.clearReason = reason;
+  const broken: GameEvent[] = [];
+  for (const w of state.obstacles ?? []) removeWall(state, w, "wave_sweep", broken);
   state.enemies = [];
   state.projectiles = [];
   state.turrets = [];
@@ -107,6 +113,7 @@ export function beginSweep({ state }: Battle, reason: WaveClearReason): GameEven
   state.player.overclockTotal = 0;
   for (const pickup of state.pickups) pickup.attracted = true;
   return [
+    ...broken,
     { type: "wave_cleared", wave: state.wave.wave, reason },
     { type: "phase_changed", from: "playing", to: "wave_sweep" },
   ];
@@ -125,12 +132,18 @@ export function stepPlaying(battle: Battle, input: InputFrame): GameEvent[] {
       state.player.overclockTotal = 0;
     }
   }
+  for (const wall of state.obstacles ?? []) {
+    if (--wall.ticksLeft <= 0) removeWall(state, wall, "expired", events);
+  }
+  const dashing = state.player.dashTicks > 0 || (input.dash && state.player.dashCooldownTicks <= 1);
   movePlayer(state, input, events);
+  resolveWalls(state, events, dashing);
   stepDataNode(battle, events);
   const firstNewId = state.nextEntityId;
   stepMarkers(battle, events);
   if (battle.bossAwayTicks !== null) stepBossAway(battle, battle.bossAwayTicks - 1);
   stepEnemies(battle, events, firstNewId);
+  resolveWalls(state, events, false);
   if (mode === "stress") {
     stepStress(battle, events);
   } else {
@@ -148,7 +161,7 @@ export function stepPlaying(battle: Battle, input: InputFrame): GameEvent[] {
 
   const { wave } = state;
   const bossesDead = wave.bossesExpected > 0 && wave.bossesSpawned === wave.bossesExpected &&
-    !state.enemies.some((e) => e.enemyId === "grok_elite" || e.enemyId === "gemini_twin");
+    !state.enemies.some((e) => isBoss(e.enemyId));
   if (mode !== "normal") {
     if (wave.ticksLeft <= 0) wave.ticksLeft = wave.ticksTotal;
     if (battle.bossLoop && bossesDead) {
@@ -157,7 +170,7 @@ export function stepPlaying(battle: Battle, input: InputFrame): GameEvent[] {
     } else if (battle.bossReturnTicks > 0 && --battle.bossReturnTicks === 0) {
       events.push(...warnBoss(battle, battle.bossLoop!));
     }
-  } else if (bossesDead && wave.wave === 5) {
+  } else if (bossesDead && wave.wave === 8) {
     events.push(...beginSweep(battle, "bosses_dead"));
   } else if (wave.ticksLeft <= 0) {
     events.push(...beginSweep(battle, "timeout"));

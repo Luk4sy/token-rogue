@@ -17,7 +17,7 @@ export type Runtime = ReturnType<typeof createRuntime>;
 /** 只打第 wave 波的内容表：引擎不必支持从中途开局，也能直接看某一波 */
 export function singleWaveContent(content: GameContent, wave: number): GameContent {
   const def = content.waves[wave - 1];
-  if (!def) return content;
+  if (!def) throw new RangeError(`第 ${wave} 波尚未接入`);
   return {
     ...content,
     waves: [{ ...def, wave: 1 }],
@@ -32,7 +32,7 @@ export function singleWaveContent(content: GameContent, wave: number): GameConte
 }
 /** 正式入口打满内容表里的全部波次；waves 只用来提前结束，only 的内容表本来就只有一波 */
 export function runRules(params: AppParams, waveCount: number): Omit<RunConfig, "seed"> {
-  const lastWave = params.fakeEngine ? 5 : Math.min(params.waves ?? waveCount, waveCount);
+  const lastWave = params.fakeEngine ? 8 : Math.min(params.waves ?? waveCount, waveCount);
   return { lastWave, shopAfterLastWave: false, levelUpEnabled: true };
 }
 
@@ -45,9 +45,13 @@ interface RuntimeCallbacks {
 
 /** 把引擎、画面、声音、输入接在一起并开始循环；destroy 之后不可再用 */
 export function createRuntime(params: AppParams, host: HTMLElement, { onReady, onError }: RuntimeCallbacks) {
+  const requested = params.only ?? params.waves;
+  if (!params.fakeEngine && requested && requested > gameContent.waves.length) {
+    throw new RangeError(`真实内容表目前只有 ${gameContent.waves.length} 波，第 ${requested} 波尚未接入`);
+  }
   const renderer = params.debugView ? createDebugRenderer() : createRenderer();
   const sound = createSoundPlayer();
-  const content = params.only === null ? gameContent : singleWaveContent(gameContent, params.only);
+  const content = params.fakeEngine || params.only === null ? gameContent : singleWaveContent(gameContent, params.only);
   const engine = params.fakeEngine ? createFakeEngine(params.scene, content.shardRules) : createEngine(content);
   const upgrades = params.fakeEngine ? content.metaUpgrades ?? previewUpgrades
     : content.shardRules && content.metaUpgrades;

@@ -51,7 +51,7 @@ test("假通关立即入账，购买只影响下局，战斗和暂停均不能�
   expect(handle.mock.calls[0]![0][0].type).toBe("run_started");
   expect(handle.mock.invocationCallOrder[0]!).toBeLessThan(cue.mock.invocationCallOrder[0]!);
   const actions = rt.metaActions!;
-  expect(rt.getMeta()?.save).toMatchObject({ shards: 168, runsPlayed: 1, victories: 1 });
+  expect(rt.getMeta()?.save).toMatchObject({ shards: 288, runsPlayed: 1, victories: 1 });
   expect(await actions.buyMetaUpgrade("meta_hp")).toBe(true);
   expect(await actions.buyMetaUpgrade("meta_gold")).toBe(true);
   expect(rt.driver.getSnapshot().hud.maxHp).toBe(80);
@@ -62,7 +62,7 @@ test("假通关立即入账，购买只影响下局，战斗和暂停均不能�
   expect(await actions.refundMeta()).toBe(false);
   expect(await actions.clearMeta(true)).toBe(false);
   rt.startRun();
-  expect(rt.getMeta()?.save).toMatchObject({ shards: 113, runsPlayed: 1 });
+  expect(rt.getMeta()?.save).toMatchObject({ shards: 233, runsPlayed: 1 });
   expect(cue.mock.calls).toEqual([["shards_earned"], ["meta_buy"], ["meta_buy"]]);
   expect(db.getItem).not.toHaveBeenCalled();
   expect(db.setItem).not.toHaveBeenCalled();

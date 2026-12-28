@@ -4,7 +4,7 @@ import { ARENA_HEIGHT, ARENA_WIDTH, VIEW_HEIGHT, VIEW_WIDTH, WALKABLE } from "..
 import { followCamera, keepSight, snapCamera } from "./camera";
 
 const ENEMY_COLORS: Record<EnemyId, string> = {
-  popup_bug: "#94a3b8", ad_turret: "#fb923c", fat_slime: "#84cc16", grok_elite: "#ef4444", gemini_twin: "#facc15",
+  gpt_boss: "#10b981", popup_bug: "#94a3b8", ad_turret: "#fb923c", fat_slime: "#84cc16", grok_elite: "#ef4444", gemini_twin: "#facc15",
 };
 const TWIN_COLORS = ["#facc15", "#38bdf8"];
 /** 射线、爆破、占满爆发与免疫提示只存在于事件里，线框画面短暂保留 */
@@ -122,7 +122,19 @@ export function createDebugRenderer(): StageRenderer {
         ctx.fillText(tag, node.x, node.y - node.radius - 10);
         ctx.restore();
       }
+      ctx.save();
       ctx.lineCap = "round";
+      for (const wall of state.obstacles ?? []) {
+        ctx.beginPath();
+        ctx.moveTo(wall.x1, wall.y1);
+        ctx.lineTo(wall.x2, wall.y2);
+        ctx.lineWidth = wall.radius * 2;
+        ctx.strokeStyle = wall.hp * 2 <= wall.maxHp ? "#047857" : "#34d399";
+        ctx.stroke();
+        ctx.fillStyle = "#fff";
+        ctx.textAlign = "center";
+        ctx.fillText(String(wall.hp), (wall.x1 + wall.x2) / 2, (wall.y1 + wall.y2) / 2);
+      }
       for (const t of state.telegraphs) {
         ctx.beginPath();
         ctx.moveTo(t.x1, t.y1);
@@ -130,11 +142,20 @@ export function createDebugRenderer(): StageRenderer {
         ctx.lineWidth = t.width;
         ctx.strokeStyle = t.kind === "grok_dash" ? "#ef444455" : "#facc1555";
         ctx.stroke();
+        if (t.kind === "gpt_wall") {
+          const progress = 1 - t.ticksLeft / t.ticksTotal;
+          ctx.beginPath();
+          ctx.moveTo(t.x1, t.y1);
+          ctx.lineTo(t.x1 + (t.x2 - t.x1) * progress, t.y1 + (t.y2 - t.y1) * progress);
+          ctx.strokeStyle = "#f59e0b";
+          ctx.stroke();
+        }
       }
+      ctx.restore();
       ctx.lineWidth = 3;
       ctx.strokeStyle = "#ef4444";
       for (const { x, y, enemyId } of state.spawnMarkers) {
-        const r = enemyId === "grok_elite" || enemyId === "gemini_twin" ? 24 : 12;
+        const r = enemyId === "gpt_boss" || enemyId === "grok_elite" || enemyId === "gemini_twin" ? 24 : 12;
         ctx.beginPath();
         ctx.moveTo(x - r, y - r);
         ctx.lineTo(x + r, y + r);
@@ -159,6 +180,11 @@ export function createDebugRenderer(): StageRenderer {
       for (const e of state.enemies) {
         const [ex, ey] = at(e);
         circle(ex, ey, e.radius, e.enemyId === "gemini_twin" ? TWIN_COLORS[e.bossIndex]! : ENEMY_COLORS[e.enemyId]);
+        if (e.gptPhase) {
+          ctx.fillStyle = "#fff";
+          ctx.textAlign = "center";
+          ctx.fillText(`GPT ${e.gptPhase}`, ex, ey - 32);
+        }
         if (e.action === "move" && e.shotCooldownTicks > 0 && e.shotCooldownTicks <= 18) circle(ex, ey, 6, "#fff");
         if (e.enemyId === "gemini_twin") {
           const bossPhase = e.bossPhase ?? "normal";

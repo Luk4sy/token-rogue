@@ -42,13 +42,13 @@ function initialState(runId: number, config: RunConfig | null): GameState {
       nextSpawnTicks: 30, bossesExpected: 0, bossesSpawned: 0,
       clearReason: null, sweepTicksLeft: 0,
     },
-    enemies: [], projectiles: [], turrets: [], pickups: [], spawnMarkers: [], telegraphs: [],
+    enemies: [], projectiles: [], turrets: [], pickups: [], spawnMarkers: [], telegraphs: [], obstacles: [],
     dataNode: null,
     upgradeOptions: null, shop: null,
     stats: {
-      ticksPlayed: 0, kills: 0,
-      killsByEnemy: { popup_bug: 0, ad_turret: 0, fat_slime: 0, grok_elite: 0, gemini_twin: 0 },
-      spawnedByEnemy: { popup_bug: 0, ad_turret: 0, fat_slime: 0, grok_elite: 0, gemini_twin: 0 },
+      ticksPlayed: 0, kills: 0, wallsDestroyed: 0,
+      killsByEnemy: { popup_bug: 0, ad_turret: 0, fat_slime: 0, grok_elite: 0, gemini_twin: 0, gpt_boss: 0 },
+      spawnedByEnemy: { popup_bug: 0, ad_turret: 0, fat_slime: 0, grok_elite: 0, gemini_twin: 0, gpt_boss: 0 },
       goldCollected: 0, goldSpent: 0,
       damageByWeapon: { whale_gun: 0, think_ray: 0, boom_whale: 0, mini_turret: 0 },
       damageTaken: 0, dashCount: 0, killedBy: null, nodesCaptured: 0,
@@ -72,7 +72,7 @@ function startNextWave(state: GameState) {
   });
   state.weapons.forEach((w, i) => { if (w) w.cooldownTicks = 5 * i; });
   Object.assign(state, {
-    enemies: [], projectiles: [], turrets: [], pickups: [], spawnMarkers: [], telegraphs: [],
+    enemies: [], projectiles: [], turrets: [], pickups: [], spawnMarkers: [], telegraphs: [], obstacles: [],
     dataNode: null, shop: null,
   });
 }
@@ -183,7 +183,7 @@ export function createFakeEngine(scene: Scene | null = null, shardRules = previe
           if (!["title", "paused", "victory", "gameover"].includes(phase)) break;
           const { seed, lastWave } = command.config;
           if (!Number.isInteger(seed) || seed < 0 || seed > 0xffffffff ||
-            !Number.isInteger(lastWave) || lastWave < 1 || lastWave > 5) {
+            !Number.isInteger(lastWave) || lastWave < 1 || lastWave > 8) {
             return { ok: false, reason: "invalid_target" };
           }
           return { ok: true, events: startRun(command.config) };

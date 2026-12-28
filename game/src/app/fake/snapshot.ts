@@ -58,6 +58,8 @@ function resultView(state: GameState, outcome: ResultView["outcome"], rules: typ
   return {
     outcome,
     ...previewReward(state, outcome, rules),
+    gptKills: stats.killsByEnemy.gpt_boss ?? 0,
+    wallsDestroyed: stats.wallsDestroyed ?? 0,
     waveReached: state.wave.wave,
     secondsPlayed: Math.floor(stats.ticksPlayed / TICKS_PER_SECOND),
     kills: stats.kills,
@@ -87,7 +89,7 @@ export function buildSnapshot(state: GameState, rules = previewShardRules): UiSn
       xpNeed: state.xpNeed,
       gold: state.gold,
       wave: state.wave.wave,
-      lastWave: state.config?.lastWave ?? 5,
+      lastWave: state.config?.lastWave ?? 8,
       secondsLeft: Math.ceil(state.wave.ticksLeft / TICKS_PER_SECOND),
       dashCooldownRatio: player.dashCooldownTicks / DASH_COOLDOWN_TICKS,
       dataNode: dataNode
@@ -103,15 +105,17 @@ export function buildSnapshot(state: GameState, rules = previewShardRules): UiSn
       nodesCaptured: state.stats.nodesCaptured ?? 0,
       overclockSecondsLeft: overclockTicks > 0 ? roundTenth(overclockTicks) : 0,
       overclockDurationSec: overclockTicks > 0 ? overclockTotal / TICKS_PER_SECOND : 0,
+      obstacleCount: state.obstacles?.length ?? 0,
       bosses: state.enemies.filter((e) => isBoss(e.enemyId))
         .sort((a, b) => a.bossIndex - b.bossIndex)
-        .map(({ id, enemyId, bossIndex, hp, maxHp, bossPhase, bossPhaseTicks, invulnerable, damageTakenMul }) => ({
+        .map(({ id, enemyId, bossIndex, hp, maxHp, gptPhase, bossPhase, bossPhaseTicks, invulnerable, damageTakenMul }) => ({
           id,
           enemyId: enemyId as BossId,
           index: bossIndex,
           name: ENEMIES[enemyId].name,
           hp,
           maxHp,
+          ...(gptPhase ? { gptPhase } : {}),
           bossPhase: bossPhase ?? "normal",
           bossPhaseSecondsLeft: (bossPhaseTicks ?? 0) > 0 ? roundTenth(bossPhaseTicks!) : 0,
           invulnerable: invulnerable ?? false,

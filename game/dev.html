@@ -16,21 +16,23 @@
     <h1>开发页</h1>
     <p>场景表全部使用假引擎，不能用来判断手感和数值。某个岗位还没做到时，用线框画面和开发面板代替。升级界面做好前，用开发面板里的按钮选。</p>
     <p>真引擎：<a href="/">正式入口</a>｜<a href="/?view=debug&amp;panel=1">线框画面加开发面板</a>｜<a href="/?view=debug&amp;panel=1&amp;seed=1">同上，固定种子 1</a></p>
-    <p>真引擎按完整版规则（玩法程序用）：<span id="real"></span>。「只打第 N 波」开局给六把武器，界面上显示为第 1 波；内容表还没录到的波次会退回已有的。</p>
+    <p>真引擎按完整版规则（玩法程序用）：<span id="real"></span>。「只打第 N 波」开局给六把武器，界面上显示为第 1 波；未接入的波次会提示暂不可用。</p>
     <table id="scenes"><tr><th>场景</th><th>看什么</th><th>美术</th><th>UI</th><th>音效</th></tr></table>
     <ul>
       <li>美术：<code>render/</code> 的画面加开发面板。UI：线框画面加 <code>ui/</code> 的界面。音效：线框画面加开发面板，进页面后先点一下解锁声音。</li>
-      <li>参数可自由组合：<code>engine=fake</code> 假引擎，<code>scene=</code> 场景（自动用假引擎），<code>view=debug</code> 线框画面，<code>panel=1</code> 开发面板，<code>seed=数字</code> 固定种子，<code>waves=1～5</code> 真引擎完整版规则打到第几波，<code>only=1～5</code> 真引擎只打某一波。</li>
+      <li>参数可自由组合：<code>engine=fake</code> 假引擎，<code>scene=</code> 场景（自动用假引擎），<code>view=debug</code> 线框画面，<code>panel=1</code> 开发面板，<code>seed=数字</code> 固定种子，<code>waves=1～8</code> 真引擎完整版规则打到第几波，<code>only=1～8</code> 真引擎只打某一波。</li>
       <li>从「战斗」到「压力」的场景不会死、也不会结束；<code>battle</code> 里贴着主角来回晃的红弹只供检查层级。Boss 被打死 3 秒后重新出场。<code>sweep</code> 先打 5 秒再吸豆。</li>
-      <li>场景只作用于第一次开局，点「重开」后是正常的一局：每波 15 秒，共 5 波，会死，也会升级和进商店。</li>
+      <li>场景只作用于第一次开局，点「重开」后是正常的一局：每波 15 秒，共 8 波，会死，也会升级和进商店。</li>
       <li>操作：WASD 或方向键移动，按住画布左键跟随，Space 或 Shift 冲刺，Esc 或 P 暂停。</li>
     </ul>
     <script type="module">
       const scenes = {
-        "": ["从标题开始", "完整流程：5 波、升级、商店、Boss、通关"],
+        "": ["从标题开始", "完整流程：8 波、升级、商店、Boss、通关"],
         battle: ["战斗", "第 1 波，四种品阶的水炮"], mobs: ["三种杂兵", "弹窗虫、广告炮台、胖史莱姆"],
         weapons: ["新武器", "射线、回旋鱼、分身炮台，白蓝紫"], "weapons-red": ["红武满槽", "六把红武、射线爆破"],
         bullets: ["弹幕密集", "28 座广告炮台加双子"], grok: ["Grok", "出场、红线、冲锋、硬直、击杀爆金币"],
+        gpt: ["合规总裁 GPT", "第 8 波，甩锅弹、预警、筑墙、后撤、半血切态"],
+        "gpt-rage": ["全面免责", "二阶段直达，五弹扇形、三段墙、穿墙与拆墙"],
         gemini: ["双子", "扇形星弹、换位、剩一只、全灭"],
         "gemini-cycle": ["双子三态（v0.2）", "常态 4s/3s ↔ 成神无敌 6s（7 星弹/免疫）↔ 歇菜易伤 5.5s（×1.5）"],
         "boss-away": ["Boss 在屏幕外", "双子每 8 秒被放到地图另一头，再加速追回来"],
@@ -38,7 +40,7 @@
         stress: ["压力", "60 杂兵、双子、10 炮台、150 弹、200 掉落"], sweep: ["波末吸豆", "Grok 没死，和杂兵一起撤走"],
         levelup: ["升级三选一", "连选三次，白蓝紫都有"], shop: ["商店", "离开后进第 3 波"],
         "shop-full": ["商店：满槽", "六槽满、直购升阶"], "shop-poor": ["商店：没钱", "只剩一把武器"],
-        victory: ["通关", "双子全灭"], "victory-timeout": ["通关", "撑满时间"],
+        victory: ["通关", "GPT 击杀"], "victory-timeout": ["通关", "撑满时间"],
         gameover: ["阵亡", "死于弹窗虫"], "gameover-boss": ["阵亡", "死于双子的弹丸"],
       };
       const real = document.querySelector("#real");
@@ -48,9 +50,9 @@
         link.textContent = text;
         parent.append(link, " ");
       };
-      for (const n of [2, 3, 5]) addLink(real, `/?waves=${n}&panel=1`, `打到第 ${n} 波`);
-      for (const n of [2, 3, 4, 5]) addLink(real, `/?only=${n}&panel=1`, `只打第 ${n} 波`);
-      const roles = ["&panel=1", "&view=debug", "&view=debug&panel=1"];
+      for (const n of [2, 3, 4, 5, 6, 7, 8]) addLink(real, `/?waves=${n}&panel=1`, `打到第 ${n} 波`);
+      for (const n of [1, 2, 3, 4, 5, 6, 7, 8]) addLink(real, `/?only=${n}&panel=1`, `只打第 ${n} 波`);
+      const roles = ["&view=art&panel=1", "&view=debug", "&view=debug&panel=1"];
       for (const [scene, [label, what]] of Object.entries(scenes)) {
         const row = document.querySelector("#scenes").insertRow();
         row.insertCell().textContent = label;

@@ -77,7 +77,8 @@ export class GameDriver {
     // 阶段回调逐步执行，快照只在补步结束后读取一次，避免发布中间态。
     if (this.sinceSnapshot >= SNAPSHOT_MS || this.snapshot.phase !== this.phase ||
         this.pending.some((e, i) => i >= firstStepEvent &&
-          (e.type === "boss_phase_changed" || e.type.startsWith("node_")))) {
+          (e.type === "boss_phase_changed" || e.type === "gpt_phase_changed" ||
+            e.type === "obstacle_spawned" || e.type === "obstacle_broken" || e.type.startsWith("node_")))) {
       this.refreshSnapshot();
     }
 

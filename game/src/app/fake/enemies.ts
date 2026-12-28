@@ -4,6 +4,7 @@ import { TICKS_PER_SECOND } from "../../contract/types";
 import type { Battle } from "./battle";
 import { ENEMIES } from "./catalog";
 import { body, clampToArena, direction, dist, DT, inSight, type Point, reach } from "./geometry";
+import { stepGpt } from "./gpt";
 import { addShot } from "./projectiles";
 
 const ORB_TICKS = 156;
@@ -30,7 +31,7 @@ export const GEMINI_PHASE = {
   immuneCooldown: Math.round(TICKS_PER_SECOND / 3),
 } as const;
 
-export const isBoss = (id: EnemyId) => id === "grok_elite" || id === "gemini_twin";
+export const isBoss = (id: EnemyId) => id === "grok_elite" || id === "gemini_twin" || id === "gpt_boss";
 
 export function addEnemy(battle: Battle, enemyId: EnemyId, p: Point): EnemyState {
   const { state } = battle;
@@ -63,6 +64,12 @@ export function addEnemy(battle: Battle, enemyId: EnemyId, p: Point): EnemyState
     phaseCharging,
     immuneNotifyCooldownTicks: 0,
   };
+  if (enemyId === "gpt_boss") {
+    enemy.gptPhase = 1;
+    enemy.actionTicks = 192;
+    enemy.shotCooldownTicks = 108;
+    enemy.wallFormation = "shield";
+  }
   state.enemies.push(enemy);
   state.stats.spawnedByEnemy[enemyId]++;
   return enemy;
@@ -73,7 +80,7 @@ export function cleanTelegraphs(state: GameState) {
   const alive = new Set(state.enemies.map((e) => e.id));
   const twins = state.enemies.filter((e) => e.enemyId === "gemini_twin").length;
   state.telegraphs = state.telegraphs.filter((t) =>
-    alive.has(t.ownerId) && (t.kind === "grok_dash" || twins === 2));
+    alive.has(t.ownerId) && (t.kind !== "gemini_swap" || twins === 2));
 }
 
 function warn(
@@ -291,11 +298,12 @@ function stepTwins(battle: Battle, twins: EnemyState[], events: GameEvent[], fir
 export function stepEnemies(battle: Battle, events: GameEvent[], firstNewId: number) {
   const { state } = battle;
   const { player } = state;
-  state.telegraphs = state.telegraphs.filter((t) => --t.ticksLeft > 0);
+  state.telegraphs = state.telegraphs.filter((t) => --t.ticksLeft > 0 || t.kind === "gpt_wall");
   for (const e of state.enemies) {
     e.prevX = e.x;
     e.prevY = e.y;
     if ((e.immuneNotifyCooldownTicks ?? 0) > 0) e.immuneNotifyCooldownTicks = e.immuneNotifyCooldownTicks! - 1;
+    if (e.enemyId === "gpt_boss" && e.id < firstNewId) stepGpt(battle, e, events);
     if (e.enemyId === "grok_elite") stepGrok(battle, e, events);
     if (isBoss(e.enemyId)) continue;
     if (dist(e, player) > 1) walk(e, direction(e, player), ENEMIES[e.enemyId].speed);

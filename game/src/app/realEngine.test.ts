@@ -11,6 +11,7 @@ import { singleWaveContent } from "./runtime";
 const idle: InputFrame = { moveX: 0, moveY: 0, pointer: null, dash: false };
 const full = { seed: 1, shopAfterLastWave: false, levelUpEnabled: true };
 const waveCount = gameContent.waves.length;
+const twinWave = waveCount === 8 ? 6 : 5;
 
 function start(content: GameContent, lastWave = 1): GameEngine {
   const engine = createEngine(content);
@@ -35,8 +36,8 @@ test.runIf(waveCount >= 2)("第 2 批起：阵亡写明被谁击倒，撑满时�
   expect(alive.result).toMatchObject({ outcome: "victory", killedBy: null, clearReason: "timeout" });
 });
 
-test("第 5 波双子落地时，两只实体和 HUD 均为 2400 / 2400", () => {
-  const engine = createEngine(singleWaveContent(gameContent, 5));
+test("双子落地时，两只实体和 HUD 均为 2400 / 2400", () => {
+  const engine = createEngine(singleWaveContent(gameContent, twinWave));
   expect(engine.dispatch({ type: "start_run", config: { ...full, seed: 76, lastWave: 1 } }).ok).toBe(true);
   for (let i = 0; i < 240; i++) engine.step(idle);
   const twins = engine.getState().enemies.filter(e => e.enemyId === "gemini_twin");
@@ -45,8 +46,8 @@ test("第 5 波双子落地时，两只实体和 HUD 均为 2400 / 2400", () => 
   expect(engine.getUiSnapshot().hud.bosses.map(b => [b.index, b.hp, b.maxHp])).toEqual(expected);
 });
 
-test.runIf(waveCount >= 5)("第 5 波：双子编号 0 和 1，血条带名字，全灭后写明 bosses_dead", () => {
-  const content = singleWaveContent(gameContent, 5);
+test.runIf(waveCount >= 5)("双子编号 0 和 1，血条带名字，精英波继续计时至结束", () => {
+  const content = singleWaveContent(gameContent, twinWave);
   const engine = start(withHero(content, { maxHp: 99999, damagePct: 900 }));
   let seen: unknown[] = [];
   for (let i = 0; i < 6000 && engine.getState().phase === "playing"; i++) {
@@ -55,7 +56,7 @@ test.runIf(waveCount >= 5)("第 5 波：双子编号 0 和 1，血条带名字�
     if (bosses.length === 2) seen = bosses.map(({ index, name }) => [index, name]);
   }
   expect(seen).toEqual([[0, "黑心双子 Gemini"], [1, "黑心双子 Gemini"]]);
-  expect(finish(engine).result).toMatchObject({ outcome: "victory", clearReason: "bosses_dead" });
+  expect(finish(engine).result).toMatchObject({ outcome: "victory", clearReason: waveCount === 8 ? "timeout" : "bosses_dead" });
 });
 
 test("内容表录了几波，完整版规则就能开几波", () => {

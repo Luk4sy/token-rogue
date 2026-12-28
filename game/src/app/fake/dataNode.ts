@@ -2,6 +2,7 @@
 import type { GameEvent, Rect } from "../../contract/types";
 import { TICKS_PER_SECOND } from "../../contract/types";
 import type { Battle } from "./battle";
+import { wallDistance } from "./walls";
 import { addPickup, clampToArena, dist, type Point } from "./geometry";
 
 export const NODE_WARNING_TICKS = Math.round(1.5 * TICKS_PER_SECOND);
@@ -24,7 +25,7 @@ const NODE_GOLD_PIECES = 8;
 const NODE_XP_PIECES = 3;
 const NODE_XP_RATIO = 0.25;
 const NODE_HEAL_RATIO = 0.2;
-const NODE_BASE_GOLD: readonly number[] = [0, 0, 25, 35, 45, 55];
+const NODE_BASE_GOLD: readonly number[] = [0, 0, 25, 35, 45, 50, 55, 65, 70];
 const MILESTONES = [25, 50, 75] as const;
 
 /** 在安全区采样 12 个候选点：优先选距玩家 320..620px 的首个点，否则取离 450px 最近者 */
@@ -38,6 +39,7 @@ export function pickNodePoint(battle: Battle): Point {
       x: minX + battle.random() * (maxX - minX),
       y: minY + battle.random() * (maxY - minY),
     };
+    if (battle.state.obstacles?.some(w => wallDistance(candidate, w) < 160)) continue;
     const d = dist(candidate, player);
     if (d >= NODE_DIST_MIN && d <= NODE_DIST_MAX) return candidate;
     const delta = Math.abs(d - NODE_DIST_IDEAL);
@@ -52,6 +54,7 @@ export function pickNodePoint(battle: Battle): Point {
 export function spawnNodeWarning(battle: Battle, events: GameEvent[], fixedPoint?: Point) {
   const { state } = battle;
   const p = fixedPoint ?? pickNodePoint(battle);
+  if (state.obstacles?.some(w => wallDistance(p, w) < 160)) return;
   const id = state.nextEntityId++;
   state.dataNode = {
     id,
@@ -143,8 +146,8 @@ export function stepDataNode(battle: Battle, events: GameEvent[]) {
   if (battle.mode === "normal" && wave.wave >= 2 && !battle.nodeSpawnedThisWave && !state.dataNode) {
     const elapsed = wave.ticksTotal - wave.ticksLeft;
     if (elapsed >= 180) {
-      battle.nodeSpawnedThisWave = true;
       spawnNodeWarning(battle, events);
+      battle.nodeSpawnedThisWave = !!state.dataNode;
       return;
     }
   }

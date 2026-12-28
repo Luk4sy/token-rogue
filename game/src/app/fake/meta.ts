@@ -22,7 +22,7 @@ export function previewReward(state: GameState, outcome: ResultView["outcome"], 
     nodes: (stats.nodesCaptured ?? 0) * rules.perNode,
     grok: stats.killsByEnemy.grok_elite * rules.perGrok,
     gemini: stats.killsByEnemy.gemini_twin * rules.perGemini,
-    gpt: 0,
+    gpt: (stats.killsByEnemy.gpt_boss ?? 0) * rules.perGpt,
     victory: outcome === "victory" ? rules.victory : 0,
   };
   const sum = Object.values(base).reduce((a, b) => a + b, 0);
