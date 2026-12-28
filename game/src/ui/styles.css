@@ -2272,3 +2272,139 @@
     font-size: 24px;
   }
 }
+
+/* 局外改造与结晶结算 */
+.ui-meta-entry {
+  width: 100%;
+  display: grid;
+  gap: 5px;
+  text-align: center;
+}
+.ui-meta-entry > .ui-btn { min-height: 40px; gap: 10px; }
+.ui-meta-balance, .ui-shards strong {
+  color: #a5f3fc;
+  font-variant-numeric: tabular-nums;
+}
+.ui-meta-balance strong { font-size: 22px; margin-left: 5px; }
+.ui-meta-dot {
+  width: 8px;
+  height: 8px;
+  background: #67e8f9;
+  border-radius: 50%;
+  box-shadow: 0 0 8px #22d3ee;
+}
+.ui-meta-note { font-size: 12px; color: #fde68a; }
+.ui-meta-room {
+  pointer-events: auto;
+  margin: auto;
+  width: min(920px, 96vw);
+  max-width: 96vw;
+  max-height: 96vh;
+  overflow: auto;
+  padding: 24px;
+  border: 1px solid #267796;
+  border-radius: 16px;
+  color: var(--ui-text-main);
+  background: linear-gradient(155deg, #103655, #081b30 54%, #051323);
+  box-shadow: var(--ui-highlight-top), 0 24px 72px #020917bd;
+  font-variant-numeric: tabular-nums;
+  text-align: left;
+}
+.ui-meta-room::backdrop { background: #020b19db; }
+.ui-meta-header, .ui-meta-info, .ui-meta-actions, .ui-meta-upgrade h3 {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+.ui-meta-room h2, .ui-meta-room h3 { margin: 0; }
+.ui-meta-header h2, .ui-meta-actions [role="status"] { margin-right: auto; }
+.ui-meta-info {
+  margin: 6px 0 18px;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  color: var(--ui-text-sub);
+  font-size: 13px;
+}
+.ui-meta-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 12px;
+}
+.ui-meta-upgrade {
+  display: grid;
+  gap: 8px;
+  padding: 16px;
+  background: var(--ui-surface-inset);
+  border: 1px solid var(--ui-border-rack);
+  border-radius: 10px;
+  box-shadow: var(--ui-highlight-top);
+  font-size: 13px;
+  color: var(--ui-text-label);
+}
+.ui-meta-upgrade h3 { color: #f0f9ff; font-size: 16px; }
+.ui-meta-upgrade small { margin-left: auto; color: #67e8f9; }
+.ui-meta-next { color: #a5bcd0; }
+.ui-meta-ranks { display: flex; gap: 4px; margin: 4px 0; }
+.ui-meta-ranks i { flex: 1; height: 5px; border-radius: 2px; background: #20425e; }
+.ui-meta-ranks .filled { background: #67e8f9; box-shadow: 0 0 6px #22d3ee66; }
+.ui-meta-upgrade .ui-btn-blocked { color: #96acc1; }
+.ui-meta-actions { margin-top: 18px; justify-content: center; flex-wrap: wrap; }
+.ui-meta-actions [role="status"] { color: #a5f3fc; font-size: 14px; }
+.ui-meta-room .ui-btn:disabled { opacity: 0.55; cursor: not-allowed; }
+.ui-meta-clear { color: #fda4af; }
+.ui-meta-room:has(.ui-meta-confirm) { width: min(460px, 96vw); }
+.ui-meta-confirm { text-align: center; }
+.ui-meta-confirm p { color: var(--ui-text-label); line-height: 1.6; }
+.ui-result-card.has-meta { width: min(570px, 100%); gap: 12px; padding: 22px; }
+.has-meta .ui-result-item {
+  flex-direction: row;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+}
+.has-meta .ui-result-item dd { font-size: 14px; }
+.ui-shards {
+  width: 100%;
+  background: #073046;
+  border: 1px solid #176884;
+  border-radius: 8px;
+  padding: 12px;
+}
+.ui-shard-grid {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 6px 12px;
+  margin-top: 8px;
+  color: #bdd5e8;
+  font-size: 13px;
+}
+.ui-shard-grid span { display: flex; gap: 5px; }
+.ui-shard-grid b { color: #f0f9ff; }
+
+@media (max-height: 620px) {
+  .ui-meta-room { padding: 12px 16px; }
+  .ui-meta-header h2 { font-size: 20px; }
+  .ui-meta-info { margin: 3px 0 8px; }
+  .ui-meta-grid { gap: 8px; }
+  .ui-meta-upgrade { gap: 4px; padding: 8px 10px; font-size: 12px; }
+  .ui-meta-upgrade h3 { font-size: 14px; }
+  .ui-meta-actions { margin-top: 8px; }
+  .ui-meta-room .ui-btn { padding-block: 6px; }
+  .ui-result-overlay:has(.has-meta) { padding: 8px; }
+  .ui-result-card.has-meta { padding: 10px 16px; gap: 6px; }
+  .has-meta .ui-result-grid { gap: 4px; }
+  .has-meta .ui-result-item { padding: 4px 8px; }
+  .ui-shards { padding: 6px 10px; font-size: 14px; }
+  .ui-shard-grid { margin-top: 4px; gap: 3px 12px; }
+  .has-meta .ui-btn-lg { min-height: 36px; height: 36px; padding: 4px 14px; }
+  .ui-meta-entry > .ui-btn { min-height: 32px; padding-block: 6px; }
+  .ui-title-card:has(.ui-meta-entry) { gap: 7px; padding-block: 12px; }
+}
+@media (max-width: 720px) {
+  .ui-meta-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .ui-shard-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+@media (max-width: 490px) {
+  .ui-meta-grid { grid-template-columns: 1fr; }
+  .ui-meta-header { flex-wrap: wrap; }
+}

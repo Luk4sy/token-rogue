@@ -1,15 +1,22 @@
 import { type FC, type KeyboardEvent, useEffect, useRef } from "react";
-import type { DeepReadonly, ResultView, UiActions } from "../contract/types";
+import type { DeepReadonly, ResultView, GameUiProps, UiActions } from "../contract/types";
 import { formatDuration } from "./labels";
 import { PageBackdrop } from "./PageBackdrop";
+import { MetaEntry } from "./MetaRoom";
 import { UiIcon } from "./UiIcon";
+
+const rewardLabels = {
+  waves: "波次", kills: "击杀", nodes: "占点", grok: "Grok", gemini: "双子",
+  gpt: "GPT", victory: "通关", bonus: "回流加成",
+} as const;
 
 interface ResultScreenProps {
   result: DeepReadonly<ResultView>;
   actions: UiActions;
+  meta?: GameUiProps["meta"];
 }
 
-export const ResultScreen: FC<ResultScreenProps> = ({ result, actions }) => {
+export const ResultScreen: FC<ResultScreenProps> = ({ result, actions, meta }) => {
   const restartRef = useRef<HTMLButtonElement>(null);
   // 记录结算页挂载后新按下的 Enter / Space：此前一直按住的键必须松开再重新按下才算确认重开
   const freshKeyDownRef = useRef<Set<string>>(new Set());
@@ -48,7 +55,9 @@ export const ResultScreen: FC<ResultScreenProps> = ({ result, actions }) => {
   const onKeyDown = (e: KeyboardEvent<HTMLDivElement>) => {
     if (e.key === "Tab") {
       e.preventDefault();
-      restartRef.current?.focus();
+      const entry = e.currentTarget.querySelector<HTMLButtonElement>('[data-testid="meta-open"]');
+      if (entry && e.target === restartRef.current) entry.focus();
+      else restartRef.current?.focus();
       return;
     }
     if (e.key === "Enter" || e.key === " ") {
@@ -89,7 +98,7 @@ export const ResultScreen: FC<ResultScreenProps> = ({ result, actions }) => {
     >
       <PageBackdrop page={isVictory ? "victory" : "gameover"} />
       <div
-        className={`ui-modal ui-result-card ${isVictory ? "is-victory" : "is-gameover"}`}
+        className={`ui-modal ui-result-card ${meta ? "has-meta" : ""} ${isVictory ? "is-victory" : "is-gameover"}`}
         role="dialog"
         aria-modal="true"
         aria-label={isVictory ? "通关结算" : "阵亡结算"}
@@ -140,6 +149,19 @@ export const ResultScreen: FC<ResultScreenProps> = ({ result, actions }) => {
           </div>
         </dl>
 
+        {meta && result.shardsEarned != null && (
+          <section className="ui-shards" aria-label="本局结晶明细">
+            <strong>本局算力结晶 +{result.shardsEarned}</strong>
+            {result.shardBreakdown && (
+              <div className="ui-shard-grid">
+                {(Object.keys(rewardLabels) as (keyof typeof rewardLabels)[]).map(key => (
+                  <span key={key}>{rewardLabels[key]} <b>+{result.shardBreakdown![key]}</b></span>
+                ))}
+              </div>
+            )}
+          </section>
+        )}
+        {meta && <MetaEntry meta={meta} actions={actions} result />}
         <button
           ref={restartRef}
           type="button"

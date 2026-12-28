@@ -15,7 +15,7 @@ const WAVE_BANNER_MS = 1500;
 export const HUD_ALERT_MS = 1200;
 const GAMEOVER_HOLD_MS = 600;
 
-export const GameUi: FC<GameUiProps> = ({ snapshot, settings, actions }) => {
+export const GameUi: FC<GameUiProps> = ({ snapshot, settings, actions, meta }) => {
   const { phase, runId } = snapshot;
   const wave = snapshot.hud.wave;
 
@@ -167,7 +167,7 @@ export const GameUi: FC<GameUiProps> = ({ snapshot, settings, actions }) => {
 
   return (
     <div className="ui-root" data-testid="ui-root">
-      {phase === "title" && <TitleScreen settings={settings} actions={actions} />}
+      {phase === "title" && <TitleScreen key={runId} meta={meta} settings={settings} actions={actions} />}
 
       {showHud && (
         <BattleHud
@@ -209,7 +209,7 @@ export const GameUi: FC<GameUiProps> = ({ snapshot, settings, actions }) => {
       )}
 
       {showResult && snapshot.result && (
-        <ResultScreen result={snapshot.result} actions={actions} />
+        <ResultScreen key={runId} meta={meta} result={snapshot.result} actions={actions} />
       )}
     </div>
   );

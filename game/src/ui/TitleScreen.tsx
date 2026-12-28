@@ -1,19 +1,21 @@
 import { type FC, useEffect, useRef, useState } from "react";
-import type { AppSettings, UiActions } from "../contract/types";
+import type { AppSettings, GameUiProps, UiActions } from "../contract/types";
 import {
   assetUrl,
   type BackdropStatus,
   isBackdropLoaded,
   PageBackdrop,
 } from "./PageBackdrop";
+import { MetaEntry } from "./MetaRoom";
 import { UiIcon } from "./UiIcon";
 
 interface TitleScreenProps {
   settings: Readonly<AppSettings>;
   actions: UiActions;
+  meta?: GameUiProps["meta"];
 }
 
-export const TitleScreen: FC<TitleScreenProps> = ({ settings, actions }) => {
+export const TitleScreen: FC<TitleScreenProps> = ({ settings, actions, meta }) => {
   const startRef = useRef<HTMLButtonElement>(null);
   const [bgStatus, setBgStatus] = useState<BackdropStatus>(() =>
     isBackdropLoaded("title") ? "cached" : "loading",
@@ -89,6 +91,7 @@ export const TitleScreen: FC<TitleScreenProps> = ({ settings, actions }) => {
             >
               开始战斗
             </button>
+            {meta && <MetaEntry meta={meta} actions={actions} />}
             <div className="ui-title-toggles">
               <button
                 type="button"
