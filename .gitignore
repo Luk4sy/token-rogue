@@ -20,6 +20,10 @@ test-results/
 tmp/
 .cache/
 
+# 验收录屏（不入库，改用 PR 附件或外链；不动历史已跟踪文件）
+*.mp4
+*.mov
+
 # 密钥与本机配置
 .env
 .env.*
