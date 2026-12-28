@@ -56,8 +56,8 @@ test("Grok 绕过杂兵上限，第 252 tick 预警，第 300 tick 进场，HUD 
       damageTakenMul: 1,
       name: "暴走女王 Grok",
       enemyId: "grok_elite",
-      hp: 3200,
-      maxHp: 3200,
+      hp: 4200,
+      maxHp: 4200,
     },
   ]);
 });
@@ -90,7 +90,7 @@ test.each([false, true])(
     s.player.y = line.y1;
     const events = g.step(idle);
     expect(events).toContainEqual(
-      expect.objectContaining({ type: "player_hit", damage: 18 }),
+      expect.objectContaining({ type: "player_hit", damage: 22 }),
     );
     expect(s.telegraphs).toHaveLength(0);
     until(507);

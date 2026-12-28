@@ -1,11 +1,13 @@
+import { distance } from "./obstacle";
 import type { DataNodeRulesDef } from "../contract/types";
-import { scatter, goldAmount } from "./combat";
+import { scatter } from "./scatter";
+import { goldAmount } from "./combat";
 import { dist } from "./movement";
 import { random, ticks, type Frame } from "./state";
 
-function position(s: Frame["s"], r: DataNodeRulesDef) {
+function position(s: Frame["s"], r: DataNodeRulesDef, clearance: number) {
   const z = r.safeZone;
-  let best = { x: z.minX, y: z.minY },
+  let best: { x: number; y: number } | undefined,
     score = Infinity;
   // 即使首点合格也消费全部采样，后续刷怪不依赖玩家走位。
   for (let i = 0; i < r.spawnCandidates; i++) {
@@ -13,6 +15,7 @@ function position(s: Frame["s"], r: DataNodeRulesDef) {
       x: z.minX + random(s.rng, "spawn") * (z.maxX - z.minX),
       y: z.minY + random(s.rng, "spawn") * (z.maxY - z.minY),
     };
+    if (s.obstacles?.some((w) => distance(w, point) < clearance)) continue;
     const d = dist(point, s.player);
     const cost =
       d >= r.spawnDistMin && d <= r.spawnDistMax
@@ -35,8 +38,9 @@ export function advanceNode({ s, c, events }: Frame) {
   const n = s.dataNode;
   if (!n) {
     if (w.ticksTotal - w.ticksLeft !== ticks(wave.warnAtSec)) return;
-    const pos = position(s, r),
-      id = s.nextEntityId++,
+    const pos = position(s, r, c.enemies.gpt_boss.wall.nodeClearance);
+    if (!pos) return;
+    const id = s.nextEntityId++,
       ttl = ticks(r.warningSec);
     s.dataNode = {
       id,

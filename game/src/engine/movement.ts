@@ -1,3 +1,5 @@
+import { gpt } from "./gpt";
+import { mobWalls, playerWalls } from "./obstacle";
 import { spawnBox } from "./sight";
 import {
   WALKABLE as bounds,
@@ -66,6 +68,7 @@ export function move({ s, c, events }: Frame, input: InputFrame) {
     p.knockbackTicks--;
   }
   clamp(p);
+  playerWalls({ s, c, events });
 }
 export function spawn({ s, c, events }: Frame) {
   const w = s.wave,
@@ -120,11 +123,7 @@ export function spawn({ s, c, events }: Frame) {
     const { enemyId, x, y } = m,
       id = s.nextEntityId++,
       enemy = c.enemies[enemyId],
-      hp =
-        enemy.hp *
-        (enemyId === "grok_elite" || enemyId === "gemini_twin"
-          ? 1
-          : def.mobHpMul);
+      hp = enemy.hp * (isBoss(enemyId) ? 1 : def.mobHpMul);
     const bossIndex = isBoss(enemyId) ? w.bossesSpawned++ : 0;
     s.enemies.push({
       id,
@@ -145,13 +144,21 @@ export function spawn({ s, c, events }: Frame) {
       damageTakenMul: 1,
       immuneNotifyCooldownTicks: 0,
       action: "move",
-      actionTicks: enemy.id === "grok_elite" ? ticks(enemy.chaseSec) : 0,
-      shotCooldownTicks:
-        enemy.id === "ad_turret"
-          ? ticks(enemy.shot.intervalSec / 2)
-          : enemy.id === "gemini_twin"
-            ? ticks((enemy.shot.intervalSec * (bossIndex + 1)) / 2)
+      ...(enemy.id === "gpt_boss" ? { gptPhase: 1 as const } : {}),
+      actionTicks:
+        enemy.id === "gpt_boss"
+          ? ticks(enemy.moveSec)
+          : enemy.id === "grok_elite"
+            ? ticks(enemy.chaseSec)
             : 0,
+      shotCooldownTicks:
+        enemy.id === "gpt_boss"
+          ? ticks(enemy.phases[0].shot.intervalSec)
+          : enemy.id === "ad_turret"
+            ? ticks(enemy.shot.intervalSec / 2)
+            : enemy.id === "gemini_twin"
+              ? ticks((enemy.shot.intervalSec * (bossIndex + 1)) / 2)
+              : 0,
       dirX: 0,
       dirY: 0,
       dashSpeed: 0,
@@ -214,6 +221,11 @@ export function chase(f: Frame, firstNewId: number) {
     if (e.immuneNotifyCooldownTicks) e.immuneNotifyCooldownTicks--;
     e.prevX = e.x;
     e.prevY = e.y;
+    if (e.enemyId === "gpt_boss") {
+      if (e.id < firstNewId) gpt(f, e);
+      clamp(e);
+      continue;
+    }
     if (e.enemyId === "gemini_twin") continue;
     if (e.enemyId === "grok_elite") {
       grok(f, e, e.id >= firstNewId);
@@ -227,6 +239,7 @@ export function chase(f: Frame, firstNewId: number) {
     const k = Math.min(1, speed / Hz / d);
     e.x += (s.player.x - e.x) * k;
     e.y += (s.player.y - e.y) * k;
+    if (s.obstacles?.length) mobWalls(s, e, true);
   }
   if (
     s.wave.bossesSpawned &&
@@ -264,6 +277,8 @@ export function chase(f: Frame, firstNewId: number) {
         }
       }
     if (!overlap) break;
+    if (s.obstacles?.length)
+      for (const e of s.enemies) if (!isBoss(e.enemyId)) mobWalls(s, e, false);
   }
 }
 export function hurt({ s, c, events }: Frame, clearing = false) {
@@ -297,13 +312,12 @@ export function hurt({ s, c, events }: Frame, clearing = false) {
   for (const b of s.projectiles)
     if (b.faction === "enemy") consider(b, b.damage);
   if (!source) return;
-  // 现有弹种与发射者种类一一对应，即使发射者已撤出也可回溯死因。
+  // 旧弹丸无来源字段时按原弹种回退。
   const killer =
     "enemyId" in source
       ? source.enemyId
-      : source.kind === "enemy_orb"
-        ? "ad_turret"
-        : "gemini_twin";
+      : (source.sourceEnemy ??
+        (source.kind === "enemy_orb" ? "ad_turret" : "gemini_twin"));
   if ("kind" in source) s.projectiles.splice(s.projectiles.indexOf(source), 1);
   const d = dist(p, source);
   p.knockbackDirX = d ? (p.x - source.x) / d : 1;

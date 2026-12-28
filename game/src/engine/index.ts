@@ -1,3 +1,5 @@
+import { finishGptMotion } from "./gpt";
+import { ageWalls, clearWalls } from "./obstacle";
 import { advanceNode } from "./dataNode";
 import { isBoss } from "./boss";
 import type { CreateEngine, GameEvent, UiSnapshot } from "../contract/types";
@@ -15,6 +17,7 @@ function finishTick(f: Frame, cleared: boolean) {
     s.projectiles = [];
     s.spawnMarkers = [];
     s.turrets = [];
+    clearWalls(f, "wave_sweep");
     s.telegraphs = [];
     s.dataNode = null;
     s.player.overclockTicks = s.player.overclockTotal = 0;
@@ -91,11 +94,13 @@ export const createEngine: CreateEngine = (c) => {
         s.wave.ticksLeft--;
         if (s.player.overclockTicks && --s.player.overclockTicks === 0)
           s.player.overclockTotal = 0;
+        ageWalls(f);
         move(f, input);
         advanceNode(f);
         spawn(f);
         chase(f, firstNewId);
         enemyFire(f, firstNewId);
+        if (s.wave.bossesSpawned) finishGptMotion(f);
         fire(f);
         shoot(f);
         const cleared =

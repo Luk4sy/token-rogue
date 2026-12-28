@@ -12,7 +12,7 @@ function start(legacy = false) {
   c.hero.startingWeapons = [];
   c.hero.baseStats.maxHp = 10000;
   c.rules.maxAliveEnemies = 0;
-  c.waves = [{ ...c.waves[4]!, wave: 1 }];
+  c.waves = [{ ...c.waves[5]!, wave: 1 }];
   const g = createEngine(c);
   g.dispatch({
     type: "start_run",
@@ -151,7 +151,7 @@ test.each([630, 685])(
   },
 );
 test.each([1, 100])(
-  "同帧双子全灭与致命星弹优先过波，倒计时剩余 %i tick",
+  "双子全灭仍需撑满，仅超时帧保底过波，倒计时剩余 %i tick",
   (left) => {
     const { s, g, until } = start();
     until(240);
@@ -180,20 +180,26 @@ test.each([1, 100])(
       returning: false,
     });
     const events = g.step(idle);
+    if (left > 1) {
+      expect(s.phase).toBe("gameover");
+      expect(s.stats.killedBy).toBe("gemini_twin");
+      expect(s.stats.killsByEnemy.gemini_twin).toBe(2);
+      return;
+    }
     expect(events).toContainEqual(
       expect.objectContaining({ type: "player_hit", hp: 1 }),
     );
     expect(events.filter((e) => e.type === "wave_cleared")).toEqual([
-      { type: "wave_cleared", wave: 1, reason: "bosses_dead" },
+      { type: "wave_cleared", wave: 1, reason: "timeout" },
     ]);
     expect(s.stats.killedBy).toBeNull();
     expect(s.player.hp).toBe(1);
     for (let i = 0; i < 54; i++) g.step(idle);
     expect(g.getUiSnapshot().result).toMatchObject({
       outcome: "victory",
-      clearReason: "bosses_dead",
+      clearReason: "timeout",
       killedBy: null,
-      goldCollected: 100,
+      goldCollected: 110,
     });
   },
 );

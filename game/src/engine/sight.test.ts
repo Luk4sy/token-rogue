@@ -44,7 +44,7 @@ function add(f: Frame, enemyId: EnemyId, offset: number) {
 test.each([0, 1, 2])(
   "视野框整体平移，边界按圆心计入，刷怪限制在可走交集 %i",
   (i) => {
-    const f = frame(5),
+    const f = frame(6),
       { s } = f;
     const x = [WALKABLE.minX, cx, WALKABLE.maxX][i]!;
     const y = [WALKABLE.minY, cy, WALKABLE.maxY][i]!;
@@ -65,7 +65,7 @@ test.each([0, 1, 2])(
     });
     s.wave.ticksLeft =
       s.wave.ticksTotal -
-      ticks(c.waves[4]!.boss!.atSec - c.rules.spawnWarningSec);
+      ticks(c.waves[5]!.boss!.atSec - c.rules.spawnWarningSec);
     s.wave.nextSpawnTicks = 1;
     spawn(f);
     expect(
@@ -151,7 +151,7 @@ test("Grok 框外继续追，进框即瞄准，玩家离开不取消冲锋", () 
 });
 
 test("一只双子在框外就等，入框立即换位，离框后仍完成", () => {
-  const f = frame(5),
+  const f = frame(6),
     a = add(f, "gemini_twin", -250),
     b = add(f, "gemini_twin", SIGHT_WIDTH / 2 + 1);
   const step = () => chase(f, f.s.nextEntityId);
@@ -172,7 +172,7 @@ test("一只双子在框外就等，入框立即换位，离框后仍完成", ()
 test.each(["grok_elite", "gemini_twin", "popup_bug"] as const)(
   "%s 在 420 边界正常移动，超出时仅 Boss 加速",
   (id) => {
-    const f = frame(5),
+    const f = frame(6),
       e = add(f, id, 420);
     for (const d of [421, 420, 419]) {
       e.x = cx + d;

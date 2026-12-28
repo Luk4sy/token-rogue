@@ -152,10 +152,10 @@ test("阵亡按到达波次和单只双子结算，击杀向下取整，读取�
   expect(g.getState().stats).toMatchObject({ kills: 0, nodesCaptured: 0 });
 });
 
-test("五波双杀通关在吸豆结束时按总额一次取整，八项守恒", () => {
+test("截短五波模拟双杀后超时通关在吸豆结束时按总额一次取整，八项守恒", () => {
   const { g, s } = start(full);
   s.wave.wave = 5;
-  s.wave.bossesSpawned = s.wave.bossesExpected = 2;
+  s.wave.ticksLeft = 1;
   s.stats.kills = 375;
   s.stats.nodesCaptured = 3;
   s.stats.killsByEnemy.grok_elite = 1;
@@ -166,7 +166,7 @@ test("五波双杀通关在吸豆结束时按总额一次取整，八项守恒",
   const result = g.getUiSnapshot().result!;
   expect(result).toMatchObject({
     outcome: "victory",
-    clearReason: "bosses_dead",
+    clearReason: "timeout",
     goldCollected: 0,
     shardsEarned: 357,
     shardBreakdown: {

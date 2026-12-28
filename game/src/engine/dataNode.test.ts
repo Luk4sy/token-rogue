@@ -35,7 +35,10 @@ test("首波无节点，其余波次奖励和预告时间", () => {
     { warnAtSec: 8, baseGold: 25 },
     { warnAtSec: 8, baseGold: 35 },
     { warnAtSec: 10, baseGold: 45 },
+    { warnAtSec: 8, baseGold: 50 },
     { warnAtSec: 10, baseGold: 55 },
+    { warnAtSec: 8, baseGold: 65 },
+    { warnAtSec: 10, baseGold: 70 },
   ]);
   expect(
     setup(1)

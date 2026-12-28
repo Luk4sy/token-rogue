@@ -1,11 +1,13 @@
+import { scatter } from "./scatter";
 import { inSight } from "./sight";
-import { twinDown } from "./boss";
+import { updatePhase } from "./gpt";
+import { blockShot, clearWalls } from "./obstacle";
+import { isBoss, twinDown } from "./boss";
 import {
   ARENA_WIDTH,
   ARENA_HEIGHT,
   TICKS_PER_SECOND as Hz,
   type EnemyState,
-  type PickupState,
   type SlotIndex,
   type Tier,
   type ProjectileState,
@@ -79,9 +81,11 @@ function hit(
     weaponId,
     tier,
   });
+  if (e.enemyId === "gpt_boss") updatePhase(f, e);
   if (e.hp === 0) {
     events.push({ type: "enemy_killed", ...info });
     if (e.enemyId === "gemini_twin") twinDown(f);
+    if (e.enemyId === "gpt_boss") clearWalls(f, "boss_dead");
     if (e.enemyId === "grok_elite")
       s.telegraphs = s.telegraphs.filter((t) => t.ownerId !== e.id);
     s.stats.kills++;
@@ -239,42 +243,6 @@ export function fire(f: Frame) {
   }
 }
 
-export function scatter(
-  s: Frame["s"],
-  e: Point & { radius: number },
-  kind: PickupState["kind"],
-  total: number,
-  pieces: number,
-) {
-  function add(kind: PickupState["kind"], value: number) {
-    if (!value) return;
-    if (s.pickups.length >= 200) {
-      const nearest = s.pickups
-        .filter((q) => q.kind === kind)
-        .sort((a, b) => dist(a, e) - dist(b, e))[0];
-      if (nearest) {
-        nearest.value += value;
-        return;
-      }
-    }
-    const angle = random(s.rng, "combat") * 2 * Math.PI;
-    const x = e.x + Math.cos(angle) * e.radius,
-      y = e.y + Math.sin(angle) * e.radius;
-    s.pickups.push({
-      id: s.nextEntityId++,
-      x,
-      y,
-      prevX: x,
-      prevY: y,
-      radius: 0,
-      kind,
-      value,
-      attracted: false,
-    });
-  }
-  for (let i = 0; i < pieces; i++)
-    add(kind, Math.floor(total / pieces) + (i < total % pieces ? 1 : 0));
-}
 export function goldAmount(s: Frame["s"], base: number, mul: number) {
   s.goldCarry +=
     base * Math.round(mul * 100) * (100 + s.player.stats.goldDropPct);
@@ -285,10 +253,7 @@ export function goldAmount(s: Frame["s"], base: number, mul: number) {
 function drop({ s, c }: Frame, e: EnemyState) {
   const def = c.enemies[e.enemyId];
   scatter(s, e, "xp", def.xp, 1);
-  const mul =
-    e.enemyId === "grok_elite" || e.enemyId === "gemini_twin"
-      ? 1
-      : c.waves[s.wave.wave - 1]!.mobGoldMul;
+  const mul = isBoss(e.enemyId) ? 1 : c.waves[s.wave.wave - 1]!.mobGoldMul;
   scatter(s, e, "gold", goldAmount(s, def.gold, mul), def.goldPieces);
 }
 
@@ -331,6 +296,7 @@ export function shoot(f: Frame) {
   s.projectiles = s.projectiles.filter((b) => {
     if (!advance(f, b)) return false;
     if (b.faction === "enemy") return true;
+    if (blockShot(f, b)) return false;
     const prev = { x: b.prevX, y: b.prevY };
     const targets = s.enemies.filter(
       (e) =>
@@ -409,13 +375,16 @@ export function enemyFire({ s, c, events }: Frame, firstNewId: number) {
   const hold = ticks(c.rules.enemyHoldFireSec ?? 0);
   for (const e of s.enemies) {
     if (
-      (e.enemyId !== "ad_turret" && e.enemyId !== "gemini_twin") ||
+      (e.enemyId !== "ad_turret" &&
+        e.enemyId !== "gemini_twin" &&
+        e.enemyId !== "gpt_boss") ||
       e.bossPhase === "burnout" ||
       e.action !== "move" ||
       e.id >= firstNewId
     )
       continue;
     // 准备开火时离框，回到框内仍需完整预警。
+    if (e.enemyId === "gpt_boss" && !inSight(s.player, e)) continue;
     if (e.shotCooldownTicks <= hold && !inSight(s.player, e)) {
       e.shotCooldownTicks = hold;
       continue;
@@ -423,7 +392,10 @@ export function enemyFire({ s, c, events }: Frame, firstNewId: number) {
     if (--e.shotCooldownTicks > 0) continue;
     const cycle =
       e.bossPhase === "god" ? c.enemies.gemini_twin.phaseCycle : undefined;
-    const shot = cycle?.godShot ?? c.enemies[e.enemyId].shot,
+    const shot =
+        e.enemyId === "gpt_boss"
+          ? c.enemies.gpt_boss.phases[e.gptPhase === 2 ? 1 : 0].shot
+          : (cycle?.godShot ?? c.enemies[e.enemyId].shot),
       count =
         cycle &&
         !s.enemies.some(
@@ -433,9 +405,14 @@ export function enemyFire({ s, c, events }: Frame, firstNewId: number) {
           : shot.count,
       dir = direction(e, s.player);
     e.shotCooldownTicks = ticks(shot.intervalSec);
-    const { x, y, id, enemyId } = e;
+    const { id, enemyId } = e;
     for (let i = 0; i < count; i++) {
-      const angle = ((i - (count - 1) / 2) * shot.spreadDeg * Math.PI) / 180;
+      const index = i - (count - 1) / 2;
+      const offset =
+        enemyId === "gpt_boss" && !shot.spreadDeg ? index * 2 * shot.radius : 0;
+      const x = e.x - dir.y * offset,
+        y = e.y + dir.x * offset;
+      const angle = (index * shot.spreadDeg * Math.PI) / 180;
       const cos = Math.cos(angle),
         sin = Math.sin(angle);
       s.projectiles.push({
@@ -445,7 +422,8 @@ export function enemyFire({ s, c, events }: Frame, firstNewId: number) {
         prevX: x,
         prevY: y,
         radius: shot.radius,
-        kind: enemyId === "ad_turret" ? "enemy_orb" : "enemy_star",
+        kind: enemyId === "gemini_twin" ? "enemy_star" : "enemy_orb",
+        sourceEnemy: enemyId,
         faction: "enemy",
         vx: (dir.x * cos - dir.y * sin) * shot.speed,
         vy: (dir.x * sin + dir.y * cos) * shot.speed,
@@ -462,6 +440,6 @@ export function enemyFire({ s, c, events }: Frame, firstNewId: number) {
         returning: false,
       });
     }
-    events.push({ type: "enemy_fired", id, enemyId, x, y });
+    events.push({ type: "enemy_fired", id, enemyId, x: e.x, y: e.y });
   }
 }

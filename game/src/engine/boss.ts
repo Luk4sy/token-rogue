@@ -8,7 +8,7 @@ import {
 } from "../contract/types";
 import { ticks, type Frame } from "./state";
 export function isBoss(id: EnemyId): id is BossId {
-  return id === "grok_elite" || id === "gemini_twin";
+  return id === "grok_elite" || id === "gemini_twin" || id === "gpt_boss";
 }
 type Point = { x: number; y: number };
 function limit(x: number, dx: number, min: number, max: number) {

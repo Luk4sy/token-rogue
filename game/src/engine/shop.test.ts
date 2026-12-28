@@ -46,7 +46,8 @@ function weapon(weaponId: WeaponId = "whale_gun", tier: Tier = 1) {
 function store(c: GameContent = gameContent) {
   const g = createEngine(c);
   ok(g, start);
-  for (let i = 0; i < 1554; i++) g.step(idle);
+  (g.getState() as GameState).wave.ticksLeft = 1;
+  for (let i = 0; i < 55; i++) g.step(idle);
   const s = g.getState() as GameState;
   expect(s.phase).toBe("shop");
   s.gold = 1000;

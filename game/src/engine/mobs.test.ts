@@ -54,7 +54,7 @@ function orb(id: number, damage = 10): ProjectileState {
     returning: false,
   };
 }
-test("广告炮台出场 78 tick 首发，之后每 156 tick，直瞄且不预判", () => {
+test("广告炮台出场 72 tick 首发，之后每 144 tick，直瞄且不预判", () => {
   const c = wave(2);
   c.waves[0]!.mobWeights = { ad_turret: 100, popup_bug: 0, fat_slime: 0 };
   c.rules.maxAliveEnemies = 1;
@@ -65,18 +65,18 @@ test("广告炮台出场 78 tick 首发，之后每 156 tick，直瞄且不预�
     for (const e of g.step({ ...idle, moveX: Math.cos(i / 50) })) {
       if (e.type === "enemy_spawned") {
         birth = s.tick;
-        expect(s.enemies[0]).toMatchObject({ hp: 52.5, shotCooldownTicks: 78 });
+        expect(s.enemies[0]).toMatchObject({ hp: 72.5, shotCooldownTicks: 72 });
       }
       if (e.type === "enemy_fired") {
         shots.push(s.tick - birth);
         const b = s.projectiles.at(-1)!,
           d = Math.hypot(s.player.x - e.x, s.player.y - e.y);
-        expect(b.vx).toBeCloseTo((190 * (s.player.x - e.x)) / d);
-        expect(b.vy).toBeCloseTo((190 * (s.player.y - e.y)) / d);
+        expect(b.vx).toBeCloseTo((205 * (s.player.x - e.x)) / d);
+        expect(b.vy).toBeCloseTo((205 * (s.player.y - e.y)) / d);
       }
     }
   }
-  expect(shots).toEqual([78, 234, 390]);
+  expect(shots).toEqual([72, 216, 360]);
 });
 test("胖史莱姆只追击，不冲锋，血量按第 3 波倍数计算", () => {
   const c = wave(3);
@@ -85,14 +85,14 @@ test("胖史莱姆只追击，不冲锋，血量按第 3 波倍数计算", () =>
   const { g, s } = begin(c);
   for (let i = 0; i < 78; i++) g.step(idle);
   const e = s.enemies[0]!;
-  expect(e).toMatchObject({ hp: 133.4, action: "move", radius: 24 });
+  expect(e).toMatchObject({ hp: 112 * 1.95, action: "move", radius: 24 });
   const { x, y } = e;
   g.step(idle);
   expect(Math.hypot(e.x - x, e.y - y)).toBeCloseTo(64 / 60);
   for (let i = 0; i < 600; i++) g.step(idle);
   expect(e.action).toBe("move");
   expect(s.stats.damageTaken).toBeGreaterThan(0);
-  expect(s.stats.damageTaken % 13).toBe(0);
+  expect(s.stats.damageTaken % 16).toBe(0);
   expect(s.projectiles).toHaveLength(0);
 });
 test("弹丸仅在整个圆飞出后消失", () => {
@@ -123,7 +123,8 @@ test("发射者同帧被射线击杀，飞出的球仍然致命并记录发射�
   c.waves[0]!.mobWeights = { ad_turret: 100, popup_bug: 0, fat_slime: 0 };
   c.rules.maxAliveEnemies = 1;
   const { g, s } = begin(c);
-  for (let i = 0; i < 155; i++) g.step(idle);
+  for (let i = 0; i < 149; i++) g.step(idle);
+  s.enemies[0]!.hp = 1;
   s.enemies[0]!.x = cx + 100;
   s.enemies[0]!.y = cy;
   s.player.hp = 1;
@@ -170,19 +171,19 @@ function warningCount(c: GameContent, seed: number) {
   }
   return total;
 }
-test("第 2 波 58 个预警，第 3 波千种子平均 95 ± 1", () => {
+test("第 2 波 64 个预警，第 3 波千种子平均 107.5 ± 1", () => {
   const second = wave(2),
     third = wave(3);
   let total = 0;
   for (let i = 0; i < 1000; i++) {
-    expect(warningCount(second, i)).toBe(58);
+    expect(warningCount(second, i)).toBe(64);
     total += warningCount(third, i);
   }
-  expect(Math.abs(total / 1000 - 95)).toBeLessThanOrEqual(1);
+  expect(Math.abs(total / 1000 - 107.5)).toBeLessThanOrEqual(1);
 }, 30000);
 test.each([
-  [2, 63],
-  [3, 40],
+  [2, 62],
+  [3, 38],
 ] as const)("第 %i 波跨击杀金币零头精确累计，Boss 不乘系数", (n, mul) => {
   const c = wave(n),
     s = fresh(c, 1, config),

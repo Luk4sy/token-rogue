@@ -92,7 +92,7 @@ function shardReward({ s, c }: Frame) {
     nodes: (nodesCaptured ?? 0) * rules.perNode,
     grok: killsByEnemy.grok_elite * rules.perGrok,
     gemini: killsByEnemy.gemini_twin * rules.perGemini,
-    gpt: 0, // 当前五波没有 GPT。
+    gpt: (killsByEnemy.gpt_boss ?? 0) * rules.perGpt,
     victory: s.phase === "victory" ? rules.victory : 0,
   };
   const subtotal = Object.values(base).reduce((sum, value) => sum + value, 0);
@@ -163,6 +163,7 @@ export function snapshot(f: Frame): UiSnapshot {
       secondsLeft: Math.ceil(s.wave.ticksLeft / Hz),
       dashCooldownRatio:
         p.dashCooldownTicks / Math.max(1, ticks(c.rules.dash.cooldownSec)),
+      obstacleCount: s.obstacles?.length ?? 0,
       bosses: s.enemies
         .flatMap((e) =>
           isBoss(e.enemyId)
@@ -171,6 +172,7 @@ export function snapshot(f: Frame): UiSnapshot {
                   id: e.id,
                   enemyId: e.enemyId,
                   index: e.bossIndex,
+                  ...(e.gptPhase ? { gptPhase: e.gptPhase } : {}),
                   bossPhase: e.bossPhase ?? "normal",
                   bossPhaseSecondsLeft:
                     Math.ceil(((e.bossPhaseTicks ?? 0) * 10) / Hz) / 10,
@@ -242,6 +244,8 @@ export function snapshot(f: Frame): UiSnapshot {
             waveReached: s.wave.wave,
             secondsPlayed: Math.floor(r.ticksPlayed / Hz),
             kills: r.kills,
+            gptKills: r.killsByEnemy.gpt_boss ?? 0,
+            wallsDestroyed: r.wallsDestroyed ?? 0,
             goldCollected: r.goldCollected,
             level: s.level,
             dashCount: r.dashCount,

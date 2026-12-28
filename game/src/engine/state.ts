@@ -114,6 +114,7 @@ export function fresh(
     fat_slime: 0,
     grok_elite: 0,
     gemini_twin: 0,
+    gpt_boss: 0,
   };
   const weapons: WeaponSlots = [null, null, null, null, null, null];
   c.hero.startingWeapons.forEach(
@@ -180,11 +181,13 @@ export function fresh(
     pickups: [],
     spawnMarkers: [],
     telegraphs: [],
+    obstacles: [],
     upgradeOptions: null,
     shop: null,
     dataNode: null,
     stats: {
       nodesCaptured: 0,
+      wallsDestroyed: 0,
       ticksPlayed: 0,
       kills: 0,
       killsByEnemy: { ...counts },
