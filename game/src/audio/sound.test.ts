@@ -1526,3 +1526,132 @@ describe("v4 局外成长提示音（静默 Mock）", () => {
     player.destroy();
   });
 });
+
+describe("v5 合规总裁与免责墙（静默 Mock）", () => {
+  const owner = { id: 8, x: 200, y: 300 };
+  const boss = { ...owner, enemyId: "gpt_boss" } as const;
+  const spawn: GameEvent = { type: "enemy_spawned", ...boss };
+  const fire: GameEvent = { type: "enemy_fired", ...boss };
+  const rage: GameEvent = { type: "gpt_phase_changed", ...owner, from: 1, to: 2 };
+  const kill: GameEvent = { type: "enemy_killed", ...boss };
+  const warning: GameEvent = {
+    type: "gpt_wall_warned", ownerId: 8, formation: "shield", ticksTotal: 60, telegraphIds: [11, 12],
+  };
+  const raised = (id: number): GameEvent => ({
+    type: "obstacle_spawned", telegraphId: id - 10,
+    obstacle: { id, ownerId: 8, x1: 100, y1: 150, x2: 260, y2: 150, radius: 14,
+      hp: 650, maxHp: 650, ticksLeft: 480, ticksTotal: 480 },
+  });
+  const wall = { id: 21, x: 180, y: 150 };
+  const hit: GameEvent = { type: "obstacle_hit", ...wall, damage: 25, hp: 625, maxHp: 650, weaponId: "whale_gun" };
+  const crossed: GameEvent = { type: "obstacle_crossed", ...wall };
+  const broken: GameEvent = { type: "obstacle_broken", ...wall, reason: "destroyed" };
+
+  function setup() {
+    const mock = installFakeAudioContext();
+    const player = createSoundPlayer();
+    player.unlock();
+    const ctx = mock.latest();
+    function play(...events: GameEvent[]) {
+      const offset = ctx.oscillators.length;
+      player.handle(events);
+      return ctx.oscillators.slice(offset).map((osc) => osc.initialFrequency());
+    }
+    return { ctx, player, play };
+  }
+
+  test("预告与正式出场跨帧合并，齐射每轮一次、半血切态每波一次", () => {
+    const { ctx, player, play } = setup();
+    expect(play({ type: "spawn_warned", markerId: 4, enemyId: "gpt_boss", x: 200, y: 300 })).toEqual([98, 392]);
+    ctx.currentTime = 1;
+    expect(play(spawn)).toEqual([]);
+    expect(play(fire, fire, fire)).toEqual([480, 960]);
+    ctx.currentTime += 0.1;
+    expect(play(fire)).toEqual([]);
+    expect(play(rage, rage)).toEqual([147, 294, 1175]);
+    ctx.currentTime += 1.8;
+    expect(play(rage, fire)).toEqual([480, 960]);
+    player.destroy();
+  });
+
+  test("两种预警区分阵型，同批三段只落一次，跨帧限制重复通知", () => {
+    const { ctx, player, play } = setup();
+    expect(play(warning, warning)).toEqual([610, 780]);
+    expect(ctx.oscillators.at(-1)!.frequency.value).toBe(980);
+    ctx.currentTime = 0.05;
+    expect(play(warning)).toEqual([]);
+    ctx.currentTime = 1;
+    expect(play(raised(21), raised(22), raised(23))).toEqual([88, 330]);
+    expect(play(raised(21))).toEqual([]);
+    ctx.currentTime = 5;
+    expect(play({ ...warning, formation: "intercept", ticksTotal: 51 })).toHaveLength(2);
+    expect(ctx.oscillators.at(-1)!.frequency.value).toBe(1320);
+    player.destroy();
+  });
+
+  test("撞墙与穿墙独立限频，致死命中只播一次拆墙奖励", () => {
+    const { ctx, player, play } = setup();
+    expect(play(hit, hit, crossed, crossed)).toEqual([420, 245]);
+    ctx.currentTime = 0.05;
+    expect(play(hit, crossed)).toEqual([]);
+    ctx.currentTime = 0.09;
+    expect(play(hit, crossed)).toEqual([245]);
+    ctx.currentTime = 0.18;
+    expect(play(crossed)).toEqual([420]);
+    expect(play({ ...hit, hp: 0 }, broken, { ...broken, id: 22 }, hit)).toEqual([1920, 1280, 1175]);
+    expect(play(broken)).toEqual([]);
+    ctx.currentTime = 0.32;
+    expect(play({ ...broken, id: 23 })).toHaveLength(3);
+    player.destroy();
+  });
+
+  test("自动清墙全静默，超时通关不补击杀，真实击杀合并并压掉同批预警和开火", () => {
+    const { player, play } = setup();
+    for (const reason of ["expired", "replaced", "boss_dead", "wave_sweep"] as const) {
+      expect(play({ ...broken, reason })).toEqual([]);
+    }
+    const sweep: GameEvent = { type: "phase_changed", from: "playing", to: "wave_sweep" };
+    expect(play(warning, raised(21), hit, fire, sweep)).toEqual([]);
+    expect(play({ type: "wave_cleared", wave: 8, reason: "timeout" })).not.toContain(220);
+    play({ type: "run_started", runId: 2 });
+    expect(play(rage, fire, warning, kill, kill, sweep)).toEqual([220, 1568, 587, 1175]);
+    expect(play(kill)).toEqual([]);
+    play({ type: "wave_started", wave: 8 });
+    expect(play(spawn, rage)).toEqual([98, 392, 147, 294, 1175]);
+    player.destroy();
+  });
+
+  test.each(["paused", "run_started"])("%s 截断延迟声部、忽略此前事件、重置墙体和开火节流", (kind) => {
+    const { ctx, player, play } = setup();
+    const reset: GameEvent = kind === "paused"
+      ? { type: "phase_changed", from: "playing", to: "paused" }
+      : { type: "run_started", runId: 3 };
+    const batch = [warning, hit, crossed, fire];
+    const signature = play(...batch);
+    expect(signature).toEqual([610, 780, 420, 245, 480, 960]);
+    ctx.currentTime = 0.005;
+    expect(play(broken, reset)).toEqual([]);
+    expect(ctx.hasPathToDestination(ctx.oscillators[1]!)).toBe(false);
+    if (kind === "paused") play({ type: "phase_changed", from: "paused", to: "playing" });
+    expect(play(...batch)).toEqual(signature);
+    player.destroy();
+  });
+
+  test("静音跨重开无声，密集多墙与弹幕仍受全局声部上限控制", () => {
+    const { ctx, player, play } = setup();
+    player.setMuted(true);
+    for (const event of [spawn, fire, rage, warning, raised(21), hit, crossed, broken, kill]) play(event);
+    play({ type: "run_started", runId: 2 }, warning);
+    expect(ctx.oscillators).toHaveLength(0);
+    player.setMuted(false);
+    expect(play(spawn)).toEqual([98, 392]);
+    const burst = Array.from({ length: 30 }, () => [hit, crossed, fire]).flat();
+    for (let i = 0; i < 120; i++) {
+      ctx.currentTime = 1 + i / 60;
+      play(...burst, ...(i % 30 === 0 ? [warning] : []), ...(i % 15 === 0 ? [broken] : []));
+    }
+    expect(ctx.maxConcurrentOscillators()).toBeLessThanOrEqual(14);
+    expect(ctx.oscillators.length).toBeLessThan(100);
+    player.destroy();
+  });
+});
