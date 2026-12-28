@@ -66,15 +66,18 @@ export class GameDriver {
   }
 
   frame(now: number): void {
+    // dispatch 已同步刷新，仍保留它的事件供本帧画面和声音消费。
+    const firstStepEvent = this.pending.length;
     const deltaMs = this.lastNow === null ? 0 : Math.max(0, now - this.lastNow);
     this.lastNow = now;
     if (!this.hidden) this.advance(this.resync ? 0 : deltaMs);
     this.resync = false;
 
     this.sinceSnapshot += deltaMs;
-    // 双子切态和节点事件要与画面同帧；补步产生的事件合并读取一次，连续数值仍按 15Hz 更新。
-    if (this.sinceSnapshot >= SNAPSHOT_MS ||
-        this.pending.some(e => e.type === "boss_phase_changed" || e.type.startsWith("node_"))) {
+    // 阶段回调逐步执行，快照只在补步结束后读取一次，避免发布中间态。
+    if (this.sinceSnapshot >= SNAPSHOT_MS || this.snapshot.phase !== this.phase ||
+        this.pending.some((e, i) => i >= firstStepEvent &&
+          (e.type === "boss_phase_changed" || e.type.startsWith("node_")))) {
       this.refreshSnapshot();
     }
 
@@ -111,7 +114,6 @@ export class GameDriver {
     this.phase = phase;
     if (!wasAdvancing && this.advancing) this.resync = true;
     this.options.onPhaseChange?.(phase);
-    this.refreshSnapshot();
   }
 
   private refreshSnapshot(): void {

@@ -1,5 +1,7 @@
 import { expect, test, vi } from "vitest";
-import type { GameEngine, GameEvent, RenderFrame } from "../contract/types";
+import type { GameEngine, GameEvent, GameState, RenderFrame } from "../contract/types";
+import { gameContent } from "../data";
+import { createEngine } from "../engine";
 import { GameDriver, STEP_MS } from "./driver";
 import { createFakeEngine } from "./fake/FakeEngine";
 import type { Scene } from "./params";
@@ -118,6 +120,56 @@ test("一帧补三步时节点里程碑和占满只触发一次快照，普通�
   expect(s.frames.at(-1)!.events.map(e => e.type)).toEqual(["node_progress", "node_captured", "explosion"]);
   s.driver.frame(STEP_MS * 4);
   expect(read).toHaveBeenCalledTimes(1);
+});
+
+test("开局同步发布节点预告，下一帧只转交事件，不重复读快照", () => {
+  const s = setup("koth");
+  const read = vi.spyOn(s.engine, "getUiSnapshot");
+  s.driver.dispatch({ type: "start_run", config });
+  expect(s.driver.getSnapshot().hud.dataNode?.state).toBe("warning");
+  s.driver.frame(0);
+  expect(read).toHaveBeenCalledTimes(1);
+  expect(s.frames[0]!.events.filter(e => e.type === "node_warned")).toHaveLength(1);
+});
+
+test("占满后跨入吸豆的三步帧只发布末态，阶段回调仍在切换当步执行", () => {
+  const content = structuredClone(gameContent);
+  content.waves = [{ ...content.waves[1]!, wave: 1, firstSpawnSec: 100 }];
+  const engine = createEngine(content);
+  const events: GameEvent[] = [];
+  const phaseChange = vi.fn((phase: string) => [phase, engine.getState().tick]);
+  const driver = new GameDriver({
+    engine, takeInput: () => NO_INPUT, onPhaseChange: phaseChange,
+    onFrame(frame) { events.push(...frame.events); },
+  });
+  const read = vi.spyOn(engine, "getUiSnapshot");
+  driver.dispatch({ type: "start_run", config: { ...config, lastWave: 1 } });
+  const state = engine.getState() as GameState;
+  for (let tick = 0; tick <= 1798; tick++) {
+    if (tick === 1500) {
+      state.player.x = state.dataNode!.x;
+      state.player.y = state.dataNode!.y;
+    }
+    if (tick === 1790) state.player.dashCooldownTicks = 50;
+    driver.frame(tick * STEP_MS);
+  }
+  expect(state.dataNode?.progressTicks).toBe(299);
+  read.mockClear();
+  phaseChange.mockClear();
+  events.length = 0;
+  const notified = vi.fn(() => driver.getSnapshot());
+  driver.subscribe(notified);
+  driver.frame(1801 * STEP_MS);
+  expect(state.tick).toBe(1801);
+  expect(state.player.dashCooldownTicks).toBe(38);
+  expect(phaseChange.mock.results.map(r => r.value)).toEqual([["wave_sweep", 1800]]);
+  expect.soft(read).toHaveBeenCalledTimes(1);
+  expect.soft(notified).toHaveBeenCalledTimes(1);
+  expect(driver.getSnapshot()).toBe(engine.getUiSnapshot());
+  expect(driver.getSnapshot()).toMatchObject({ phase: "wave_sweep", hud: { nodesCaptured: 1, dataNode: null } });
+  driver.frame(1802 * STEP_MS);
+  expect(events.map(e => e.type).filter(t => ["node_captured", "wave_cleared", "phase_changed"].includes(t)))
+    .toEqual(["node_captured", "wave_cleared", "phase_changed"]);
 });
 
 test("隐藏时暂停，暂停中不推进且 alpha 不变", () => {
