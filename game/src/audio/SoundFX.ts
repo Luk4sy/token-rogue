@@ -157,10 +157,11 @@ export function createWebAudioSoundPlayer(): SoundPlayer {
   let lastTwinFireTime = -Infinity;
   let lastSpiritTime = -Infinity;
   let lastDashWarnTime = -Infinity;
-  // 每种墙体反馈独立限流。半血切态与终局击杀每波各一次。
+  // 假场景同波可重生。按实体保留击杀记录，旧通知不能重新激活已死亡的 GPT。
   const gptTimes = new Map<GptCue, number>();
+  const killedGptIds = new Set<number>();
+  let gptId: number | null = null;
   let gptRaged = false;
-  let gptKilled = false;
   let lastImmuneTime = -Infinity;
   let lastVulnerableHitTime = -Infinity;
   let lastNodeLeftTime = -Infinity;
@@ -1215,7 +1216,9 @@ export function createWebAudioSoundPlayer(): SoundPlayer {
     lastTwinFireTime = -Infinity;
     lastDashWarnTime = -Infinity;
     resetCombatCueTimers();
-    gptKilled = gptRaged = false;
+    killedGptIds.clear();
+    gptId = null;
+    gptRaged = false;
     lastBossSpawnTime = { grok_elite: -Infinity, gemini_twin: -Infinity, gpt_boss: -Infinity };
     twinsKilledInWave = 0;
     if (resetCrossWave) {
@@ -1303,6 +1306,26 @@ export function createWebAudioSoundPlayer(): SoundPlayer {
 
       if (lastPauseIndex !== -1) resetCombatCueTimers();
 
+      // 即使静音也跟踪实体交替。首次出场沿用预告，重生以带新 ID 的落地事件为准。
+      let gptKillIndex = -1;
+      for (let i = 0; i < activeEvents.length; i++) {
+        const e = activeEvents[i]!;
+        if (e.type === "enemy_spawned" && e.enemyId === "gpt_boss") {
+          if (killedGptIds.has(e.id) || gptId === e.id) continue;
+          if (gptId !== null) {
+            gptTimes.clear();
+            gptRaged = false;
+            lastBossSpawnTime.gpt_boss = -Infinity;
+          }
+          gptId = e.id;
+        } else if (e.type === "enemy_killed" && e.enemyId === "gpt_boss") {
+          if (killedGptIds.has(e.id) || (gptId !== null && e.id !== gptId)) continue;
+          gptId = e.id;
+          killedGptIds.add(e.id);
+          gptKillIndex = i;
+        }
+      }
+
       if (!unlocked || muted) {
         if (hasWaveCleared) twinsKilledInWave = 0;
         return;
@@ -1366,13 +1389,13 @@ export function createWebAudioSoundPlayer(): SoundPlayer {
             hasExplosion = true;
             break;
           case "gpt_phase_changed":
-            rage = true;
+            if (gptId === null || event.id === gptId) rage = true;
             break;
           case "gpt_wall_warned":
-            wallWarning = event;
+            if (gptId === null || event.ownerId === gptId) wallWarning = event;
             break;
           case "obstacle_spawned":
-            wallRaised = true;
+            if (gptId === null || event.obstacle.ownerId === gptId) wallRaised = true;
             break;
           case "obstacle_hit":
             if (event.hp > 0) wallHit = true;
@@ -1384,9 +1407,10 @@ export function createWebAudioSoundPlayer(): SoundPlayer {
             if (event.reason === "destroyed") wallDestroyed = true;
             break;
           case "enemy_spawned":
-            if (!beforeWaveClear && event.enemyId === "gpt_boss") bossSpawns.add(event.enemyId);
+            if (!beforeWaveClear && event.enemyId === "gpt_boss" && event.id === gptId) bossSpawns.add(event.enemyId);
             break;
           case "enemy_fired":
+            if (event.enemyId === "gpt_boss" && gptId !== null && event.id !== gptId) break;
             enemyFires.add(event.enemyId);
             break;
           case "spawn_warned":
@@ -1430,8 +1454,7 @@ export function createWebAudioSoundPlayer(): SoundPlayer {
             break;
           case "enemy_killed":
             if (event.enemyId === "gpt_boss") {
-              if (!gptKilled) bossKills.push(event.enemyId);
-              gptKilled = true;
+              if (i === gptKillIndex) bossKills.push(event.enemyId);
             } else if (isBossId(event.enemyId)) {
               if (!seenBossKillIds.has(event.id)) {
                 seenBossKillIds.add(event.id);
@@ -1444,6 +1467,7 @@ export function createWebAudioSoundPlayer(): SoundPlayer {
             }
             break;
           case "enemy_hit":
+            if (event.enemyId === "gpt_boss" && gptId !== null && event.id !== gptId) break;
             if (event.crit) critHits.push(event);
             else normalHits.push(event);
             break;
@@ -1483,7 +1507,8 @@ export function createWebAudioSoundPlayer(): SoundPlayer {
       }
 
       // 1. 最高优先级：Boss 预警与冲锋突进（警报 > 受伤/阵亡 > Boss 出场/击杀 > 其他）
-      const gptActive = !gptKilled && !hasWaveCleared && !hasVictory && !sweep && !hasPlayerDied;
+      const gptActive = (gptId === null || !killedGptIds.has(gptId)) &&
+        !hasWaveCleared && !hasVictory && !sweep && !hasPlayerDied;
       function allowGpt(key: GptCue, gap: number) {
         if (now - (gptTimes.get(key) ?? -Infinity) < gap) return false;
         gptTimes.set(key, now);
@@ -1512,7 +1537,7 @@ export function createWebAudioSoundPlayer(): SoundPlayer {
 
       // 3. Boss 出场、三态切换与击杀（双子同批死亡错开 90ms 起音，先播放后再清波次计数）
       for (const bossId of bossSpawns) {
-        // GPT 的预告与实际出场可能跨帧，整波只播一次。
+        // GPT 的预告与实际出场可能跨帧，每个实体只播一次。
         if (bossId === "gpt_boss" && (!gptActive || lastBossSpawnTime[bossId] !== -Infinity)) continue;
         if (now - lastBossSpawnTime[bossId] >= BOSS_SPAWN_MIN_GAP_SEC) {
           lastBossSpawnTime[bossId] = now;

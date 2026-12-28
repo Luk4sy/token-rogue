@@ -1537,9 +1537,9 @@ describe("v5 合规总裁与免责墙（静默 Mock）", () => {
   const warning: GameEvent = {
     type: "gpt_wall_warned", ownerId: 8, formation: "shield", ticksTotal: 60, telegraphIds: [11, 12],
   };
-  const raised = (id: number): GameEvent => ({
+  const raised = (id: number, ownerId = 8): GameEvent => ({
     type: "obstacle_spawned", telegraphId: id - 10,
-    obstacle: { id, ownerId: 8, x1: 100, y1: 150, x2: 260, y2: 150, radius: 14,
+    obstacle: { id, ownerId, x1: 100, y1: 150, x2: 260, y2: 150, radius: 14,
       hp: 650, maxHp: 650, ticksLeft: 480, ticksTotal: 480 },
   });
   const wall = { id: 21, x: 180, y: 150 };
@@ -1560,7 +1560,7 @@ describe("v5 合规总裁与免责墙（静默 Mock）", () => {
     return { ctx, player, play };
   }
 
-  test("预告与正式出场跨帧合并，齐射每轮一次、半血切态每波一次", () => {
+  test("预告与正式出场跨帧合并，齐射每轮一次、半血切态每实体一次", () => {
     const { ctx, player, play } = setup();
     expect(play({ type: "spawn_warned", markerId: 4, enemyId: "gpt_boss", x: 200, y: 300 })).toEqual([98, 392]);
     ctx.currentTime = 1;
@@ -1571,6 +1571,44 @@ describe("v5 合规总裁与免责墙（静默 Mock）", () => {
     expect(play(rage, rage)).toEqual([147, 294, 1175]);
     ctx.currentTime += 1.8;
     expect(play(rage, fire)).toEqual([480, 960]);
+    player.destroy();
+  });
+
+  test("同波首杀后新实体恢复出场、齐射、预警和落墙，旧事件不干扰新实体", () => {
+    const { ctx, player, play } = setup();
+    const nextId = 42;
+    const respawn = { ...spawn, id: nextId };
+    play(spawn, rage);
+    ctx.currentTime = 1 / 60;
+    expect(play(kill, kill)).toEqual([220, 1568, 587, 1175]);
+    ctx.currentTime = 181 / 60;
+    expect(play({ type: "spawn_warned", enemyId: "gpt_boss", markerId: 41, x: 200, y: 300 })).toEqual([]);
+    ctx.currentTime = 229 / 60;
+    expect(play(respawn, respawn)).toEqual([98, 392]);
+    expect(play(spawn, kill, fire, rage, warning, raised(21))).toEqual([]);
+    ctx.currentTime = 337 / 60;
+    expect(play({ ...fire, id: nextId })).toEqual([480, 960]);
+    ctx.currentTime = 421 / 60;
+    expect(play({ ...warning, ownerId: nextId })).toEqual([610, 780]);
+    ctx.currentTime = 481 / 60;
+    expect(play(raised(51, nextId), raised(52, nextId))).toEqual([88, 330]);
+    ctx.currentTime = 9;
+    expect(play({ ...rage, id: nextId })).toEqual([147, 294, 1175]);
+    expect(play(respawn, { ...rage, id: nextId })).toEqual([]);
+    expect(play({ ...kill, id: nextId })).toEqual([220, 1568, 587, 1175]);
+    expect(play(respawn, { ...kill, id: nextId })).toEqual([]);
+    player.destroy();
+  });
+
+  test("静音期间重生仍更新实体，解除静音只响新事件", () => {
+    const { ctx, player, play } = setup();
+    play(spawn, kill);
+    player.setMuted(true);
+    ctx.currentTime = 4;
+    expect(play({ ...spawn, id: 42 }, { ...fire, id: 42 })).toEqual([]);
+    expect(play({ ...warning, ownerId: 42 })).toEqual([]);
+    player.setMuted(false);
+    expect(play(kill, { ...fire, id: 42 })).toEqual([480, 960]);
     player.destroy();
   });
 
