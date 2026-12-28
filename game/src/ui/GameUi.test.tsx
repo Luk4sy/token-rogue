@@ -1,16 +1,18 @@
 // @vitest-environment jsdom
 import { act, cleanup, fireEvent, render, screen, within } from "@testing-library/react";
-import { afterEach, describe, expect, test, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import type {
   AppSettings,
   CardView,
   CommandResult,
   GameCommand,
+  MetaView,
   SlotView,
   UiActions,
   UiSnapshot,
   UpgradeView,
 } from "../contract/types";
+import { META_UPGRADE_IDS } from "../contract/types";
 import { GameUi } from "./index";
 import { UPGRADE_INPUT_GUARD_MS } from "./LevelUpScreen";
 import { resetPageBackdropCache } from "./PageBackdrop";
@@ -1351,5 +1353,198 @@ describe("v3 战斗提示", () => {
         .toBe(`${expected}%`);
       expect(screen.getByTestId("hud-node-timer").textContent).toBe("22s");
     }
+  });
+});
+
+describe("v4 机房改造", () => {
+  // jsdom 没有实现原生模态框方法，浏览器的焦点隔离另行用 Chrome 验证。
+  beforeEach(() => {
+    const proto = HTMLDialogElement.prototype;
+    const original = { showModal: proto.showModal, close: proto.close };
+    proto.showModal = function () { this.open = true; };
+    proto.close = function () { this.open = false; };
+    return () => { Object.assign(proto, original); };
+  });
+
+  function makeMeta(storage: MetaView["storage"] = "persistent"): MetaView {
+    return {
+      storage,
+      save: {
+        version: 1, shards: 71, totalShardsEarned: 96, runsPlayed: 2, victories: 1,
+        ranks: { meta_hp: 1, meta_dmg: 0, meta_spd: 0, meta_move: 0, meta_gold: 0, meta_greed: 0 },
+      },
+      metaBonuses: { maxHp: 8 }, metaStartGold: 0, metaShardBonusPct: 0,
+      upgrades: META_UPGRADE_IDS.map((id, i) => ({
+        id, name: ["机柜装甲", "显卡超频", "推理加速", "低延迟走位", "初始算力预算", "蒸馏回流"][i]!,
+        perRank: id === "meta_greed" ? { metaBonuses: { goldDropPct: 8 }, metaShardBonusPct: 15 }
+          : { metaBonuses: { maxHp: 8 } },
+        rank: i === 0 ? 1 : 0, prices: [25, 55], nextPrice: i === 0 ? 55 : 25, canBuy: true,
+      })),
+    };
+  }
+
+  const click = (name: string) => fireEvent.click(screen.getByRole("button", { name }));
+  const open = () => fireEvent.click(screen.getByTestId("meta-open"));
+  function mount(meta = makeMeta()) {
+    const { actions, cue, startRun } = makeActions();
+    const buy = vi.fn(async () => true);
+    const refund = vi.fn(async () => true);
+    const clear = vi.fn(async (_confirmed: boolean) => true);
+    // 用延迟事务替身覆盖锁等待，兼容底座的同步操作。
+    Object.assign(actions, { buyMetaUpgrade: buy, refundMeta: refund, clearMeta: clear });
+    const view = (value: MetaView, runId = 1) => (
+      <GameUi snapshot={makeSnapshot({ phase: "title", runId })} settings={defaultSettings}
+        actions={actions} meta={value} />
+    );
+    const { rerender } = render(view(meta));
+    return { cue, startRun, buy, refund, clear,
+      update: (value: MetaView, runId = 1) => rerender(view(value, runId)) };
+  }
+
+  test.each([
+    ["invalid", "原存档异常"], ["unavailable", "进度可能无法保存"], ["memory", "进度不会保存到本地"],
+  ] as const)("存储状态 %s 在入口和面板中明示", (storage, text) => {
+    mount(makeMeta(storage));
+    expect(screen.getByRole("status").textContent).toContain(text);
+    open();
+    expect(screen.getByRole("dialog").textContent).toContain(text);
+  });
+
+  test("外部存档冲突时提示刷新，撤销确认并禁用写操作", () => {
+    const { update, clear } = mount();
+    open();
+    click("清空全部存档");
+    const conflict = makeMeta();
+    Object.assign(conflict, { storage: "conflict" });
+    update(conflict);
+    const room = screen.getByRole("dialog");
+    expect(room.textContent).toContain("请刷新后再操作");
+    expect(screen.queryByText("确认清空")).toBeNull();
+    expect(screen.getByTestId("meta_hp").hasAttribute("disabled")).toBe(true);
+    expect(screen.queryByLabelText("可升级")).toBeNull();
+    expect(clear).not.toHaveBeenCalled();
+    click("返回");
+  });
+
+  test("六项改造按快照更新，等待购买时拦截连点，不发成功音", async () => {
+    const { buy, cue, update } = mount();
+    let finish!: (ok: boolean) => void;
+    buy.mockImplementationOnce(() => new Promise(resolve => { finish = resolve; }));
+    open();
+    const room = screen.getByRole("dialog");
+    expect(room.querySelectorAll("section")).toHaveLength(6);
+    expect(room.textContent).toContain("每级 金币 +8% · 结晶 +15%");
+    expect(room.textContent).toContain("当前 生命 +8");
+    expect(screen.getByLabelText("可升级")).toBeTruthy();
+    cue.mockClear();
+    const hp = screen.getByTestId("meta_hp");
+    fireEvent.click(hp);
+    fireEvent.click(hp);
+    click("免费洗点");
+    expect(buy).toHaveBeenCalledExactlyOnceWith("meta_hp");
+    expect(room.textContent).toContain("处理中");
+    expect(room.textContent).not.toContain("已升级");
+    expect(screen.queryByText("确认洗点")).toBeNull();
+    await act(async () => finish(true));
+    expect(room.textContent).toContain("机柜装甲已升级");
+    expect(cue).not.toHaveBeenCalled();
+    const next = makeMeta();
+    next.save.shards = 16;
+    next.metaBonuses.maxHp = 16;
+    next.upgrades = next.upgrades.map(row => ({ ...row, canBuy: false,
+      ...(row.id === "meta_hp" ? { rank: 2, nextPrice: null } : {}) }));
+    update(next);
+    expect(room.textContent).toContain("当前 生命 +16");
+    expect(hp.textContent).toBe("已满级");
+    expect(screen.queryByLabelText("可升级")).toBeNull();
+    fireEvent.click(hp);
+    fireEvent.click(screen.getByTestId("meta_gold"));
+    expect(buy).toHaveBeenCalledTimes(1);
+    expect(cue).toHaveBeenLastCalledWith("denied");
+  });
+
+  test.each(["免费洗点", "清空全部存档"])("%s 取消不提交，确认后等待单次事务完成", async (name) => {
+    const { refund, clear, cue } = mount();
+    const clearing = name === "清空全部存档";
+    const action = clearing ? clear : refund;
+    let finish!: (ok: boolean) => void;
+    action.mockImplementationOnce(() => new Promise<boolean>(resolve => { finish = resolve; }));
+    open();
+    click(name);
+    expect(document.activeElement?.textContent).toBe("取消");
+    click("取消");
+    expect(action).not.toHaveBeenCalled();
+    click(name);
+    cue.mockClear();
+    const button = screen.getByText(clearing ? "确认清空" : "确认洗点");
+    fireEvent.click(button);
+    fireEvent.click(button);
+    expect(action).toHaveBeenCalledTimes(1);
+    if (clearing) expect(clear).toHaveBeenCalledWith(true);
+    expect(screen.getByText("处理中…")).toBeTruthy();
+    await act(async () => finish(true));
+    expect(screen.getByText(clearing ? "成长存档已清空" : "洗点完成，结晶已全部返还")).toBeTruthy();
+    expect(cue).not.toHaveBeenCalled();
+  });
+
+  test("事务返回 false 或拒绝时恢复控件，仅发拒绝提示", async () => {
+    const { buy, clear, refund, cue } = mount(makeMeta("unavailable"));
+    buy.mockRejectedValueOnce(new Error("lock"));
+    refund.mockResolvedValueOnce(false);
+    clear.mockRejectedValueOnce(new Error("storage"));
+    open();
+    for (const [name, confirm, error] of [
+      ["", "", "升级失败，请重试"],
+      ["免费洗点", "确认洗点", "洗点失败，未返还结晶"],
+      ["清空全部存档", "确认清空", "清档失败，存档未删除"],
+    ] as const) {
+      if (name) click(name);
+      cue.mockClear();
+      await act(async () => {
+        if (confirm) click(confirm);
+        else fireEvent.click(screen.getByTestId("meta_hp"));
+      });
+      expect(screen.getByText(error)).toBeTruthy();
+      expect(cue).toHaveBeenCalledExactlyOnceWith("denied");
+      expect(screen.getByTestId("meta_hp").hasAttribute("disabled")).toBe(false);
+    }
+  });
+
+  test("换局后不显示旧事务的失败或发出拒绝音", async () => {
+    const { buy, cue, update } = mount();
+    let finish!: (ok: boolean) => void;
+    buy.mockImplementationOnce(() => new Promise(resolve => { finish = resolve; }));
+    open();
+    fireEvent.click(screen.getByTestId("meta_hp"));
+    update(makeMeta(), 2);
+    open();
+    cue.mockClear();
+    await act(async () => finish(false));
+    expect(screen.queryByText(/升级失败/)).toBeNull();
+    expect(cue).not.toHaveBeenCalled();
+  });
+
+  test.each(["victory", "gameover"] as const)("%s 展示八项明细和余额，键盘可进入机房，不重复发结算音", phase => {
+    vi.useFakeTimers();
+    const { actions, cue, startRun } = makeActions();
+    const snapshot = makeSnapshot({ phase, result: {
+      outcome: phase, waveReached: 5, secondsPlayed: 120, kills: 150, goldCollected: 20, level: 6,
+      dashCount: 9, topWeapon: null, killedBy: null, clearReason: null, shardsEarned: 96,
+      shardBreakdown: { waves: 50, kills: 10, nodes: 12, grok: 0, gemini: 0, gpt: 0, victory: 0, bonus: 24 },
+    } });
+    render(<GameUi snapshot={snapshot} settings={defaultSettings} actions={actions} meta={makeMeta()} />);
+    act(() => vi.advanceTimersByTime(600));
+    const details = screen.getByRole("region", { name: "本局结晶明细" });
+    expect(details.textContent).toContain("本局算力结晶 +96");
+    expect(details.textContent).toContain("回流加成 +24");
+    expect(details.querySelectorAll("b")).toHaveLength(8);
+    expect(cue).not.toHaveBeenCalled();
+    fireEvent.keyDown(screen.getByTestId("result-restart"), { key: "Tab" });
+    expect(document.activeElement).toBe(screen.getByTestId("meta-open"));
+    expect(document.activeElement?.textContent).toContain("算力结晶 71");
+    open();
+    click("返回");
+    expect(startRun).not.toHaveBeenCalled();
+    expect(document.activeElement).toBe(screen.getByTestId("meta-open"));
   });
 });
