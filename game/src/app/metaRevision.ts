@@ -27,6 +27,7 @@ interface Journal {
 }
 
 interface RevisionGuard {
+  blocked(): boolean;
   read(): Image;
   valid(raw: string): boolean;
   plan(id: string): Image | boolean;
@@ -73,7 +74,7 @@ async function matches(check: () => boolean) {
 }
 
 export async function withRevision(key: string, guard: RevisionGuard): Promise<boolean> {
-  const { read, valid, plan, apply, conflict, unavailable } = guard;
+  const { blocked, read, valid, plan, apply, conflict, unavailable } = guard;
   let db: IDBDatabase;
   try { db = await connect(key); }
   catch { return unavailable(); }
@@ -82,10 +83,12 @@ export async function withRevision(key: string, guard: RevisionGuard): Promise<b
     let last: string;
     try {
       const marker = await revision(db);
+      if (blocked()) return false;
       if (journal(marker, valid)) {
         // prepared 还未获准动原档。writing 只有目标原文及代次均吻合才可认领，
         // 即使旧缓存看起来和写前完全一致，也不能回退，更不能重放奖励。
         if (!await matches(() => same(read(), marker.image))) return conflict(true);
+        if (blocked()) return false;
         last = marker.id;
         await revision(db, last);
         if (!same(read(), marker.image)) return conflict(true);
@@ -98,6 +101,7 @@ export async function withRevision(key: string, guard: RevisionGuard): Promise<b
       if (identity(before) !== last) return conflict();
     } catch { return unavailable(); }
 
+    if (blocked()) return false;
     const id = crypto.randomUUID();
     let target: Image | boolean;
     try { target = plan(id); }
@@ -105,17 +109,24 @@ export async function withRevision(key: string, guard: RevisionGuard): Promise<b
     if (typeof target === "boolean") return target;
     try {
       await revision(db, { phase: "prepared", image: before, id: last });
-      if (!same(read(), before)) return conflict(true);
-      await revision(db, { phase: "writing", image: target, id });
+      if (!blocked()) {
+        if (!same(read(), before)) return conflict(true);
+        await revision(db, { phase: "writing", image: target, id });
+      }
     } catch { return unavailable(); }
     try {
+      // 本事务持锁且尚未调用 apply，只撤销自己的意图，不改主键或代次。
+      if (blocked()) {
+        await revision(db, last);
+        return false;
+      }
       if (!same(read(), before)) return conflict(true);
       const ok = apply(id);
       const current = read();
       if (same(current, target)) await revision(db, id);
       else if (same(current, before)) await revision(db, last);
       else return conflict(true);
-      return ok;
+      return ok && !blocked();
     } catch { return conflict(true); }
   } finally { db.close(); }
 }

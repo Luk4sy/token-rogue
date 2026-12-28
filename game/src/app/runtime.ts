@@ -8,7 +8,7 @@ import { createEventLog } from "./dev/eventLog";
 import { GameDriver } from "./driver";
 import { createFakeEngine } from "./fake/FakeEngine";
 import { previewUpgrades } from "./fake/meta";
-import { createMetaStore, EPOCH_KEY, META_KEY, settlementReward } from "./storage";
+import { createMetaStore, settlementReward } from "./storage";
 import { createInput } from "./input";
 import type { AppParams } from "./params";
 
@@ -56,9 +56,7 @@ export function createRuntime(params: AppParams, host: HTMLElement, { onReady, o
   const meta = upgrades ? createMetaStore(upgrades, preview ? undefined : () => window.localStorage) : undefined;
   const listeners = new AbortController();
   const { signal } = listeners;
-  if (meta && !preview) window.addEventListener("storage", event => {
-    if (event.key === null || event.key === META_KEY || event.key === EPOCH_KEY) meta.sync(event);
-  }, { signal });
+  if (meta && !preview) window.addEventListener("storage", event => meta.sync(event), { signal });
   const eventLog = createEventLog();
   let raf = 0;
   let audioRun = 0;

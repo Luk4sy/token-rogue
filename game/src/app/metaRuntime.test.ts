@@ -198,3 +198,12 @@ test("配额恢复后本局变为已保存，不补发结算音", async () => {
   expect(JSON.parse(data.get(META_KEY)!)).toMatchObject({ totalShardsEarned: 40, shards: 15 });
   expect(cue.mock.calls).toEqual([["meta_buy"]]);
 });
+
+test("相同主键的 sessionStorage 删除和清空不影响成长档", async () => {
+  const rt = await mount("?seed=76");
+  for (const key of [META_KEY, null]) {
+    window.dispatchEvent(new StorageEvent("storage", { key, storageArea: window.sessionStorage }));
+  }
+  expect(rt.getMeta()?.storage).toBe("persistent");
+  expect(await rt.metaActions!.clearMeta(true)).toBe(true);
+});

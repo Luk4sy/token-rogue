@@ -122,6 +122,7 @@ export function createMetaStore(table: MetaUpgrades, open?: () => Backend) {
 
   type Change = (current: MetaSave) => MetaSave | null;
   async function transact(change: Change, clear = false, settledId?: number): Promise<boolean> {
+    if (storage === "conflict") return false;
     const original = observed;
 
     function apply(db?: Backend, id?: string) {
@@ -174,11 +175,13 @@ export function createMetaStore(table: MetaUpgrades, open?: () => Backend) {
     try {
       const ok = await navigator.locks.request(META_KEY, { mode: "exclusive" }, () => {
         entered = true;
+        if (storage === "conflict") return false;
         if (typeof Storage === "undefined" || !(db instanceof Storage)) {
           if (clear && storage === "invalid") return protect();
           return apply(db);
         }
         return withRevision(META_KEY, {
+          blocked: () => storage === "conflict",
           read: () => ({ raw: db.getItem(META_KEY), epoch: db.getItem(EPOCH_KEY) }),
           valid: raw => decode(raw, table) !== null,
           plan(id) {
@@ -228,12 +231,23 @@ export function createMetaStore(table: MetaUpgrades, open?: () => Backend) {
       listeners.add(notify);
       return () => { listeners.delete(notify); };
     },
-    sync(event?: Pick<StorageEvent, "key" | "newValue">) {
-      // 另一页可能只改了主键，读缓存仍未更新。异常新值本身就足以阻止写回。
-      if (event?.key === META_KEY && event.newValue !== null && event.newValue !== observed &&
-          (!markedV1(event.newValue) || !decode(event.newValue, table))) {
-        protect();
-        return;
+    sync(event?: Pick<StorageEvent, "key" | "newValue"> & { storageArea?: Storage | null }) {
+      if (event) {
+        if (event.storageArea && event.storageArea !== backend) return;
+        const { key, newValue } = event;
+        if (key !== null && key !== META_KEY && key !== EPOCH_KEY) return;
+        // 删除和换代事件可能比本进程缓存先到，旧页不能用旧值推翻事件。
+        if (key === null || (key === META_KEY && newValue === null) ||
+            (key === EPOCH_KEY && (newValue === null || newValue !== epoch))) {
+          storage = "conflict";
+          publish();
+          return;
+        }
+        if (key === META_KEY && newValue !== null && newValue !== observed &&
+            (!markedV1(newValue) || !decode(newValue, table))) {
+          protect();
+          return;
+        }
       }
       try { refresh(); }
       catch { if (storage !== "invalid") storage = "unavailable"; }

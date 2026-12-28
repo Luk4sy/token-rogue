@@ -3,7 +3,7 @@ import { META_UPGRADE_IDS, type ResultView } from "../contract/types";
 import { createFakeEngine } from "./fake/FakeEngine";
 import { gameContent } from "../data";
 import { createEngine } from "../engine";
-import { createMetaStore, META_KEY } from "./storage";
+import { createMetaStore, EPOCH_KEY, META_KEY } from "./storage";
 
 const upgrades = gameContent.metaUpgrades!;
 const config = { seed: 3, lastWave: 5, shopAfterLastWave: false, levelUpEnabled: true };
@@ -211,4 +211,49 @@ test("读缓存仍是旧档时，外部新版事件立即阻断清档和结算",
   expect(await store.settle(result(35, 2))).toBe(false);
   expect(db.getItem()).toBe(original);
   expect(db.removeItem).not.toHaveBeenCalled();
+});
+
+test.each([
+  { key: META_KEY, newValue: null },
+  { key: null, newValue: null },
+  { key: EPOCH_KEY, newValue: "next" },
+  { key: EPOCH_KEY, newValue: null },
+])("已送达 $key 事件优先于滞后缓存，排队和后续操作均拒绝", async event => {
+  const db = storage();
+  db.setItem(EPOCH_KEY, "previous");
+  const store = createMetaStore(upgrades, () => db);
+  await store.settle(result(168));
+  const raw = db.getItem();
+  let release!: () => void;
+  const waiting = new Promise<void>(resolve => { release = resolve; });
+  vi.stubGlobal("navigator", { locks: { request: (_: string, _opts: object, run: () => boolean) => waiting.then(run) } });
+  const pending = store.settle(result(35, 2));
+  store.sync(event);
+  release();
+  expect(await pending).toBe(false);
+  expect(store.getSnapshot().storage).toBe("conflict");
+  expect(await store.settle(result(35, 2))).toBe(false);
+  expect(await store.buyMetaUpgrade("meta_hp")).toBe(false);
+  expect(await store.clearMeta(true)).toBe(false);
+  expect(db.getItem()).toBe(raw);
+  expect(db.getItem(EPOCH_KEY)).toBe("previous");
+  expect(db.removeItem).not.toHaveBeenCalled();
+});
+
+test("无关键和相同代次不阻断，清档后重建以新代次入账", async () => {
+  const db = storage();
+  db.setItem(EPOCH_KEY, "previous");
+  const old = createMetaStore(upgrades, () => db);
+  await old.settle(result(168));
+  old.sync({ key: "preferences", newValue: null });
+  old.sync({ key: EPOCH_KEY, newValue: "previous" });
+  expect(await old.settle(result(35, 2))).toBe(true);
+  expect(old.getSnapshot().save.shards).toBe(203);
+  const other = createMetaStore(upgrades, () => db);
+  expect(await other.clearMeta(true)).toBe(true);
+  old.sync({ key: EPOCH_KEY, newValue: db.getItem(EPOCH_KEY) });
+  expect(await old.settle(result(35, 3))).toBe(false);
+  const fresh = createMetaStore(upgrades, () => db);
+  expect(await fresh.settle(result(35))).toBe(true);
+  expect(fresh.getSnapshot().save).toMatchObject({ shards: 35, runsPlayed: 1 });
 });

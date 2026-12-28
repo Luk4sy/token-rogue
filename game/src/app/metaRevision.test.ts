@@ -6,7 +6,7 @@ import { withRevision, type Image } from "./metaRevision";
 afterEach(() => vi.unstubAllGlobals());
 
 // 仅模拟本模块用到的 IDB 操作，可在指定写事务中断。
-function fixture(last?: unknown, abortAt = 0) {
+function fixture(last?: unknown, abortAt = 0, afterWrite?: (index: number) => void) {
   let writes = 0;
   const db = {
     close() {},
@@ -19,6 +19,7 @@ function fixture(last?: unknown, abortAt = 0) {
             queueMicrotask(() => {
               if (++writes === abortAt) return tx.onabort();
               last = id;
+              afterWrite?.(writes);
               tx.oncomplete();
             });
             return {};
@@ -35,6 +36,7 @@ function fixture(last?: unknown, abortAt = 0) {
   } });
   let current = image("old");
   return {
+    blocked: () => false,
     read: () => current, set: (value: Image) => { current = value; },
     marker: () => last, valid: (raw: string) => JSON.parse(raw).version === 1,
     plan: image,
@@ -179,4 +181,24 @@ test.each([1, 2])("旧标签缓存坏档，不能删除另页的 v%i 存档", as
   expect(stale.getSnapshot().storage).toBe("conflict");
   expect(disk.get(META_KEY)).toBe(next);
   expect(disk.get(EPOCH_KEY)).toBe(epoch);
+});
+
+test.each([1, 2])("第 %i 次 IDB 写入期间收到冲突，撤回自己的意图，不写主键", async stage => {
+  let blocked = false;
+  const guard = fixture("old", 0, index => { if (index === stage) blocked = true; });
+  guard.blocked = () => blocked;
+  expect(await withRevision("key", guard)).toBe(false);
+  expect(guard.apply).not.toHaveBeenCalled();
+  expect(guard.marker()).toBe("old");
+  expect(guard.read()).toEqual(image("old"));
+});
+
+test("提交期间才收到冲突，不重放、不回滚，也不报告成功", async () => {
+  let blocked = false;
+  const guard = fixture("old", 0, index => { if (index === 3) blocked = true; });
+  guard.blocked = () => blocked;
+  expect(await withRevision("key", guard)).toBe(false);
+  expect(guard.apply).toHaveBeenCalledOnce();
+  expect(guard.marker()).not.toBe("old");
+  expect(guard.read()).toEqual(image(guard.marker() as string));
 });
