@@ -215,15 +215,17 @@ test.each([false, true])("正对墙杂兵绕端点追击，横墙 %s", horizonta
   throw new Error(`杂兵未绕过墙 ${mob.x},${mob.y}`);
 });
 
-test.each([890, 910])("冲刺从 %i 收招恰在中心线，穿越事件与落侧一致", prevX => {
-  const { state, events } = preview();
-  state.obstacles = [{ ...wall }];
-  Object.assign(state.player, { prevX, x: 900, dashTicks: 0 });
-  resolveWalls(state, events, true);
-  expect(Math.abs(state.player.x - 900)).toBe(26);
-  expect((state.player.x - 900) * (prevX - 900)).toBeLessThan(0);
-  expect(events.filter(e => e.type === "obstacle_crossed")).toHaveLength(1);
-});
+test.each([890, 910].flatMap(prevX => [-1e-7, 0, 1e-7].map(offset => ({ prevX, offset }))))(
+  "冲刺从 $prevX 收招距中心线有向偏移 $offset，穿越事件与落侧一致", ({ prevX, offset }) => {
+    const { state, events } = preview();
+    state.obstacles = [{ ...wall }];
+    const dir = Math.sign(900 - prevX);
+    Object.assign(state.player, { prevX, x: 900 + dir * offset, dashTicks: 0 });
+    resolveWalls(state, events, true);
+    const crossed = offset >= 0;
+    expect(state.player.x).toBe(900 + dir * (crossed ? 26 : -26));
+    expect(events.filter(e => e.type === "obstacle_crossed")).toHaveLength(crossed ? 1 : 0);
+  });
 
 test("12 个候选均不合法时不回填中心，下一 tick 重新采样", () => {
   const { state, battle, events } = preview(null);

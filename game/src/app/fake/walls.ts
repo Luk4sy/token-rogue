@@ -42,8 +42,9 @@ function push(p: Point & { prevX: number; prevY: number }, w: ObstacleState, cle
   const d = Math.hypot(p.x - x, p.y - y);
   if (d >= clearance) return;
   const length = Math.hypot(dx, dy);
-  // 收招恰落中心线，两侧等距时沿穿越方向推出。
-  const sign = (side(w, { x: p.prevX, y: p.prevY }) < 0 ? -1 : 1) * (crossing ? -1 : 1);
+  // 近零距离只对法线做稳定化，落侧仍按有向距离。恰在线上才按穿越事件选侧。
+  const prevSign = side(w, { x: p.prevX, y: p.prevY }) < 0 ? -1 : 1;
+  const sign = Math.sign(side(w, p)) || (crossing ? -prevSign : prevSign);
   p.x = x + clearance * (d > 1e-6 ? (p.x - x) / d : -dy * sign / length);
   p.y = y + clearance * (d > 1e-6 ? (p.y - y) / d : dx * sign / length);
 }
@@ -51,16 +52,18 @@ function push(p: Point & { prevX: number; prevY: number }, w: ObstacleState, cle
 export function resolveWalls(state: GameState, events: GameEvent[], dashing: boolean) {
   const p = state.player;
   for (const w of state.obstacles ?? []) {
+    let crossed = false;
     if (dashing) {
       const prev = { x: p.prevX, y: p.prevY };
       const a = side(w, prev), b = side(w, p);
       if (a * b <= 0 && a !== 0) {
         const t = a / (a - b);
         const x = prev.x + (p.x - prev.x) * t, y = prev.y + (p.y - prev.y) * t;
-        if (wallDistance({ x, y }, w) < 1e-5) events.push({ type: "obstacle_crossed", id: w.id, x, y });
+        crossed = wallDistance({ x, y }, w) < 1e-5;
+        if (crossed) events.push({ type: "obstacle_crossed", id: w.id, x, y });
       }
     }
-    if (!p.dashTicks) push(p, w, p.radius + w.radius, dashing);
+    if (!p.dashTicks) push(p, w, p.radius + w.radius, crossed);
     for (const mob of state.enemies) if (mob.enemyId !== "gpt_boss") push(mob, w, mob.radius + w.radius);
   }
 }
