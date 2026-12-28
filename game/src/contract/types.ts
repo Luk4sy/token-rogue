@@ -170,6 +170,31 @@ export interface BossCatchUp {
   distance: number;
   speed: number;
 }
+/** Gemini 黑心双子「常规 ↔ 成神暴走无敌 ↔ 歇菜虚弱易伤」三态配置（v3 新增，先设为可选待 data/ 录入） */
+export interface GeminiPhaseCycleDef {
+  /** 开场首轮 normal 时长（秒），设计案 4.0 */
+  firstNormalSec: number;
+  /** 后续循环 normal 时长（秒），设计案 3.0 */
+  normalSec: number;
+  /** normal 末尾聚能预警时长（秒），设计案 1.0 */
+  chargeWarnSec: number;
+  /** 成神暴走无敌时长（秒），设计案 6.0 */
+  godSec: number;
+  /** 成神期弹幕参数（双只在场时 7 颗 / 14° / 230 / 3.0s） */
+  godShot: EnemyShotDef;
+  /** 仅剩一只双子时成神期星弹颗数，设计案 5 */
+  godSoloShotCount: number;
+  /** 进入 god 后第几秒触发强制交叉换位（两只均在视野框内时），设计案 2.5 */
+  godForcedSwapAtSec: number;
+  /** 歇菜虚弱易伤时长（秒），设计案 5.5 */
+  burnoutSec: number;
+  /** 歇菜期受伤倍率，设计案 1.5 */
+  burnoutDamageMul: number;
+  /** 歇菜期移速倍率，设计案 0.35 */
+  burnoutSpeedMul: number;
+  /** 无敌期单只双子每秒最多发几次 enemy_immune 事件（防刷屏），设计案 3 */
+  immuneNotifyPerSec: number;
+}
 export type EnemyDef =
   | EnemyDefBase<"popup_bug">
   | (EnemyDefBase<"ad_turret"> & { shot: EnemyShotDef })
@@ -192,6 +217,8 @@ export type EnemyDef =
       swapWarnSec: number;
       swapDashSec: number;
       catchUp: BossCatchUp;
+      /** v3 新增：三态循环参数（先设为可选，玩法程序录入 data/ 后改为必填） */
+      phaseCycle?: GeminiPhaseCycleDef;
     });
 export type EnemyTable = { [K in EnemyId]: Extract<EnemyDef, { id: K }> };
 
@@ -200,6 +227,13 @@ export interface BossSpawnDef {
   count: number;
   /** 实体出现时刻；预警提前 spawnWarningSec 开始 */
   atSec: number;
+}
+/** 单波数据节点占点配置（v3 新增，null 表示本波不刷，例如 Wave 1） */
+export interface WaveDataNodeDef {
+  /** 本波经过多少秒开始定位预告（普通波 8.0 / Boss 波 10.0） */
+  warnAtSec: number;
+  /** 占满喷出的基础金币总额（受 goldDropPct 影响，不受 mobGoldMul 压低） */
+  baseGold: number;
 }
 export interface WaveDef {
   /** 从 1 开始 */
@@ -221,6 +255,48 @@ export interface WaveDef {
   upgradeTierWeights: readonly [number, number, number];
   /** 本波结束后的商店武器品阶权重：白 / 蓝 / 紫 / 红 */
   shopTierWeights: PerTier<number>;
+  /** v3 新增：本波数据节点配置（先设为可选，null/省略表示不刷；玩法程序录入 data/ 后收敛） */
+  dataNode?: WaveDataNodeDef | null;
+}
+
+/** 地图数据节点占点（KOTH）全局规则配置（v3 新增，先设为可选待 data/ 录入） */
+export interface DataNodeRulesDef {
+  /** 定位预告时长（秒），设计案 1.5 */
+  warningSec: number;
+  /** 激活存在时长（秒），设计案 22.0 */
+  activeSec: number;
+  /** 占点判定半径（px），设计案 115 */
+  radius: number;
+  /** 占满所需总时长（秒），设计案 5.0 */
+  captureSec: number;
+  /** 出圈进度冻结宽限时长（秒），设计案 1.0 */
+  graceSec: number;
+  /** 宽限结束后的衰减速率（占点速率的比例，设计案 0.25） */
+  decayRate: number;
+  /** 节点圆心安全区（设计案 x 220..1580, y 220..940） */
+  safeZone: Rect;
+  /** 刷点候选采样数，设计案 12 */
+  spawnCandidates: number;
+  /** 优选距玩家最近距离（px），设计案 320 */
+  spawnDistMin: number;
+  /** 优选距玩家最远距离（px），设计案 620 */
+  spawnDistMax: number;
+  /** 无候选落入区间时的目标理想距离（px），设计案 450 */
+  spawnDistIdeal: number;
+  /** 占满喷出金币枚数，设计案 8 */
+  goldPieces: number;
+  /** 占满喷出经验豆枚数，设计案 3 */
+  xpPieces: number;
+  /** 占满喷出经验总额占当前 xpNeed 比例，设计案 0.25 */
+  xpRatioOfNeed: number;
+  /** 占满即时回血占 maxHp 比例，设计案 0.20 */
+  healRatioOfMaxHp: number;
+  /** 占满后算力超频 Buff 时长（秒），设计案 6.0 */
+  overclockSec: number;
+  /** 算力超频伤害加成（百分点），设计案 25 */
+  overclockDamagePct: number;
+  /** 算力超频攻速加成（百分点），设计案 25 */
+  overclockAttackSpeedPct: number;
 }
 
 export interface RulesDef {
@@ -251,6 +327,8 @@ export interface RulesDef {
   rerollPriceStep: number;
   /** 从 level 升到 level+1 所需经验 = round(base + (lv-1)*linear + (lv-1)^power * powerMul) */
   xpCurve: { base: number; linear: number; power: number; powerMul: number };
+  /** v3 新增：数据节点占点全局参数（先设为可选，玩法程序录入 data/ 后改为必填） */
+  dataNode?: DataNodeRulesDef;
 }
 export interface HeroDef {
   id: "deepseek";
@@ -343,7 +421,7 @@ interface BodyState {
 }
 export interface PlayerState extends BodyState {
   hp: number;
-  /** 基础值加全部加成；critChance 未封顶 */
+  /** 基础值加全部加成（不含临时超频 Buff）；critChance 未封顶 */
   stats: StatBlock;
   facingX: number;
   facingY: number;
@@ -356,9 +434,15 @@ export interface PlayerState extends BodyState {
   dashDirX: number;
   dashDirY: number;
   dashCooldownTicks: number;
+  /** v3 新增：算力超频 Buff 剩余 tick（0 = 未生效；占满数据节点后获得 360 tick，波末清空） */
+  overclockTicks?: number;
+  /** v3 新增：算力超频 Buff 总 tick（未生效时为 0） */
+  overclockTotal?: number;
 }
 /** aim = 站住瞄准（Grok 红线、双子换位预警）；dash = 冲锋或换位突进；rest 只有 Grok 用 */
 export type EnemyAction = "move" | "aim" | "dash" | "rest";
+/** Gemini 双子三态（与 move/aim/dash 正交）：normal 常规 / god 成神暴走无敌 / burnout 歇菜虚弱易伤 */
+export type BossPhase = "normal" | "god" | "burnout";
 export interface EnemyState extends BodyState {
   enemyId: EnemyId;
   hp: number;
@@ -368,7 +452,7 @@ export interface EnemyState extends BodyState {
   action: EnemyAction;
   /** 当前动作还剩几 tick；没有时限的 move（杂兵、双子）为 0 */
   actionTicks: number;
-  /** 距下次开火的 tick，不开火的敌人为 0；双子换位期间停住不减 */
+  /** 距下次开火的 tick，不开火的敌人为 0；双子换位期间与 burnout 期间停住不减 */
   shotCooldownTicks: number;
   /** 冲锋方向，aim 时已锁定，dash 时沿用；其他动作为 0 */
   dirX: number;
@@ -377,6 +461,20 @@ export interface EnemyState extends BodyState {
   dashSpeed: number;
   /** 距下次换位预警的 tick，两只同步；只在两只都在场时减少，换位期间照减。仅双子使用，其他为 0 */
   swapCooldownTicks: number;
+  /** v3 新增：Boss 三态（Gemini 双子使用；其余敌人恒为 "normal" 或省略） */
+  bossPhase?: BossPhase;
+  /** v3 新增：当前三态剩余 tick（两只双子同步计时，不受视野框离框影响） */
+  bossPhaseTicks?: number;
+  /** v3 新增：当前三态总 tick */
+  bossPhaseTotal?: number;
+  /** v3 新增：当前是否无敌（god 期为 true） */
+  invulnerable?: boolean;
+  /** v3 新增：当前受伤倍率（normal = 1，god = 0，burnout = 1.5） */
+  damageTakenMul?: number;
+  /** v3 新增：normal 期最后 1.0s 聚能预警标志，供画面/音效提前蓄力提示 */
+  phaseCharging?: boolean;
+  /** v3 新增：单只无敌免疫事件限频冷却 tick（发一次 enemy_immune 重置为 round(60 / immuneNotifyPerSec)） */
+  immuneNotifyCooldownTicks?: number;
 }
 export type ProjectileKind = "whale" | "boomerang" | "turret_shot" | "enemy_orb" | "enemy_star";
 export interface ProjectileState extends BodyState {
@@ -436,6 +534,33 @@ export interface TelegraphState {
   ticksLeft: number;
   ticksTotal: number;
 }
+/** 地图数据节点占点（KOTH）运行时状态（v3 新增）。占满或超时后 GameState.dataNode 置为 null 并由事件通知。 */
+export type DataNodePhase = "warning" | "active";
+export interface DataNodeState {
+  id: EntityId;
+  x: number;
+  y: number;
+  radius: number;
+  /** warning = 1.5s 定位预告；active = 22s 可占领期 */
+  state: DataNodePhase;
+  /** 占点进度 0..1 */
+  progress: number;
+  /** 已累计占点 tick（0..progressTotal，衰减时按 decayRate 递减） */
+  progressTicks: number;
+  /** 占满所需总 tick（5.0s = 300） */
+  progressTotal: number;
+  /** 玩家圆心此刻是否在占点圈内 */
+  playerInside: boolean;
+  /** 出圈宽限剩余 tick（1.0s = 60；在圈内时重置为 graceTotal） */
+  graceTicks: number;
+  graceTotal: number;
+  /** 此刻是否处于出圈衰减（!playerInside && graceTicks === 0 && progressTicks > 0） */
+  decaying: boolean;
+  /** 当前阶段剩余 tick（warning 期为距激活剩余；active 期为距超时消失剩余） */
+  ttlTicks: number;
+  /** 当前阶段总 tick */
+  ttlTotal: number;
+}
 export type WaveClearReason = "timeout" | "bosses_dead";
 export interface WaveRuntime {
   wave: number;
@@ -472,6 +597,8 @@ export interface RunStats {
   dashCount: number;
   /** 打出致命一击的敌人，死于弹丸时是发射者；只在 gameover 时非空 */
   killedBy: EnemyId | null;
+  /** v3 新增：本局成功占领的数据节点次数 */
+  nodesCaptured?: number;
 }
 export interface RngState {
   spawn: number;
@@ -506,6 +633,8 @@ export interface GameState {
   pickups: PickupState[];
   spawnMarkers: SpawnMarkerState[];
   telegraphs: TelegraphState[];
+  /** v3 新增：当前活跃或预告中的数据节点（每波最多 1 个；未刷出、已占满或超时消失为 null） */
+  dataNode?: DataNodeState | null;
   upgradeOptions: [UpgradeOption, UpgradeOption, UpgradeOption] | null;
   shop: ShopRuntime | null;
   stats: RunStats;
@@ -544,6 +673,79 @@ export type GameEvent =
       weaponId: WeaponId;
       /** 造成这次伤害的武器品阶，发射时锁定；炮台弹取炮台放下时的品阶 */
       tier: Tier;
+      /** v3 新增：是否命中处于易伤态（damageTakenMul > 1，如双子 burnout）的目标 */
+      vulnerable?: boolean;
+    }
+  | {
+      type: "enemy_immune";
+      id: EntityId;
+      enemyId: EnemyId;
+      x: number;
+      y: number;
+      weaponId: WeaponId;
+    }
+  | {
+      type: "boss_phase_changed";
+      enemyId: BossId;
+      from: BossPhase;
+      to: BossPhase;
+      durationSec: number;
+      damageTakenMul: number;
+    }
+  | {
+      type: "node_warned";
+      nodeId: EntityId;
+      x: number;
+      y: number;
+      radius: number;
+      warningSec: number;
+    }
+  | {
+      type: "node_spawned";
+      nodeId: EntityId;
+      x: number;
+      y: number;
+      radius: number;
+      activeSec: number;
+    }
+  | {
+      type: "node_progress";
+      nodeId: EntityId;
+      x: number;
+      y: number;
+      /** 当前占点进度 0..1 */
+      progress: number;
+      /** 刚向上跨过的进度里程碑（25 / 50 / 75） */
+      milestone: 25 | 50 | 75;
+    }
+  | {
+      type: "node_left";
+      nodeId: EntityId;
+      x: number;
+      y: number;
+      /** 离开圈内瞬间的占点进度 0..1 */
+      progress: number;
+    }
+  | {
+      type: "node_captured";
+      nodeId: EntityId;
+      x: number;
+      y: number;
+      radius: number;
+      /** 喷出的金币总额 */
+      gold: number;
+      /** 喷出的经验总额 */
+      xp: number;
+      /** 实际回复的血量（已按 maxHp 截断，满血时为 0） */
+      heal: number;
+      /** 获得的算力超频时长（秒） */
+      overclockSec: number;
+    }
+  | {
+      type: "node_expired";
+      nodeId: EntityId;
+      x: number;
+      y: number;
     }
   | { type: "enemy_killed"; id: EntityId; enemyId: EnemyId; x: number; y: number }
   | { type: "explosion"; x: number; y: number; radius: number }
@@ -563,6 +765,17 @@ export type GameEvent =
 
 // ───────────── UI 快照（不可变）─────────────
 
+/** HUD 中的数据节点占点摘要（v3 新增） */
+export interface HudDataNodeView {
+  id: EntityId;
+  state: DataNodePhase;
+  /** 占点进度 0..1 */
+  progress: number;
+  playerInside: boolean;
+  decaying: boolean;
+  /** 向上取整的当前阶段剩余秒数（warning 为距激活，active 为距超时消失） */
+  secondsLeft: number;
+}
 export interface HudView {
   hp: number;
   maxHp: number;
@@ -576,6 +789,14 @@ export interface HudView {
   secondsLeft: number;
   /** 0 = 可用，1 = 刚用完 */
   dashCooldownRatio: number;
+  /** v3 新增：当前预告或激活中的数据节点摘要；无节点为 null */
+  dataNode?: HudDataNodeView | null;
+  /** v3 新增：本局已成功占领的数据节点次数（供 UI 区分占满与超时消失） */
+  nodesCaptured?: number;
+  /** v3 新增：主角算力超频 Buff 剩余秒数（保留 1 位小数，0 表示未生效） */
+  overclockSecondsLeft?: number;
+  /** v3 新增：主角算力超频 Buff 总时长（秒，未生效为 0） */
+  overclockDurationSec?: number;
   /** 存活的 Boss，按 bossIndex 升序；index 就是 bossIndex，和画面上的配色对应 */
   bosses: readonly {
     id: EntityId;
@@ -584,6 +805,14 @@ export interface HudView {
     name: string;
     hp: number;
     maxHp: number;
+    /** v3 新增：Boss 三态（Gemini 双子使用；其余 Boss 为 "normal" 或省略） */
+    bossPhase?: BossPhase;
+    /** v3 新增：当前形态剩余秒数（保留 1 位小数，非三态 Boss 为 0） */
+    bossPhaseSecondsLeft?: number;
+    /** v3 新增：当前是否处于无敌态（god 期为 true） */
+    invulnerable?: boolean;
+    /** v3 新增：当前受伤倍率（normal = 1，god = 0，burnout = 1.5） */
+    damageTakenMul?: number;
   }[];
 }
 export interface StatsView {

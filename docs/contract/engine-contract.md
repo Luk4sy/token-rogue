@@ -1,8 +1,8 @@
 # 引擎接口契约
 
-> **状态：v2 已冻结（2026-12-27），完整 5 波加大地图。** 变更办法见第 6 节。  
+> **状态：v3 已冻结（2026-12-28），新增 v0.2.0 第 1 批（数据节点占点 KOTH + Gemini 黑心双子成神/歇菜三态）。** 变更办法见第 6 节。  
 > **负责人**：主程。改动必须由主程提交。  
-> **规则与数值**：见 [Spec](../superpowers/specs/2026-12-26-mvp-tech-design.md)。本文不定义玩法；两边冲突时退回主策裁定。  
+> **规则与数值**：见 [Spec](../superpowers/specs/2026-12-26-mvp-tech-design.md) 与 [v0.2.0 玩法优化设计方案](../design/2026-12-28-v02-gameplay-upgrade.md)（第 1 批）。本文不定义玩法；两边冲突时退回主策裁定。  
 > **类型的唯一来源**：[`game/src/contract/types.ts`](../../game/src/contract/types.ts)（脚手架已合并，第 5 节不再放代码）。
 
 ## 1. 目录与依赖边界
@@ -56,21 +56,22 @@ game/
 - 无头运行：`while (phase 未结束) step(input)`，不需要浏览器。
 
 **每个 tick 的固定顺序**（影响可观察结果，不得调换）：
-1. 波次倒计时减一。
+1. 波次倒计时减一；主角算力超频 `overclockTicks` 若大于 0 则减一（归零时 `overclockTotal` 同步归 0）。
 2. 玩家移动与冲刺。
-3. 刷怪预警推进、落地或改点。
-4. 敌人与 Boss 行为、敌方发射。
-5. 武器与炮台开火。射线和爆破瞬间命中，在这一步就结算伤害、击杀和掉落。
-6. 弹丸移动与命中，结算击杀和掉落。本 tick 内已被打到 0 血的敌人不再被锁定、命中，也不再伤害玩家。
-7. 玩家受伤：汇总本 tick 全部来源（第 6 步已死的敌人不算），只取最高一次。冲刺中或 `invulnTicks > 0` 时不受伤。血量最低记为 0。
-8. 掉落吸附与拾取，结算经验和升级次数。
-9. 末尾统一判定：先看过波/通关，再看死亡。只有 `phase === "playing"` 才判定，所以每波最多触发一次。
+3. **数据节点（KOTH）推进**：到达本波 `warnAtSec` 时刷出 `warning` 节点并发 `node_warned`；`warning` 归零转 `active` 发 `node_spawned`；`active` 期按玩家圆心距节点圆心 `≤ radius` 推进 `progressTicks`（向上跨过 25%/50%/75% 发 `node_progress`），出圈瞬间（且进度 `> 0`）发 `node_left` 并按 `graceTicks` 宽限与 `decayRate` 衰减；占满立刻发放 4 项奖励（8 枚金币不受 `mobGoldMul` 压低、3 枚经验豆总额 `round(xpNeed * 0.25)`、实际回血 `min(maxHp - hp, floor(maxHp * 0.20))`、`6.0s` 算力超频）发 `node_captured` 并置 `dataNode = null`；超时发 `node_expired` 并置 `dataNode = null`。
+4. 刷怪预警推进、落地或改点。
+5. 敌人与 Boss 行为、敌方发射；**Gemini 双子三态计时推进**（两只双子共享计时且不受视野框离框暂停影响，切态时两只同步切换并仅发一条 `boss_phase_changed`）；各敌人 `immuneNotifyCooldownTicks` 若大于 0 则减一。
+6. 武器与炮台开火。射线和爆破瞬间命中，在这一步就结算伤害（或 `god` 期免疫 / `burnout` 期 `1.5×` 易伤）、击杀和掉落。
+7. 弹丸移动与命中，结算伤害/免疫/易伤、击杀和掉落。本 tick 内已被打到 0 血的敌人不再被锁定、命中，也不再伤害玩家。
+8. 玩家受伤：汇总本 tick 全部来源（第 7 步已死的敌人不算），只取最高一次。冲刺中或 `invulnTicks > 0` 时不受伤。血量最低记为 0。
+9. 掉落吸附与拾取，结算经验和升级次数。
+10. 末尾统一判定：先看过波/通关，再看死亡。只有 `phase === "playing"` 才判定，所以每波最多触发一次。
 
-**进入 `wave_sweep` 的那个 tick**：血量为 0 则改为 1；清空敌人、双方弹丸、炮台、刷怪预警和冲锋预警。`player_hit.hp` 取改完后的值。倒计时归零与 Boss 全灭同时成立时，`wave_cleared.reason` 为 `bosses_dead`。
+**进入 `wave_sweep` 的那个 tick**：血量为 0 则改为 1；清空敌人、双方弹丸、炮台、刷怪预警、冲锋预警、`dataNode = null` 以及主角超频（`overclockTicks = 0`、`overclockTotal = 0`）。`player_hit.hp` 取改完后的值。倒计时归零与 Boss 全灭同时成立时，`wave_cleared.reason` 为 `bosses_dead`。
 
 **`wave_sweep` 期间**只做玩家移动（含冲刺）、掉落飞行和拾取。全部掉落视为已吸住，每 tick 飞行距离取 `max(pickupFlySpeed / 60, 剩余距离 / sweepTicksLeft)`，这样再远也能按时飞到；最后一个 tick 把剩余掉落全部入账，再切换阶段。弧线由渲染层加偏移表现。
 
-**开波重置**（`start_run` 与进入下一波的 `leave_shop`）：血量回满；第 `n` 槽冷却设为 `slotFireStaggerSec × n`；无敌、击退、冲刺及其冷却清零。玩家回到地图中心 `(900, 570)`，`prev` 等于当前位置，`moving` 为 `false`。`bossesExpected` 设为本波 `boss.count`（没有则为 0），`bossesSpawned` 归零，`clearReason` 清为 `null`。朝向：`start_run` 设为 `(1, 0)`，`leave_shop` 保留上一波最后的朝向。最后一波之后的 `leave_shop` 进入 `victory`，不做开波重置。
+**开波重置**（`start_run` 与进入下一波的 `leave_shop`）：血量回满；第 `n` 槽冷却设为 `slotFireStaggerSec × n`；无敌、击退、冲刺及其冷却、算力超频（`overclockTicks / overclockTotal`）与 `dataNode` 清零。玩家回到地图中心 `(900, 570)`，`prev` 等于当前位置，`moving` 为 `false`。`bossesExpected` 设为本波 `boss.count`（没有则为 0），`bossesSpawned` 归零，`clearReason` 清为 `null`。朝向：`start_run` 设为 `(1, 0)`，`leave_shop` 保留上一波最后的朝向。最后一波之后的 `leave_shop` 进入 `victory`，不做开波重置。
 
 **吸豆结束后去哪里**（在最后一个 `wave_sweep` tick 判断）：
 1. 是最后一波且 `shopAfterLastWave` 为 `false`：直接 `victory`，未选的升级作废。
@@ -136,6 +137,10 @@ game/
 | 红线、换位预警 | `dash_warned`，每次预警一条；换位也只有一条 | `telegraphs[]` |
 | 冲锋、突进开始 | `boss_dashed`；换位时两只各一条，在同一 tick | `action === "dash"` |
 | Boss 被击杀 | `enemy_killed`，`enemyId` 是 Boss | — |
+| 数据节点预告 / 激活 / 占领 / 离开 / 占满 / 超时 | `node_warned` / `node_spawned` / `node_progress`（25/50/75%）/ `node_left` / `node_captured` / `node_expired` | `GameState.dataNode`、`HudView.dataNode`、`HudView.nodesCaptured` |
+| 主角算力超频 Buff | `node_captured`（`overclockSec`） | `player.overclockTicks / overclockTotal`、`HudView.overclockSecondsLeft / overclockDurationSec` |
+| Gemini 双子三态切换 / 聚能预警 | `boss_phase_changed`（两只共享仅发一条） | `EnemyState.bossPhase / bossPhaseTicks / bossPhaseTotal / invulnerable / damageTakenMul / phaseCharging`、`HudView.bosses[]` |
+| Gemini 成神期免疫 / 歇菜期易伤命中 | `enemy_immune`（单只每秒最多 3 次）/ `enemy_hit`（`vulnerable: true`） | `EnemyState.invulnerable / damageTakenMul` |
 | 升级选中 | `upgrade_chosen` | — |
 | 通关 / 阵亡 | `phase_changed` 到 `victory` / `player_died` | — |
 
@@ -192,6 +197,20 @@ game/
 - Boss 不会被挤动；两只双子之间也互不推开。
 - 双子的 `bossIndex` 按实际落地先后，定下后不变；同一 tick 落地时，先发 `spawn_warned` 的是 0 号。首发时间 `2.2s / 4.4s` 按它分配。换位期间 `shotCooldownTicks` 停住，`swapCooldownTicks` 照减。
 
+**数据节点占点（KOTH，v3 新增）**：
+- 位置采样使用 `spawn` 随机流：在 `safeZone` 内采 `spawnCandidates`（12）个点，优先取距玩家 `∈ [spawnDistMin, spawnDistMax]`（`320..620`）的首个点，否则取距 `spawnDistIdeal`（`450`）最近者。
+- 判定按玩家圆心到节点圆心距离 `≤ radius`（冲刺无敌期间经过同样计入）。
+- 占满瞬间发放 4 项奖励：金币（8 枚，受 `goldDropPct` 影响、不受 `mobGoldMul` 压低）、经验（3 枚，总额 `round(xpNeed * 0.25)`）、即时回血（`heal = min(maxHp - hp, floor(maxHp * 0.20))`）、算力超频 `6.0s`（`overclockTicks = 360`）。
+- 超频 Buff 不写回永久属性 `player.stats`：战斗伤害与攻速公式在 `overclockTicks > 0` 时临时叠加 `+25%` 伤害与 `+25%` 攻速；`StatsView` 展示当前生效值；波末进 `wave_sweep` 时清零。
+
+**Gemini 双子三态循环（v3 新增）**：
+- 从第 1 只双子落地起开始共享计时，顺序固定：`normal`（首轮 `4.0s`，后续 `3.0s`，最后 `1.0s` 置 `phaseCharging = true`）→ `god`（`6.0s`，`invulnerable = true`，`damageTakenMul = 0`）→ `burnout`（`5.5s`，`invulnerable = false`，`damageTakenMul = 1.5`）→ 回到 `normal`。两只存活双子状态完全同步，切态仅发一条 `boss_phase_changed`，计时不受视野框离框影响。
+- `god` 期星弹：两只均存活时 7 颗（`14°` 间隔、弹速 `230`、单只冷却 `3.0s`），仅剩一只时降为 5 颗（单只冷却 `3.0s`）；进入 `god` 后第 `2.5s` 若两只均在视野框内且不在换位中，强制触发 1 次交叉换位。
+- `god` 结束边界：若正处于 `action === "dash"`，等当前冲刺走完立刻切 `burnout`；若正处于 `action === "aim"`，立刻取消换位并移除 `gemini_swap` 预警线后切 `burnout`。
+- `burnout` 期完全停火且不换位（`shotCooldownTicks` 停住不减），移速降为原速 `35%`（不做追赶加速），接触伤害仍按 `contactDamage` 生效。
+- 命中 `invulnerable === true` 的目标时：弹丸按正常规则消耗 `hitsLeft` 并写入 `hitIds`（避免同一穿透弹连续多帧触发），但不扣血、不计 `damageByWeapon`、不发 `enemy_hit`；若该敌人 `immuneNotifyCooldownTicks === 0`，重置为 `Math.round(60 / immuneNotifyPerSec)`（20 tick）并发 `enemy_immune`。
+- 命中 `damageTakenMul > 1` 的目标时：伤害按 `Math.round(damage * damageTakenMul)` 结算，并在 `enemy_hit` 中带 `vulnerable: true`。
+
 **玩家受伤取哪一次**：同一 tick 多个来源伤害相同时，取来源实体编号最小的，保证结果确定。击退方向和 `player_hit` 都以这一次为准；只有它是弹丸时，那颗弹丸才移除，其余弹丸继续飞。
 
 ## 5. `types.ts`
@@ -215,6 +234,14 @@ game/
 | v1.3 | 2026-12-27 | 新增必填字段 `enemy_hit.tier`，供画面按品阶区分命中特效。没有新增事件，没有改名或删除，不影响规则和数值 |
 | **v2** | 2026-12-27 | 大地图。**改值**：`ARENA_WIDTH / HEIGHT` 改为 `1800 × 1140`，`WALKABLE` 同步，开波位置改为 `(900, 570)`。**改含义**：`ARENA_*` 不再等于屏幕大小；`toArena` 要算上镜头，画面外返回 `null`。新增常量 `VIEW_*`、`CAMERA`、`SIGHT_*`；新增 `BossCatchUp` 和可选字段 `grok_elite.catchUp`、`gemini_twin.catchUp`、`rules.enemyHoldFireSec`、`rules.enemyShotMaxDist`。事件、状态和快照没有变 |
 | v2 补充 | 2026-12-27 | 上面四个可选字段的数据已填好，改为必填；写明框外开火倒计时已低于 18 时退回 18 |
+| **v3** | 2026-12-28 | v0.2.0 第 1 批（数据节点占点 KOTH + Gemini 黑心双子成神/歇菜三态）。新增类型 `DataNodeRulesDef`、`WaveDataNodeDef`、`DataNodePhase`、`DataNodeState`、`HudDataNodeView`、`GeminiPhaseCycleDef`、`BossPhase`；在 `RulesDef / WaveDef / EnemyDef(gemini_twin) / GameState / PlayerState / EnemyState / RunStats / HudView` 新增对应可选字段（待 `data/` 与 `engine/` 补齐后再收敛为必填，确保现有 v2 单测零破坏）；`GameEvent` 新增 `node_warned / node_spawned / node_progress / node_left / node_captured / node_expired / boss_phase_changed / enemy_immune`，`enemy_hit` 新增可选 `vulnerable?: boolean`；假引擎与线框画面新增 `koth` 与 `gemini-cycle` 预览场景 |
+
+v3 各方要补的：
+- 主程（`contract/`、`app/`、`game/dev.html`）：已补齐契约 v3、假引擎 KOTH 与双子三态模拟、线框对照画面及 `scene=koth` / `scene=gemini-cycle` 预览。
+- 玩法程序（`data/`、`engine/`、`sim/`）：按设计案第 3.1 / 3.2 节在 `data/` 补齐 `rules.dataNode`、`waves[].dataNode` 与 `enemies.gemini_twin.phaseCycle`（过渡血量 `3200`）；在 `engine/` 实现 KOTH 与双子三态并填齐所有 v3 状态/快照/事件字段，补齐对应单测并跑 1000 局模拟。
+- 动作（`render/`）：消费 `state.dataNode`、`player.overclockTicks`、`EnemyState.bossPhase/invulnerable/phaseCharging` 及全部 v3 事件实现地面占点圈、进度弧、爆发光环、屏外青色箭头、双子无敌盾环/限频「免疫」飘字、歇菜抱袖冒烟眩晕与 `vulnerable` 破甲命中反馈；注意兼容 v2 可选字段未提供时的安全回退。
+- UI（`ui/`）：消费 `hud.dataNode`、`hud.nodesCaptured`、`hud.overclockSecondsLeft / overclockDurationSec` 与 `hud.bosses[].bossPhase / bossPhaseSecondsLeft / invulnerable / damageTakenMul`，在 Boss 血条加形态徽章与倒计时、顶部安全区加 1.2s 切态/节点轻量横幅、HUD 加 6s 超频条；界面不拿事件，只读快照，注意兼容可选字段。
+- 音效（`audio/`）：监听 `node_warned / node_spawned / node_progress / node_left / node_captured / node_expired / boss_phase_changed / enemy_immune` 与 `enemy_hit.vulnerable` 实现雷达提示、递升脉冲、占满和弦、成神蓄力/过载泄气、限频金属格挡与破甲命中层。
 
 v1.2 各方要补的：假引擎、引擎和 UI 已补齐，`src/app/realEngine.test.ts` 检查引擎给出的真实值；美术用 `bossIndex` 区分双子配色。
 
