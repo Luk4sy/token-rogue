@@ -40,10 +40,12 @@ export function App({ params }: { params: AppParams }) {
 function Interface({ runtime, showPanel }: { runtime: Runtime; showPanel: boolean }) {
   const [settings, setSettings] = useState<AppSettings>({ muted: false, followPointer: false });
   const snapshot = useSyncExternalStore(runtime.driver.subscribe, runtime.driver.getSnapshot);
+  const meta = useSyncExternalStore(runtime.subscribeMeta, runtime.getMeta);
 
   useEffect(() => runtime.applySettings(settings), [runtime, settings]);
 
   const actions = useMemo<UiActions>(() => ({
+    ...runtime.metaActions,
     startRun: runtime.startRun,
     dispatch: runtime.driver.dispatch,
     setMuted: (muted) => {
@@ -54,7 +56,7 @@ function Interface({ runtime, showPanel }: { runtime: Runtime; showPanel: boolea
     setFollowPointer: (followPointer) => setSettings((s) => ({ ...s, followPointer })),
     cue: runtime.playCue,
   }), [runtime]);
-  const props = { snapshot, settings, actions };
+  const props = { snapshot, settings, actions, meta };
 
   return (
     <>

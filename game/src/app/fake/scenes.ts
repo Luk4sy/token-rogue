@@ -222,6 +222,11 @@ export function setupScene(battle: Battle, scene: Scene): GameEvent[] {
     case "victory":
     case "victory-timeout":
       progress(5);
+      if (scene === "victory") {
+        state.stats.killsByEnemy.gemini_twin = 2;
+        state.stats.spawnedByEnemy.gemini_twin = 2;
+        state.stats.killsByEnemy.popup_bug -= 2;
+      }
       goTo(["wave_sweep", "victory"], scene === "victory" ? "bosses_dead" : "timeout");
       break;
     case "gameover":

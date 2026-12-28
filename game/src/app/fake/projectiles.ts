@@ -87,7 +87,10 @@ export function hitEnemy(
     addPickup(battle, p, kind, value);
   };
   if (xp > 0) drop("xp", xp);
-  for (let i = 0; i < pieces; i++) drop("gold", gold / pieces);
+  state.goldCarry += gold * 100 * (100 + state.player.stats.goldDropPct);
+  const amount = Math.floor(state.goldCarry / 10000);
+  state.goldCarry %= 10000;
+  for (let i = 0; i < pieces; i++) drop("gold", Math.floor(amount / pieces) + Number(i < amount % pieces));
 }
 
 export function moveProjectiles(battle: Battle, events: GameEvent[]) {

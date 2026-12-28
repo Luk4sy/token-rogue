@@ -1,5 +1,5 @@
 import type {
-  GameCommand, GameEngine, GameEvent, GamePhase, GameState, RunConfig, UiSnapshot, UpgradeTier,
+  GameCommand, GameEngine, GameEvent, GamePhase, GameState, RunConfig, StatKey, UiSnapshot, UpgradeTier,
 } from "../../contract/types";
 import { ARENA_HEIGHT, ARENA_WIDTH } from "../../contract/types";
 import type { Scene } from "../params";
@@ -8,6 +8,7 @@ import { UPGRADE_STATS, upgradeOption } from "./catalog";
 import { setupScene } from "./scenes";
 import { rollCards, runShopCommand, shopBlock } from "./shop";
 import { buildSnapshot } from "./snapshot";
+import { previewShardRules } from "./meta";
 
 function initialState(runId: number, config: RunConfig | null): GameState {
   const seed = config?.seed ?? 0;
@@ -77,7 +78,7 @@ function startNextWave(state: GameState) {
 }
 
 /** scene 只影响第一次开局；之后重开都是正常的一局 */
-export function createFakeEngine(scene: Scene | null = null): GameEngine {
+export function createFakeEngine(scene: Scene | null = null, shardRules = previewShardRules): GameEngine {
   let nextScene = scene;
   let snapshot: UiSnapshot | null = null;
   let snapshotJson = "";
@@ -139,7 +140,12 @@ export function createFakeEngine(scene: Scene | null = null): GameEngine {
 
   const startRun = (config: RunConfig): GameEvent[] => {
     const { runId, phase: from } = battle.state;
-    battle = newBattle(initialState(runId + 1, { ...config }));
+    battle = newBattle(initialState(runId + 1, structuredClone(config)));
+    const { player } = battle.state;
+    const bonuses = config.metaBonuses ?? {};
+    for (const key of Object.keys(bonuses) as StatKey[]) player.stats[key] += bonuses[key]!;
+    player.hp = player.stats.maxHp;
+    battle.state.gold = config.metaStartGold ?? 0;
     battle.state.phase = "playing";
     // 场景会改波次，所以先布置再写 wave_started
     const sceneEvents = nextScene ? setupScene(battle, nextScene) : [];
@@ -223,7 +229,7 @@ export function createFakeEngine(scene: Scene | null = null): GameEngine {
     },
     getState: () => battle.state,
     getUiSnapshot() {
-      const next = buildSnapshot(battle.state);
+      const next = buildSnapshot(battle.state, shardRules);
       const json = JSON.stringify(next);
       if (!snapshot || json !== snapshotJson) {
         snapshot = next;

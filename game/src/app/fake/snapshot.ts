@@ -5,6 +5,7 @@ import { TICKS_PER_SECOND } from "../../contract/types";
 import { ENEMIES, ITEMS, rerollPrice, UPGRADES, WEAPONS } from "./catalog";
 import { NODE_OVERCLOCK_DMG_PCT, NODE_OVERCLOCK_SPD_PCT } from "./dataNode";
 import { isBoss } from "./enemies";
+import { previewReward, previewShardRules } from "./meta";
 import { cardPrice, directMergeSlot, mergeTargets, shopBlock } from "./shop";
 
 export const DASH_COOLDOWN_TICKS = 3 * TICKS_PER_SECOND;
@@ -50,12 +51,13 @@ function upgradeView(state: GameState): UpgradeView {
   };
 }
 
-function resultView(state: GameState, outcome: ResultView["outcome"]): ResultView {
+function resultView(state: GameState, outcome: ResultView["outcome"], rules: typeof previewShardRules): ResultView {
   const { stats } = state;
   const [weaponId, damage] = (Object.entries(stats.damageByWeapon) as [WeaponId, number][])
     .reduce((best, entry) => (entry[1] > best[1] ? entry : best));
   return {
     outcome,
+    ...previewReward(state, outcome, rules),
     waveReached: state.wave.wave,
     secondsPlayed: Math.floor(stats.ticksPlayed / TICKS_PER_SECOND),
     kills: stats.kills,
@@ -69,7 +71,7 @@ function resultView(state: GameState, outcome: ResultView["outcome"]): ResultVie
   };
 }
 
-export function buildSnapshot(state: GameState): UiSnapshot {
+export function buildSnapshot(state: GameState, rules = previewShardRules): UiSnapshot {
   const { player, phase, dataNode } = state;
   const overclockTicks = player.overclockTicks ?? 0;
   const overclockTotal = player.overclockTotal ?? 0;
@@ -136,6 +138,6 @@ export function buildSnapshot(state: GameState): UiSnapshot {
     }),
     upgrade: phase === "levelup" ? upgradeView(state) : null,
     shop: phase === "shop" ? shopView(state) : null,
-    result: phase === "victory" || phase === "gameover" ? resultView(state, phase) : null,
+    result: phase === "victory" || phase === "gameover" ? resultView(state, phase, rules) : null,
   };
 }

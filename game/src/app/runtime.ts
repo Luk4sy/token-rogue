@@ -1,5 +1,5 @@
 import { createSoundPlayer } from "../audio";
-import type { AppSettings, GameContent, RunConfig } from "../contract/types";
+import type { AppSettings, GameContent, MetaUpgradeId, RunConfig } from "../contract/types";
 import { gameContent } from "../data";
 import { createEngine } from "../engine";
 import { createRenderer } from "../render";
@@ -7,6 +7,8 @@ import { createDebugRenderer } from "./dev/debugRenderer";
 import { createEventLog } from "./dev/eventLog";
 import { GameDriver } from "./driver";
 import { createFakeEngine } from "./fake/FakeEngine";
+import { previewUpgrades } from "./fake/meta";
+import { createMetaStore } from "./storage";
 import { createInput } from "./input";
 import type { AppParams } from "./params";
 
@@ -46,7 +48,12 @@ export function createRuntime(params: AppParams, host: HTMLElement, { onReady, o
   const renderer = params.debugView ? createDebugRenderer() : createRenderer();
   const sound = createSoundPlayer();
   const content = params.only === null ? gameContent : singleWaveContent(gameContent, params.only);
-  const engine = params.fakeEngine ? createFakeEngine(params.scene) : createEngine(content);
+  const engine = params.fakeEngine ? createFakeEngine(params.scene, content.shardRules) : createEngine(content);
+  const upgrades = params.fakeEngine ? content.metaUpgrades ?? previewUpgrades
+    : content.shardRules && content.metaUpgrades;
+  const preview = params.fakeEngine || params.only !== null ||
+    (params.waves !== null && params.waves < content.waves.length);
+  const meta = upgrades ? createMetaStore(upgrades, preview ? undefined : () => window.localStorage) : undefined;
   const listeners = new AbortController();
   const { signal } = listeners;
   const eventLog = createEventLog();
@@ -66,6 +73,17 @@ export function createRuntime(params: AppParams, host: HTMLElement, { onReady, o
       }
     },
   });
+  // 先于 React 订阅，包含预览场景在挂载时直接进入结算的情况。
+  const stopSettlement = meta && driver.subscribe(() => {
+    const snapshot = driver.getSnapshot();
+    if (snapshot.result) meta.settle(snapshot);
+  });
+  const canEdit = () => ["title", "victory", "gameover"].includes(driver.getSnapshot().phase);
+  const metaActions = meta && {
+    buyMetaUpgrade: (id: MetaUpgradeId) => canEdit() && meta.buyMetaUpgrade(id),
+    refundMeta: () => canEdit() && meta.refundMeta(),
+    clearMeta: (confirmed: boolean) => canEdit() && meta.clearMeta(confirmed),
+  };
   const input = createInput({
     host,
     toArena: (x, y) => renderer.toArena(x, y),
@@ -76,7 +94,7 @@ export function createRuntime(params: AppParams, host: HTMLElement, { onReady, o
     const seed = params.seed ?? crypto.getRandomValues(new Uint32Array(1))[0]!;
     driver.dispatch({
       type: "start_run",
-      config: { seed, ...runRules(params, content.waves.length) },
+      config: { seed, ...runRules(params, content.waves.length), ...meta?.runBonuses() },
     });
   };
 
@@ -94,6 +112,7 @@ export function createRuntime(params: AppParams, host: HTMLElement, { onReady, o
   const destroy = () => {
     if (signal.aborted) return;
     listeners.abort();
+    stopSettlement?.();
     cancelAnimationFrame(raf);
     input.destroy();
     sound.destroy();
@@ -115,6 +134,9 @@ export function createRuntime(params: AppParams, host: HTMLElement, { onReady, o
 
   return {
     driver,
+    metaActions,
+    subscribeMeta: meta?.subscribe ?? (() => () => {}),
+    getMeta: meta?.getSnapshot ?? (() => undefined),
     startRun,
     setMuted: (muted: boolean) => sound.setMuted(muted),
     applySettings(settings: AppSettings) {
