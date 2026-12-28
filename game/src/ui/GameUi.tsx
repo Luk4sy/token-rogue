@@ -1,6 +1,6 @@
 import { type FC, useEffect, useRef, useState } from "react";
-import type { GamePhase, GameUiProps } from "../contract/types";
-import { BattleHud, type WaveBannerInfo } from "./BattleHud";
+import type { BossPhase, DataNodePhase, GamePhase, GameUiProps } from "../contract/types";
+import { BattleHud, type HudAlertInfo, type HudAlertTone, type WaveBannerInfo } from "./BattleHud";
 import { LevelUpScreen, UPGRADE_INPUT_GUARD_MS } from "./LevelUpScreen";
 import { scheduleBattleBackdropPreload } from "./PageBackdrop";
 import { PauseModal } from "./PauseModal";
@@ -8,15 +8,22 @@ import { ResultScreen } from "./ResultScreen";
 import { ShopScreen } from "./ShopScreen";
 import { TitleScreen } from "./TitleScreen";
 import { preloadIconAtlas } from "./UiIcon";
-import { WAVE_BANNER_TEXT } from "./labels";
+import { BOSS_PHASE_ALERT_TEXT, NODE_ALERT_TEXT, resolveBossPhase, WAVE_BANNER_TEXT } from "./labels";
 import "./styles.css";
 
 const WAVE_BANNER_MS = 1500;
+export const HUD_ALERT_MS = 1200;
 const GAMEOVER_HOLD_MS = 600;
 
 export const GameUi: FC<GameUiProps> = ({ snapshot, settings, actions }) => {
   const { phase, runId } = snapshot;
   const wave = snapshot.hud.wave;
+
+  const geminiBoss = snapshot.hud.bosses.find((b) => b.enemyId === "gemini_twin");
+  const geminiPhase = geminiBoss ? resolveBossPhase(geminiBoss) : "normal";
+  const dataNodeId = snapshot.hud.dataNode?.id ?? null;
+  const dataNodeState: DataNodePhase | null = snapshot.hud.dataNode?.state ?? null;
+  const nodesCaptured = snapshot.hud.nodesCaptured;
 
   // 从升级或波末吸豆切入商店时同步开启短暂防误触保护，避免最后一次升级双击穿透买卡
   const prevPhaseRef = useRef<GamePhase | null>(null);
@@ -53,6 +60,50 @@ export const GameUi: FC<GameUiProps> = ({ snapshot, settings, actions }) => {
     }, WAVE_BANNER_MS);
     return () => window.clearTimeout(timer);
   }, [phase, runId, wave]);
+
+  // 顶部安全区轻量短横幅（1.2s 淡出）：监测 Gemini 双子切态、数据节点激活与占满
+  const alertSeqRef = useRef(0);
+  const alertTrackerRef = useRef<{
+    runId: number;
+    geminiPhase: BossPhase;
+    nodeId: number | null;
+    nodeState: DataNodePhase | null;
+    nodesCaptured: number;
+  } | null>(null);
+  const [hudAlert, setHudAlert] = useState<HudAlertInfo | null>(null);
+
+  useEffect(() => {
+    if (phase !== "playing") {
+      setHudAlert(null);
+      return;
+    }
+
+    const previous = alertTrackerRef.current?.runId === runId ? alertTrackerRef.current : null;
+    alertTrackerRef.current = {
+      runId, geminiPhase, nodeId: dataNodeId, nodeState: dataNodeState,
+      nodesCaptured: nodesCaptured ?? previous?.nodesCaptured ?? 0,
+    };
+    const show = (tone: HudAlertTone, text: string) => {
+      setHudAlert({ id: ++alertSeqRef.current, tone, text });
+    };
+
+    // 同帧只显示一条，双子切态优先。占领奖励仍可从超频条看到。
+    if (geminiPhase !== "normal" && geminiPhase !== previous?.geminiPhase) {
+      show(`boss-${geminiPhase}`, BOSS_PHASE_ALERT_TEXT[geminiPhase]);
+    } else if (previous && nodesCaptured != null && nodesCaptured > previous.nodesCaptured) {
+      show("node-captured", NODE_ALERT_TEXT.captured);
+    } else if (dataNodeState && (dataNodeId !== previous?.nodeId || dataNodeState !== previous.nodeState)) {
+      show(dataNodeState === "warning" ? "node-warn" : "node-active", NODE_ALERT_TEXT[dataNodeState]);
+    } else if (!previous) {
+      setHudAlert(null);
+    }
+  }, [phase, runId, geminiPhase, dataNodeId, dataNodeState, nodesCaptured]);
+
+  useEffect(() => {
+    if (!hudAlert) return;
+    const timer = window.setTimeout(() => setHudAlert(null), HUD_ALERT_MS);
+    return () => window.clearTimeout(timer);
+  }, [hudAlert]);
 
   // 图标图集仅 68KB，在进入游戏（含开始页）时即刻加载
   useEffect(() => {
@@ -113,6 +164,7 @@ export const GameUi: FC<GameUiProps> = ({ snapshot, settings, actions }) => {
           actions={actions}
           inert={phase === "paused" || gameoverWaiting}
           waveBanner={phase === "playing" ? waveBanner : null}
+          hudAlert={phase === "playing" ? hudAlert : null}
         />
       )}
 
