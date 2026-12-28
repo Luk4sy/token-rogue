@@ -62,8 +62,8 @@ export function spawnNodeWarning(battle: Battle, events: GameEvent[], fixedPoint
     progress: 0,
     progressTicks: 0,
     progressTotal: NODE_CAPTURE_TICKS,
-    playerInside: false,
-    graceTicks: NODE_GRACE_TICKS,
+    playerInside: dist(state.player, p) <= NODE_RADIUS,
+    graceTicks: 0,
     graceTotal: NODE_GRACE_TICKS,
     decaying: false,
     ttlTicks: NODE_WARNING_TICKS,
@@ -97,7 +97,9 @@ function captureNode(battle: Battle, events: GameEvent[]) {
   const { player, wave } = state;
 
   const baseGold = NODE_BASE_GOLD[wave.wave] ?? 55;
-  const totalGold = Math.round(baseGold * (1 + player.stats.goldDropPct / 100));
+  state.goldCarry += baseGold * 100 * (100 + player.stats.goldDropPct);
+  const totalGold = Math.floor(state.goldCarry / 10000);
+  state.goldCarry %= 10000;
   const totalXp = Math.round(state.xpNeed * NODE_XP_RATIO);
   const rawHeal = Math.floor(player.stats.maxHp * NODE_HEAL_RATIO);
   const actualHeal = Math.min(player.stats.maxHp - player.hp, rawHeal);
@@ -156,9 +158,13 @@ export function stepDataNode(battle: Battle, events: GameEvent[]) {
   const node = state.dataNode;
   if (!node) return;
 
+  const inside = dist(player, node) <= node.radius;
+  const wasInside = node.playerInside;
+  node.playerInside = inside;
   if (node.state === "warning") {
     if (--node.ttlTicks <= 0) {
       node.state = "active";
+      if (inside) node.graceTicks = node.graceTotal;
       node.ttlTicks = NODE_ACTIVE_TICKS;
       node.ttlTotal = NODE_ACTIVE_TICKS;
       events.push({
@@ -173,9 +179,6 @@ export function stepDataNode(battle: Battle, events: GameEvent[]) {
     return;
   }
 
-  const inside = dist(player, node) <= node.radius;
-  const wasInside = node.playerInside;
-  node.playerInside = inside;
   const prevPct = (node.progressTicks / node.progressTotal) * 100;
 
   if (inside) {
@@ -212,14 +215,11 @@ export function stepDataNode(battle: Battle, events: GameEvent[]) {
     }
     if (node.graceTicks > 0) {
       node.graceTicks--;
-      node.decaying = false;
     } else if (node.progressTicks > 0) {
       node.progressTicks = Math.max(0, node.progressTicks - NODE_DECAY_PER_TICK);
       node.progress = node.progressTicks / node.progressTotal;
-      node.decaying = node.progressTicks > 0;
-    } else {
-      node.decaying = false;
     }
+    node.decaying = node.graceTicks === 0 && node.progressTicks > 0;
   }
 
   if (--node.ttlTicks <= 0) {

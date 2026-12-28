@@ -206,12 +206,12 @@ function stepTwinPhase(battle: Battle, twins: EnemyState[], events: GameEvent[])
   }
 
   if (switched) {
-    if (nextPhase === "god") {
-      twins.forEach((e, idx) => {
-        const cap = idx === 0 ? Math.round(GEMINI_PHASE.godStarTicks / 2) : GEMINI_PHASE.godStarTicks;
-        if (e.shotCooldownTicks > cap) e.shotCooldownTicks = cap;
-      });
-    } else if (nextPhase === "burnout") {
+    if (nextPhase !== "burnout") {
+      const interval = nextPhase === "god" ? GEMINI_PHASE.godStarTicks : STAR_TICKS;
+      const [next, other] = [...twins].sort((a, b) => a.shotCooldownTicks - b.shotCooldownTicks);
+      next!.shotCooldownTicks = Math.min(next!.shotCooldownTicks, other ? interval / 2 : interval);
+      if (other) other.shotCooldownTicks = next!.shotCooldownTicks + interval / 2;
+    } else {
       for (const e of twins) {
         if (e.action === "aim") setAction(e, "move", 0);
       }
@@ -230,27 +230,25 @@ function stepTwinPhase(battle: Battle, twins: EnemyState[], events: GameEvent[])
   return { phase: nextPhase, ticksLeft };
 }
 
-function stepTwins(battle: Battle, twins: EnemyState[], events: GameEvent[]) {
+function stepTwins(battle: Battle, twins: EnemyState[], events: GameEvent[], firstNewId: number) {
   if (twins.length === 0) return;
   const { player } = battle.state;
-  const { phase, ticksLeft } = stepTwinPhase(battle, twins, events);
   const [a, b] = twins;
-  if (a && b && phase !== "burnout") {
+  if (!a || a.id >= firstNewId) return;
+  const { phase, ticksLeft } = stepTwinPhase(battle, twins, events);
+  if (b) {
     const forcedGodSwap =
       phase === "god" &&
-      ticksLeft === GEMINI_PHASE.god - GEMINI_PHASE.godForcedSwapAt &&
+      ticksLeft === GEMINI_PHASE.god - GEMINI_PHASE.godForcedSwapAt;
+    const ready = phase !== "burnout" &&
       a.action === "move" &&
       b.action === "move" &&
       inSight(player, a) &&
       inSight(player, b);
-    if (forcedGodSwap) {
-      startTwinSwap(battle, a, b, events);
-      return;
-    }
-    // 两只都在视野框内才开始换位，否则停在最后 1 tick
-    if (a.swapCooldownTicks > 1 || (inSight(player, a) && inSight(player, b))) a.swapCooldownTicks--;
-    b.swapCooldownTicks = a.swapCooldownTicks;
-    if (a.swapCooldownTicks <= 0) {
+    // 歇菜期间换位冷却照走，不能发动时保留最后一帧。
+    const left = b.id >= firstNewId ? SWAP.interval : a.swapCooldownTicks - 1;
+    a.swapCooldownTicks = b.swapCooldownTicks = Math.max(1, left);
+    if (ready && (forcedGodSwap || left <= 0)) {
       startTwinSwap(battle, a, b, events);
       return;
     }
@@ -275,7 +273,7 @@ function stepTwins(battle: Battle, twins: EnemyState[], events: GameEvent[]) {
       : bossSpeed(e, player);
     walk(e, d < 240 ? { x: -dir.x, y: -dir.y } : d > 320 ? dir : { x: dir.y, y: -dir.x }, moveSpeed);
     clampToArena(e);
-    if (battle.mode === "stress" || phase === "burnout" || !readyToFire(e, player)) continue;
+    if (battle.mode === "stress" || phase === "burnout" || e.id >= firstNewId || !readyToFire(e, player)) continue;
     const isGod = phase === "god";
     e.shotCooldownTicks = isGod ? GEMINI_PHASE.godStarTicks : STAR_TICKS;
     const aim = Math.atan2(player.y - e.y, player.x - e.x);
@@ -290,7 +288,7 @@ function stepTwins(battle: Battle, twins: EnemyState[], events: GameEvent[]) {
   }
 }
 
-export function stepEnemies(battle: Battle, events: GameEvent[]) {
+export function stepEnemies(battle: Battle, events: GameEvent[], firstNewId: number) {
   const { state } = battle;
   const { player } = state;
   state.telegraphs = state.telegraphs.filter((t) => --t.ticksLeft > 0);
@@ -306,7 +304,7 @@ export function stepEnemies(battle: Battle, events: GameEvent[]) {
     addShot(battle, "enemy_orb", e, Math.atan2(player.y - e.y, player.x - e.x));
     events.push({ type: "enemy_fired", id: e.id, enemyId: e.enemyId, x: e.x, y: e.y });
   }
-  stepTwins(battle, state.enemies.filter((e) => e.enemyId === "gemini_twin"), events);
+  stepTwins(battle, state.enemies.filter((e) => e.enemyId === "gemini_twin"), events, firstNewId);
   pushApart(state);
 }
 

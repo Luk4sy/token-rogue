@@ -561,9 +561,12 @@ test("v3 KOTH 场景：预告 → 激活 → 占点里程碑 → 出圈宽限与
   const beforeLeave = state.dataNode!.progressTicks;
   s.run(1, idle);
   expect(has(s.events, { type: "node_left" })).toBe(true);
-  s.run(59, idle);
+  s.run(58, idle);
+  expect(state.dataNode).toMatchObject({ graceTicks: 1, decaying: false });
+  s.run(1, idle);
   expect(s.engine.getState().dataNode!.progressTicks).toBe(beforeLeave);
-  expect(s.engine.getState().dataNode!.decaying).toBe(false);
+  expect(state.dataNode).toMatchObject({ graceTicks: 0, decaying: true });
+  expect(s.engine.getUiSnapshot().hud.dataNode?.decaying).toBe(true);
 
   // 再离圈 40 tick：按 25% 速率衰减 10 tick 进度
   s.run(40, idle);
@@ -599,6 +602,49 @@ test("v3 KOTH 场景：预告 → 激活 → 占点里程碑 → 出圈宽限与
   expect(s.engine.getState().player.overclockTicks).toBe(0);
   expect(s.engine.getUiSnapshot().hud.overclockSecondsLeft).toBe(0);
   expect(s.engine.getState().dataNode).not.toBeNull();
+});
+
+test("节点预告中进圈，激活当帧显示圈内但尚未累计进度", () => {
+  const s = open("koth");
+  const state = s.engine.getState() as GameState;
+  state.player.x = state.dataNode!.x;
+  s.run(89);
+  expect.soft(state.dataNode).toMatchObject({ state: "warning", playerInside: true });
+  s.run(1);
+  expect(s.engine.getUiSnapshot().hud.dataNode).toMatchObject({ state: "active", playerInside: true, progress: 0 });
+});
+
+test.each([[0, 28, 7500], [7500, 29, 5000]])("二波加金百分之十五，初始余数 %i", (carry, gold, left) => {
+  const s = open("koth");
+  const state = s.engine.getState() as GameState;
+  state.player.x = state.dataNode!.x;
+  state.player.stats.goldDropPct = 15;
+  state.goldCarry = carry;
+  s.run(390);
+  expect(s.events.find(e => e.type === "node_captured")).toMatchObject({ gold });
+  expect(state.goldCarry).toBe(left);
+});
+
+test("双子落地保留完整首段、星弹和换位计时", () => {
+  const s = open("gemini-cycle");
+  s.run(48);
+  const pair = s.engine.getState().enemies.filter(e => e.enemyId === "gemini_twin");
+  expect(pair.map(e => [e.bossPhaseTicks, e.shotCooldownTicks, e.swapCooldownTicks]))
+    .toEqual([[240, 132, 390], [240, 264, 390]]);
+});
+
+test("双子成神前两轮星弹相隔 90 tick，回常规同帧预警换位", () => {
+  const s = open("gemini-cycle");
+  const shots: number[] = [];
+  for (let tick = 1; tick <= 978; tick++) {
+    const events = s.engine.step(idle);
+    if (events.some(e => e.type === "enemy_fired" && e.enemyId === "gemini_twin")) shots.push(tick);
+    if (tick === 978) {
+      expect.soft(events.map(e => e.type)).toEqual(expect.arrayContaining(["boss_phase_changed", "dash_warned"]));
+      expect.soft(s.engine.getState().telegraphs[0]?.kind).toBe("gemini_swap");
+    }
+  }
+  expect(shots.slice(0, 3)).toEqual([180, 312, 402]);
 });
 
 test("v3 KOTH 节点超时未占满发出 node_expired 并清除", () => {

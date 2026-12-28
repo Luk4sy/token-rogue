@@ -129,9 +129,10 @@ export function stepPlaying(battle: Battle, input: InputFrame): GameEvent[] {
   }
   movePlayer(state, input, events);
   stepDataNode(battle, events);
+  const firstNewId = state.nextEntityId;
   stepMarkers(battle, events);
   if (battle.bossAwayTicks !== null) stepBossAway(battle, battle.bossAwayTicks - 1);
-  stepEnemies(battle, events);
+  stepEnemies(battle, events, firstNewId);
   if (mode === "stress") {
     stepStress(battle, events);
   } else {
