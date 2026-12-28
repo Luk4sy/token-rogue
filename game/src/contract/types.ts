@@ -71,6 +71,62 @@ export type StatKey =
 export type StatBlock = Record<StatKey, number>;
 export type StatDelta = Partial<StatBlock>;
 
+// v4 局外成长。价格数组下标是购买前的等级，长度是满级。
+export const META_UPGRADE_IDS = [
+  "meta_hp", "meta_dmg", "meta_spd", "meta_move", "meta_gold", "meta_greed",
+] as const;
+export type MetaUpgradeId = typeof META_UPGRADE_IDS[number];
+export interface MetaBonuses {
+  metaBonuses: StatDelta;
+  metaStartGold: number;
+  metaShardBonusPct: number;
+}
+export interface MetaUpgradeDef {
+  name: string;
+  prices: readonly number[];
+  perRank: Partial<MetaBonuses>;
+}
+export type MetaUpgrades = Record<MetaUpgradeId, MetaUpgradeDef>;
+export interface ShardRules {
+  perWave: number;
+  killsPerShard: number;
+  perNode: number;
+  perGrok: number;
+  perGemini: number;
+  perGpt: number;
+  victory: number;
+}
+/** 各项均为结晶数量，bonus 是四舍五入后增加的部分。 */
+export interface ShardBreakdown {
+  waves: number;
+  kills: number;
+  nodes: number;
+  grok: number;
+  gemini: number;
+  gpt: number;
+  victory: number;
+  bonus: number;
+}
+export interface MetaSave {
+  version: 1;
+  shards: number;
+  totalShardsEarned: number;
+  runsPlayed: number;
+  victories: number;
+  ranks: Record<MetaUpgradeId, number>;
+}
+/** 由 app 单独发布，不属于引擎的 UiSnapshot。 */
+export interface MetaView extends MetaBonuses {
+  save: MetaSave;
+  storage: "persistent" | "memory" | "invalid" | "unavailable";
+  upgrades: readonly (MetaUpgradeDef & {
+    id: MetaUpgradeId;
+    rank: number;
+    nextPrice: number | null;
+    canBuy: boolean;
+  })[];
+}
+
 // ───────────── 内容表（data/ 产出，注入引擎）─────────────
 
 export interface WeaponTierBase {
@@ -340,6 +396,9 @@ export interface HeroDef {
   startingWeapons: readonly { weaponId: WeaponId; tier: Tier }[];
 }
 export interface GameContent {
+  /** v4 过渡期成对提供。缺表时正式入口关闭局外成长。 */
+  metaUpgrades?: MetaUpgrades;
+  shardRules?: ShardRules;
   hero: HeroDef;
   weapons: WeaponTable;
   items: Record<ItemId, ItemDef>;
@@ -358,7 +417,8 @@ export interface InputFrame {
   dash: boolean;
 }
 
-export interface RunConfig {
+/** v4 三个加成字段省略时分别视为空对象、0、0。 */
+export interface RunConfig extends Partial<MetaBonuses> {
   /** uint32 */
   seed: number;
   /** 打到第几波结束；完整版 5，灰盒版 1 */
@@ -884,6 +944,9 @@ export interface UpgradeView {
   }[];
 }
 export interface ResultView {
+  /** v4 成对提供。旧引擎缺失时 app 不入账。 */
+  shardsEarned?: number;
+  shardBreakdown?: ShardBreakdown;
   outcome: "victory" | "gameover";
   waveReached: number;
   /** 战斗秒数，向下取整 */
@@ -958,7 +1021,7 @@ export interface StageRenderer {
 /** render/index.ts 必须导出名为 createRenderer 的此类型函数 */
 export type CreateRenderer = () => StageRenderer;
 
-export type UiCue = "click" | "denied";
+export type UiCue = "click" | "denied" | "meta_buy" | "meta_refund" | "shards_earned";
 export interface SoundPlayer {
   /** 在用户手势里调用，可重复调用 */
   unlock(): void;
@@ -976,6 +1039,10 @@ export interface AppSettings {
   followPointer: boolean;
 }
 export interface UiActions {
+  /** v4 在标题或结算页调用，返回是否成功。清档需 UI 二次确认。 */
+  buyMetaUpgrade?(id: MetaUpgradeId): boolean;
+  refundMeta?(): boolean;
+  clearMeta?(confirmed: boolean): boolean;
   /** 开始或重开；种子和 RunConfig 由 app 决定。战斗中重开须先 pause */
   startRun(): void;
   dispatch(command: Exclude<GameCommand, { type: "start_run" }>): CommandResult;
@@ -985,6 +1052,7 @@ export interface UiActions {
 }
 /** ui/index.ts 必须导出名为 GameUi、接收此属性的 React 组件 */
 export interface GameUiProps {
+  meta?: DeepReadonly<MetaView>;
   snapshot: DeepReadonly<UiSnapshot>;
   settings: Readonly<AppSettings>;
   actions: UiActions;
