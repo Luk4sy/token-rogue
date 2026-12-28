@@ -1409,3 +1409,120 @@ describe("v3 数据节点与 Gemini 双子（静默合成）", () => {
     player.destroy();
   });
 });
+
+describe("v4 局外成长提示音（静默 Mock）", () => {
+  const cues = ["meta_buy", "meta_refund", "shards_earned"] as const;
+
+  function setup() {
+    const mock = installFakeAudioContext();
+    const player = createSoundPlayer();
+    player.unlock();
+    const ctx = mock.latest();
+    function cue(name: Parameters<typeof player.playCue>[0]) {
+      const offset = ctx.oscillators.length;
+      player.playCue(name);
+      return ctx.oscillators.slice(offset);
+    }
+    return { player, ctx, cue };
+  }
+
+  test("购买上行、洗点回落、入账加速滚动，与拒绝音分开且走 UI 总线", () => {
+    const { player, ctx, cue } = setup();
+    const click = cue("click")[0]!;
+    const uiBus = [...[...click.outputs][0]!.outputs][0]!;
+    const buy = cue("meta_buy");
+    const refund = cue("meta_refund");
+    const shards = cue("shards_earned");
+    expect(buy.map((o) => o.initialFrequency())).toEqual([554.37, 1108.73]);
+    expect(refund.map((o) => o.initialFrequency())).toEqual([987.77, 493.88]);
+    expect(shards.map((o) => o.startedAt)).toEqual([0, 0.075, 0.135, 0.18, 0.215]);
+    expect(shards.map((o) => o.initialFrequency())).toEqual([784, 880, 987.77, 1174.66, 1567.98]);
+    for (const osc of [...buy, ...refund, ...shards]) {
+      expect([...osc.outputs][0]!.outputs.has(uiBus)).toBe(true);
+      expect(ctx.hasPathToDestination(osc)).toBe(true);
+    }
+    expect(cue("denied").map((o) => o.initialFrequency())).toEqual([210, 170]);
+    player.destroy();
+  });
+
+  test("购买和洗点独立去重，连续成功操作不被整局锁住", () => {
+    const { player, ctx, cue } = setup();
+    for (const name of ["meta_buy", "meta_refund"] as const) {
+      expect(cue(name)).toHaveLength(2);
+      expect(cue(name)).toHaveLength(0);
+    }
+    ctx.currentTime = 0.03;
+    expect(cue("meta_buy")).toHaveLength(0);
+    ctx.currentTime = 0.05;
+    expect(cue("meta_buy")).toHaveLength(2);
+    expect(cue("meta_refund")).toHaveLength(2);
+    player.destroy();
+  });
+
+  test("只由 UI 触发入账，同局跨暂停、洗点和延迟重复通知只响一次", () => {
+    const { player, ctx, cue } = setup();
+    player.handle([{ type: "phase_changed", from: "playing", to: "gameover" }]);
+    expect(ctx.oscillators).toHaveLength(0);
+    expect(cue("shards_earned")).toHaveLength(5);
+    ctx.currentTime = 5;
+    cue("meta_refund");
+    player.handle([{ type: "phase_changed", from: "playing", to: "paused" }]);
+    expect(cue("shards_earned")).toHaveLength(0);
+    player.handle([{ type: "run_started", runId: 2 }]);
+    expect(cue("shards_earned")).toHaveLength(5);
+    player.destroy();
+  });
+
+  test("重开取消已排程的成长声，保留点击声并重置三种提示", () => {
+    const { player, ctx, cue } = setup();
+    const old = cues.flatMap(cue);
+    const click = cue("click")[0]!;
+    ctx.currentTime = 0.01;
+    player.handle([{ type: "run_started", runId: 2 }]);
+    expect(old).toHaveLength(9);
+    expect(old.every((osc) => !ctx.hasPathToDestination(osc))).toBe(true);
+    expect(ctx.hasPathToDestination(click)).toBe(true);
+    expect(cues.map((name) => cue(name).length)).toEqual([2, 2, 5]);
+    player.destroy();
+  });
+
+  test("未解锁、静音与销毁时无声，解除静音不补播入账尾音或重复通知", () => {
+    const mock = installFakeAudioContext();
+    const player = createSoundPlayer();
+    for (const name of cues) player.playCue(name);
+    expect(mock.instances).toHaveLength(0);
+    player.unlock();
+    const ctx = mock.latest();
+    player.playCue("shards_earned");
+    expect(ctx.oscillators).toHaveLength(5);
+    ctx.currentTime = 0.02;
+    player.setMuted(true);
+    player.setMuted(false);
+    expect(ctx.oscillators.every((o) => !ctx.hasPathToDestination(o))).toBe(true);
+    player.setMuted(true);
+    player.handle([{ type: "run_started", runId: 3 }]);
+    for (const name of cues) player.playCue(name);
+    player.setMuted(false);
+    player.playCue("shards_earned");
+    expect(ctx.oscillators).toHaveLength(5);
+    player.playCue("meta_buy");
+    expect(ctx.oscillators).toHaveLength(7);
+    player.destroy();
+    for (const name of cues) player.playCue(name);
+    expect(ctx.oscillators).toHaveLength(7);
+    expect(ctx.oscillators.every((o) => !ctx.hasPathToDestination(o))).toBe(true);
+  });
+
+  test("胜利结算和高频操作共用 14 声部上限", () => {
+    const { player, ctx, cue } = setup();
+    player.handle([{ type: "phase_changed", from: "wave_sweep", to: "victory" }]);
+    expect(cue("shards_earned")).toHaveLength(5);
+    for (let i = 0; i < 200; i++) {
+      ctx.currentTime = i / 1000;
+      for (const name of cues) cue(name);
+    }
+    expect(ctx.oscillators.filter((osc) => osc.initialFrequency() === 1567.98)).toHaveLength(1);
+    expect(ctx.maxConcurrentOscillators()).toBeLessThanOrEqual(14);
+    player.destroy();
+  });
+});

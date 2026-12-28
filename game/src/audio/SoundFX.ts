@@ -67,7 +67,29 @@ const MOB_KILL_WEIGHT: Record<MobId, number> = {
   fat_slime: 3,
 };
 
-type VoiceChannel = "run" | "ui";
+type VoiceChannel = "run" | "ui" | "meta";
+type MetaCue = "meta_buy" | "meta_refund" | "shards_earned";
+
+// 只合并短时间内的同类重复通知，允许连续购买和立即洗点。
+const META_REPEAT_SEC = 0.04;
+const META_TONES: Record<MetaCue, readonly ToneSpec[]> = {
+  meta_buy: [
+    { freqStart: 554.37, freqEnd: 659.25, duration: 0.055, type: "triangle", volume: 0.075 },
+    { freqStart: 1108.73, duration: 0.115, delay: 0.04, type: "sine", volume: 0.09 },
+  ],
+  meta_refund: [
+    { freqStart: 987.77, freqEnd: 659.25, duration: 0.1, type: "sine", volume: 0.075 },
+    { freqStart: 493.88, freqEnd: 523.25, duration: 0.14, delay: 0.075, type: "sine", volume: 0.08 },
+  ],
+  // 固定四次加速跳动后收束，声部数与结晶数量无关。
+  shards_earned: [
+    { freqStart: 784, duration: 0.045, type: "triangle", volume: 0.052 },
+    { freqStart: 880, duration: 0.045, delay: 0.075, type: "triangle", volume: 0.055 },
+    { freqStart: 987.77, duration: 0.045, delay: 0.135, type: "triangle", volume: 0.058 },
+    { freqStart: 1174.66, duration: 0.045, delay: 0.18, type: "triangle", volume: 0.061 },
+    { freqStart: 1567.98, duration: 0.14, delay: 0.215, type: "sine", volume: 0.075 },
+  ],
+};
 
 interface ActiveVoice {
   osc: OscillatorNode;
@@ -114,6 +136,8 @@ export function createWebAudioSoundPlayer(): SoundPlayer {
   let masterGain: GainNode | null = null;
   let unlocked = false;
   let muted = false;
+  let settlementSeen = false;
+  const lastMetaTime = { meta_buy: -Infinity, meta_refund: -Infinity };
   let destroyed = false;
 
   /** 追踪活跃振荡器，用于优先级抢占、并发上限控制与重开/切波/暂停清场 */
@@ -253,7 +277,7 @@ export function createWebAudioSoundPlayer(): SoundPlayer {
     if (!allocateVoiceSlot(now, priority)) return;
 
     const channel = spec.channel ?? "run";
-    const targetBus = channel === "ui" ? uiBus : runBus;
+    const targetBus = channel === "run" ? runBus : uiBus;
     const start = now + Math.max(0, spec.delay ?? 0);
     const dur = Math.max(0.02, spec.duration);
     const attack = Math.min(spec.attack ?? 0.006, dur * 0.4);
@@ -288,6 +312,20 @@ export function createWebAudioSoundPlayer(): SoundPlayer {
     osc.start(start);
     osc.stop(stopTime);
     activeVoices.push(voice);
+  }
+
+  // 成长提示走 UI 总线，但重开或静音时应取消余下的滚动音，保留普通按钮声。
+  function stopMetaVoices() {
+    if (!ctx) return;
+    const now = ctx.currentTime;
+    activeVoices = activeVoices.filter((voice) => {
+      if (voice.channel !== "meta") return true;
+      voice.osc.onended = null;
+      voice.osc.stop(now);
+      voice.osc.disconnect();
+      voice.gain.disconnect();
+      return false;
+    });
   }
 
   /** 重开、切波或暂停时停止未开始的旧单局声部并快速淡出正在播放的旧单局声部，保留 UI 按钮声与静音设置 */
@@ -1152,6 +1190,7 @@ export function createWebAudioSoundPlayer(): SoundPlayer {
       if (destroyed) return;
       muted = nextMuted;
       applyMasterGain();
+      if (muted) stopMetaVoices();
     },
 
     handle(events: readonly GameEvent[]) {
@@ -1165,6 +1204,9 @@ export function createWebAudioSoundPlayer(): SoundPlayer {
         }
       }
       if (lastRunStartIndex !== -1) {
+        stopMetaVoices();
+        settlementSeen = false;
+        lastMetaTime.meta_buy = lastMetaTime.meta_refund = -Infinity;
         stopRunVoices();
         resetRunAudioState(true);
       }
@@ -1510,8 +1552,26 @@ export function createWebAudioSoundPlayer(): SoundPlayer {
     },
 
     playCue(cue: UiCue) {
-      if (destroyed || !unlocked || muted) return;
+      if (destroyed || !unlocked) return;
+      // v4 的 cue 不带 runId。静音时也消费结算通知，防止解除静音后重复入账提示。
+      if (cue === "shards_earned") {
+        if (settlementSeen) return;
+        settlementSeen = true;
+      }
+      if (muted) return;
       if (!ensureContext() || !ctx) return;
+
+      if (cue === "meta_buy" || cue === "meta_refund" || cue === "shards_earned") {
+        if (cue !== "shards_earned") {
+          const now = ctx.currentTime;
+          if (now - lastMetaTime[cue] < META_REPEAT_SEC) return;
+          lastMetaTime[cue] = now;
+        }
+        for (const tone of META_TONES[cue]) {
+          playTone({ ...tone, priority: PRIORITY_EVENT, channel: "meta" });
+        }
+        return;
+      }
 
       if (cue === "click") {
         playTone({
