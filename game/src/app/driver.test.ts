@@ -83,6 +83,43 @@ test("快照最高 15Hz；操作和阶段变化后立即更新", () => {
   expect(s.driver.getSnapshot().phase).toBe("paused");
 });
 
+test("节点激活和双子切态在渲染帧送达前已更新 HUD", () => {
+  for (const scene of ["koth", "gemini-cycle"] as const) {
+    const engine = createFakeEngine(scene);
+    const seen: string[] = [];
+    const driver = new GameDriver({
+      engine, takeInput: () => NO_INPUT,
+      onFrame({ events }) {
+        for (const event of events) {
+          if (event.type !== "boss_phase_changed" && event.type !== "node_spawned") continue;
+          seen.push(event.type === "node_spawned" ? "active" : event.to);
+          expect.soft(driver.getSnapshot().hud).toEqual(engine.getUiSnapshot().hud);
+        }
+      },
+    });
+    driver.dispatch({ type: "start_run", config: { ...config, lastWave: 5, seed: 3 } });
+    for (let tick = 0; tick <= (scene === "koth" ? 90 : 978); tick++) driver.frame(tick * STEP_MS);
+    expect(seen).toEqual(scene === "koth" ? ["active"] : ["god", "burnout", "normal"]);
+  }
+});
+
+test("一帧补三步时节点里程碑和占满只触发一次快照，普通事件不触发", () => {
+  const s = setup();
+  s.driver.dispatch({ type: "start_run", config });
+  s.driver.frame(0);
+  const read = vi.spyOn(s.engine, "getUiSnapshot");
+  const node = { nodeId: 1, x: 200, y: 300 };
+  vi.spyOn(s.engine, "step")
+    .mockReturnValueOnce([{ type: "node_progress", ...node, progress: 0.75, milestone: 75 }])
+    .mockReturnValueOnce([{ type: "node_captured", ...node, radius: 115, gold: 25, xp: 5, heal: 0, overclockSec: 6 }])
+    .mockReturnValue([{ type: "explosion", x: 300, y: 300, radius: 10 }]);
+  s.driver.frame(STEP_MS * 3);
+  expect(read).toHaveBeenCalledTimes(1);
+  expect(s.frames.at(-1)!.events.map(e => e.type)).toEqual(["node_progress", "node_captured", "explosion"]);
+  s.driver.frame(STEP_MS * 4);
+  expect(read).toHaveBeenCalledTimes(1);
+});
+
 test("隐藏时暂停，暂停中不推进且 alpha 不变", () => {
   const s = setup();
   s.driver.dispatch({ type: "start_run", config });

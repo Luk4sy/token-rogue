@@ -72,7 +72,11 @@ export class GameDriver {
     this.resync = false;
 
     this.sinceSnapshot += deltaMs;
-    if (this.sinceSnapshot >= SNAPSHOT_MS) this.refreshSnapshot();
+    // 双子切态和节点事件要与画面同帧；补步产生的事件合并读取一次，连续数值仍按 15Hz 更新。
+    if (this.sinceSnapshot >= SNAPSHOT_MS ||
+        this.pending.some(e => e.type === "boss_phase_changed" || e.type.startsWith("node_"))) {
+      this.refreshSnapshot();
+    }
 
     const events = this.pending;
     this.pending = [];
