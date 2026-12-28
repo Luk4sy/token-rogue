@@ -1524,18 +1524,63 @@ describe("v4 机房改造", () => {
     expect(cue).not.toHaveBeenCalled();
   });
 
-  test.each(["victory", "gameover"] as const)("%s 展示八项明细和余额，键盘可进入机房，不重复发结算音", phase => {
-    vi.useFakeTimers();
-    const { actions, cue, startRun } = makeActions();
-    const snapshot = makeSnapshot({ phase, result: {
+  function resultSnapshot(phase: "victory" | "gameover", runId = 1) {
+    return makeSnapshot({ phase, runId, result: {
       outcome: phase, waveReached: 5, secondsPlayed: 120, kills: 150, goldCollected: 20, level: 6,
       dashCount: 9, topWeapon: null, killedBy: null, clearReason: null, shardsEarned: 96,
       shardBreakdown: { waves: 50, kills: 10, nodes: 12, grok: 0, gemini: 0, gpt: 0, victory: 0, bonus: 24 },
     } });
+  }
+
+  test.each(["victory", "gameover"] as const)("%s 产出与入账分开显示，仅跟随本局五态，不发结算音", phase => {
+    vi.useFakeTimers();
+    const { actions, cue } = makeActions();
+    const view = (settlement?: MetaView["settlement"], runId = 1) => (
+      <GameUi snapshot={resultSnapshot(phase, runId)} settings={defaultSettings}
+        actions={actions} meta={{ ...makeMeta(), settlement }} />
+    );
+    const { rerender } = render(view());
+    act(() => vi.advanceTimersByTime(600));
+    const status = () => screen.getByTestId("shard-settlement").textContent;
+    expect(status()).toBe("入账状态未确认");
+    for (const [state, label] of [
+      ["pending", "入账处理中"],
+      ["session", "仅本页有效，未保存"],
+      ["credited", "已到账并保存"],
+      ["cleared", "已清档"],
+      ["failed", "入账失败"],
+    ] as const) {
+      rerender(view({ runId: 1, status: state }));
+      expect(status()).toBe(label);
+      expect(screen.getByText("本局产出 96 算力结晶")).toBeTruthy();
+    }
+    rerender(<GameUi snapshot={makeSnapshot({ runId: 2 })} settings={defaultSettings}
+      actions={actions} meta={{ ...makeMeta(), settlement: { runId: 1, status: "credited" } }} />);
+    expect(screen.queryByTestId("shard-settlement")).toBeNull();
+    rerender(view({ runId: 1, status: "credited" }, 2));
+    act(() => vi.advanceTimersByTime(600));
+    expect(status()).toBe("入账状态未确认");
+    rerender(view({ runId: 2, status: "pending" }, 2));
+    expect(status()).toBe("入账处理中");
+    rerender(view({ runId: 1, status: "credited" }, 2));
+    expect(status()).toBe("入账处理中");
+    rerender(view({ runId: 2, status: "credited" }, 2));
+    expect(status()).toBe("已到账并保存");
+    rerender(view({ runId: 1, status: "failed" }, 2));
+    expect(status()).toBe("已到账并保存");
+    rerender(view(undefined, 2));
+    expect(status()).toBe("入账状态未确认");
+    expect(cue).not.toHaveBeenCalled();
+  });
+
+  test.each(["victory", "gameover"] as const)("%s 展示八项明细和余额，键盘可进入机房，不重复发结算音", phase => {
+    vi.useFakeTimers();
+    const { actions, cue, startRun } = makeActions();
+    const snapshot = resultSnapshot(phase);
     render(<GameUi snapshot={snapshot} settings={defaultSettings} actions={actions} meta={makeMeta()} />);
     act(() => vi.advanceTimersByTime(600));
     const details = screen.getByRole("region", { name: "本局结晶明细" });
-    expect(details.textContent).toContain("本局算力结晶 +96");
+    expect(details.textContent).toContain("本局产出 96 算力结晶");
     expect(details.textContent).toContain("回流加成 +24");
     expect(details.querySelectorAll("b")).toHaveLength(8);
     expect(cue).not.toHaveBeenCalled();

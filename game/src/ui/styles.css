@@ -2370,6 +2370,17 @@
   border-radius: 8px;
   padding: 12px;
 }
+.ui-shard-heading {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 4px 12px;
+  flex-wrap: wrap;
+}
+.ui-shard-heading [role="status"] { color: #cbe3f5; font-size: 13px; }
+.ui-shard-heading [data-status="credited"] { color: #67e8f9; }
+.ui-shard-heading [data-status="session"] { color: #fde68a; }
+.ui-shard-heading [data-status="failed"] { color: #fda4af; }
 .ui-shard-grid {
   display: grid;
   grid-template-columns: repeat(4, minmax(0, 1fr));
@@ -2407,4 +2418,8 @@
 @media (max-width: 490px) {
   .ui-meta-grid { grid-template-columns: 1fr; }
   .ui-meta-header { flex-wrap: wrap; }
+}
+@media (max-width: 490px) and (min-height: 621px) {
+  .ui-result-overlay:has(.has-meta) { padding: 10px; }
+  .ui-result-card.has-meta { padding: 16px; gap: 9px; }
 }

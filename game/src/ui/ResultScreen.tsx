@@ -1,5 +1,5 @@
-import { type FC, type KeyboardEvent, useEffect, useRef } from "react";
-import type { DeepReadonly, ResultView, GameUiProps, UiActions } from "../contract/types";
+import { type FC, type KeyboardEvent, useEffect, useRef, useState } from "react";
+import type { DeepReadonly, GameUiProps, MetaView, ResultView, UiActions } from "../contract/types";
 import { formatDuration } from "./labels";
 import { PageBackdrop } from "./PageBackdrop";
 import { MetaEntry } from "./MetaRoom";
@@ -10,13 +10,30 @@ const rewardLabels = {
   gpt: "GPT", victory: "通关", bonus: "回流加成",
 } as const;
 
+const settlementLabels: Record<NonNullable<MetaView["settlement"]>["status"], string> = {
+  pending: "入账处理中",
+  credited: "已到账并保存",
+  session: "仅本页有效，未保存",
+  failed: "入账失败",
+  cleared: "已清档",
+};
+
 interface ResultScreenProps {
+  runId?: number;
   result: DeepReadonly<ResultView>;
   actions: UiActions;
   meta?: GameUiProps["meta"];
 }
 
-export const ResultScreen: FC<ResultScreenProps> = ({ result, actions, meta }) => {
+export const ResultScreen: FC<ResultScreenProps> = ({ runId, result, actions, meta }) => {
+  // 旧局事务可以迟到，不能从余额或产出推断本局已到账。
+  const incoming = meta?.settlement;
+  const [lastMatch, setLastMatch] = useState<MetaView["settlement"]>();
+  useEffect(() => {
+    if (!incoming || incoming.runId === runId) setLastMatch(incoming);
+  }, [incoming, runId]);
+  const current = incoming && incoming.runId !== runId ? lastMatch : incoming;
+  const settlement = current && current.runId === runId ? current.status : undefined;
   const restartRef = useRef<HTMLButtonElement>(null);
   // 记录结算页挂载后新按下的 Enter / Space：此前一直按住的键必须松开再重新按下才算确认重开
   const freshKeyDownRef = useRef<Set<string>>(new Set());
@@ -149,9 +166,14 @@ export const ResultScreen: FC<ResultScreenProps> = ({ result, actions, meta }) =
           </div>
         </dl>
 
-        {meta && result.shardsEarned != null && (
+        {result.shardsEarned != null && (
           <section className="ui-shards" aria-label="本局结晶明细">
-            <strong>本局算力结晶 +{result.shardsEarned}</strong>
+            <div className="ui-shard-heading">
+              <strong>本局产出 {result.shardsEarned} 算力结晶</strong>
+              <span role="status" data-testid="shard-settlement" data-status={settlement}>
+                {settlement ? settlementLabels[settlement] : "入账状态未确认"}
+              </span>
+            </div>
             {result.shardBreakdown && (
               <div className="ui-shard-grid">
                 {(Object.keys(rewardLabels) as (keyof typeof rewardLabels)[]).map(key => (
