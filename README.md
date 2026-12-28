@@ -1,6 +1,6 @@
 <div align="center">
 
-<img src="game/public/assets/pages/title_bg.webp" alt="Token Rogue：国模战斗爽 封面" width="100%" />
+<img src="docs/media/logo-square.jpg" alt="Token Rogue：国模战斗爽 Logo" width="400" />
 
 # Token Rogue：国模战斗爽
 
@@ -72,7 +72,7 @@
   </tr>
   <tr>
     <td align="center" width="50%">
-      <img src="docs/media/shot-shop.webp" alt="深海机柜风波间商店" width="100%" /><br />
+      <img src="docs/media/shot-shop.png" alt="深海机柜风波间商店" width="100%" /><br />
       <strong>深海机柜风波间商店</strong><br />
       <sub>3 格货架、6 槽武器同阶 2 合 1 升星、满槽直购自动合并与 6 项直白属性</sub>
     </td>
@@ -176,7 +176,7 @@ token-rogue/
 │   ├── superpowers/specs/          # 玩法规则与数值 Spec（唯一规则基准）
 │   ├── contract/engine-contract.md # 引擎接口契约 v2（已冻结）
 │   ├── design/                     # 美术总清单、大地图方案
-│   ├── media/                      # README 展示用轻量 WebP 实机截图与角色卡
+│   ├── media/                      # README 展示用 Logo、轻量实机截图与角色卡
 │   ├── research/                   # 难度曲线、五波数值校准记录
 │   └── tasks/                      # 各阶段工程与美术任务单
 ├── concepts/                       # 角色设定、原画草图、导出脚本与验收对比图
