@@ -1,3 +1,4 @@
+import { TwinPhase } from "./twinPhase";
 import { Container, Graphics, type Sprite } from "pixi.js";
 import type { DeepReadonly, EnemyState, RenderFrame } from "../contract/types";
 import { BossFx, WAKE_STEP } from "./bossFx";
@@ -21,6 +22,7 @@ export const FIRST_FALL = 0.6;
 /** 一只双子连同它自己的判定圈、掌心星光。 */
 class Seat {
   readonly rig: TwinRig;
+  readonly phase = new TwinPhase();
   readonly ring = new Graphics();
   live: DeepReadonly<EnemyState> | null = null;
   lit = 0;
@@ -34,6 +36,8 @@ class Seat {
     readonly glow: Sprite | null,
   ) {
     this.rig = new TwinRig(atlas, index);
+    this.rig.view.addChild(this.phase.view);
+    this.phase.reset();
     this.ring.visible = false;
     if (glow) glow.visible = false;
   }
@@ -84,6 +88,7 @@ export class Twins {
     this.bits.reset();
     this.fx?.reset();
     for (const seat of this.seats) {
+      seat.phase.reset();
       seat.live = null;
       seat.lit = 0;
       seat.action = "move";
@@ -112,6 +117,7 @@ export class Twins {
           y = e.prevY + (e.y - e.prevY) * alpha;
         if (seat.live?.id !== e.id) {
           const fresh = news.some((v) => v.type === "enemy_spawned" && v.id === e.id);
+          seat.phase.reset();
           rig.begin(e.id, x, y, e.hp <= e.maxHp / 2, fresh);
           seat.action = "move";
           if (fresh) this.fx?.land(x, y, 0.85);
@@ -121,10 +127,13 @@ export class Twins {
         const fired = news.some((v) => v.type === "enemy_fired" && v.id === e.id);
         if (fired) rig.fire();
         const crossed = rig.update(e, x, y, dt, playerX);
+        seat.phase.update(e, dt, news.some(v => v.type === "boss_phase_changed" &&
+          v.enemyId === e.enemyId && v.from !== v.to && v.to === e.bossPhase));
         if (fired) this.fx?.flare(rig.palm.x, rig.palm.y, Math.atan2(playerY - y, playerX - x));
         this.trail(seat, e, x, y);
         if (crossed) this.shatter(rig);
       } else if (seat.live) {
+        seat.phase.reset();
         if (news.some((v) => v.type === "enemy_killed" && v.id === seat.live!.id)) {
           rig.die();
           const size = this.fallen++ ? 1 : FIRST_FALL;

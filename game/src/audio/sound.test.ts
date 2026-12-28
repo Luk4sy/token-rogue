@@ -1260,3 +1260,152 @@ describe("SoundPlayer（完整 5 波合成音效）", () => {
     }).not.toThrow();
   });
 });
+
+describe("v3 数据节点与 Gemini 双子（静默合成）", () => {
+  const node = { nodeId: 3, x: 500, y: 420 };
+  const warned: GameEvent = { type: "node_warned", ...node, radius: 115, warningSec: 1.5 };
+  const spawned: GameEvent = { type: "node_spawned", ...node, radius: 115, activeSec: 22 };
+  const progress = (milestone: 25 | 50 | 75): GameEvent =>
+    ({ type: "node_progress", ...node, milestone, progress: milestone / 100 });
+  const left: GameEvent = { type: "node_left", ...node, progress: 0.5 };
+  const expired: GameEvent = { type: "node_expired", ...node };
+  const captured: GameEvent = {
+    type: "node_captured", ...node, radius: 115, gold: 25, xp: 6, heal: 10, overclockSec: 6,
+  };
+  const phase = (to: "normal" | "god" | "burnout"): GameEvent => ({
+    type: "boss_phase_changed", enemyId: "gemini_twin", to,
+    from: to === "god" ? "normal" : to === "burnout" ? "god" : "burnout",
+    durationSec: to === "god" ? 6 : to === "burnout" ? 5.5 : 3,
+    damageTakenMul: to === "god" ? 0 : to === "burnout" ? 1.5 : 1,
+  });
+  const target = { id: 4, enemyId: "gemini_twin", x: 200, y: 300, weaponId: "whale_gun" } as const;
+  const immune: GameEvent = { type: "enemy_immune", ...target };
+  const hit: GameEvent = { type: "enemy_hit", ...target, tier: 1, crit: false, damage: 18 };
+  const vulnerable: GameEvent = { ...hit, vulnerable: true, damage: 27 };
+
+  function setup() {
+    const mock = installFakeAudioContext();
+    const player = createSoundPlayer();
+    player.unlock();
+    const ctx = mock.latest();
+    function play(...events: GameEvent[]) {
+      const before = ctx.oscillators.length;
+      player.handle(events);
+      return ctx.oscillators.slice(before);
+    }
+    const frequencies = (...events: GameEvent[]) => play(...events).map((osc) => osc.initialFrequency());
+    return { player, ctx, play, frequencies };
+  }
+
+  test("定位双脉冲、三声激活、三级递升和独立占满和弦", () => {
+    const { player, ctx, frequencies } = setup();
+    expect(frequencies(warned)).toEqual([660, 880]);
+    ctx.currentTime = 1.5;
+    expect(frequencies(spawned)).toEqual([783.99, 1174.66, 1567.98]);
+    for (const milestone of [25, 50, 75] as const) {
+      ctx.currentTime += 1.25;
+      expect(frequencies(progress(milestone))).toEqual(
+        { 25: [587.33, 880], 50: [739.99, 1108.73], 75: [880, 1318.51] }[milestone],
+      );
+    }
+    ctx.currentTime += 1.25;
+    const chord = frequencies(progress(75), captured);
+    expect(chord).toEqual([587.33, 739.99, 880, 1174.66]);
+    expect(frequencies({ type: "level_gained", level: 2 })).not.toEqual(chord);
+    player.destroy();
+  });
+
+  test("离圈限频，超时两声与同批、相邻帧受伤互斥", () => {
+    const { player, ctx, play, frequencies } = setup();
+    const hurt: GameEvent = { type: "player_hit", damage: 8, hp: 72, x: 100, y: 100 };
+    expect(frequencies(left)).toEqual([540]);
+    ctx.currentTime = 0.2;
+    expect(play(left)).toHaveLength(0);
+    ctx.currentTime = 0.3;
+    const tail = play(expired);
+    expect(tail.map((osc) => osc.initialFrequency())).toEqual([587.33, 440]);
+    ctx.currentTime += 0.02;
+    expect(frequencies(left, expired, hurt)).toEqual([165, 108, 340]);
+    expect(ctx.hasPathToDestination(tail[1]!)).toBe(false);
+    ctx.currentTime += 0.05;
+    expect(play(expired, left)).toHaveLength(0);
+    ctx.currentTime += 0.25;
+    expect(frequencies(left)).toEqual([540]);
+    player.destroy();
+  });
+
+  test("双子共享一次切态，成神三层升调、过载三层降调、常规轻复位", () => {
+    const { player, play } = setup();
+    const god = play(phase("god"), phase("god"));
+    expect(god.map((o) => o.frequency.value)).toEqual([440, 739.99, 1479.98]);
+    expect(god.every((o) => o.frequency.value > o.initialFrequency())).toBe(true);
+    const burnout = play(phase("burnout"));
+    expect(burnout.map((o) => o.frequency.value)).toEqual([160, 130, 783.99]);
+    expect(burnout.every((o) => o.frequency.value < o.initialFrequency())).toBe(true);
+    expect(play(phase("normal"))).toHaveLength(1);
+    player.destroy();
+  });
+
+  test("双子格挡全局节流，密集易伤命中保留原声并只加一层破甲", () => {
+    const { player, ctx, frequencies } = setup();
+    expect(frequencies(immune, { ...immune, id: 5 })).toEqual([1480, 2280]);
+    ctx.currentTime = 0.13;
+    expect(frequencies(immune)).toEqual([]);
+    ctx.currentTime = 0.15;
+    expect(frequencies(immune)).toEqual([1480, 2280]);
+    ctx.currentTime = 1;
+    expect(frequencies(hit)).toEqual([520]);
+    ctx.currentTime += 0.1;
+    expect(frequencies(hit, vulnerable, vulnerable)).toEqual([520, 1760]);
+    ctx.currentTime += 0.05;
+    expect(frequencies(vulnerable)).toEqual([520]);
+    ctx.currentTime += 0.1;
+    const mixed = frequencies({ ...vulnerable, crit: true }, vulnerable);
+    expect(mixed[0]).toBe(620);
+    expect(mixed.filter((hz) => hz === 1760)).toHaveLength(1);
+    expect(mixed).toContain(520);
+    player.destroy();
+  });
+
+  test("高频事件风暴下战斗声部不超过 8，含切态和奖励不超过 14", () => {
+    const { player, ctx } = setup();
+    const burst = Array.from({ length: 50 }, () => [immune, vulnerable, fireEvent()]).flat();
+    for (let i = 0; i < 120; i++) {
+      ctx.currentTime = i / 60;
+      player.handle(burst);
+    }
+    expect(ctx.maxConcurrentOscillators()).toBeLessThanOrEqual(8);
+    ctx.currentTime = 3;
+    player.handle([phase("god"), captured, ...burst]);
+    expect(ctx.maxConcurrentOscillators()).toBeLessThanOrEqual(14);
+    player.destroy();
+  });
+
+  test.each(["paused", "run_started"])("%s 清尾、丢弃旧批次并重置格挡、离圈和破甲计时", (kind) => {
+    const { player, ctx, play, frequencies } = setup();
+    const reset: GameEvent = kind === "paused"
+      ? { type: "phase_changed", from: "playing", to: "paused" }
+      : { type: "run_started", runId: 2 };
+    const old = play(left, immune, vulnerable);
+    expect(old).toHaveLength(5);
+    ctx.currentTime = 0.001;
+    expect(play(captured, reset)).toHaveLength(0);
+    expect(ctx.hasPathToDestination(old.at(-1)!)).toBe(false);
+    if (kind === "paused") play({ type: "phase_changed", from: "paused", to: "playing" });
+    expect(frequencies(left, immune, vulnerable)).toEqual([540, 1480, 2280, 520, 1760]);
+    player.destroy();
+  });
+
+  test("静音跨重开保持，新事件均不创建振荡器，解除后无旧事件补播", () => {
+    const { player, play, frequencies } = setup();
+    player.setMuted(true);
+    play({ type: "run_started", runId: 2 });
+    for (const event of [warned, spawned, progress(25), left, expired, captured,
+      phase("god"), phase("burnout"), phase("normal"), immune, vulnerable]) {
+      expect(play(event)).toHaveLength(0);
+    }
+    player.setMuted(false);
+    expect(frequencies(immune)).toEqual([1480, 2280]);
+    player.destroy();
+  });
+});

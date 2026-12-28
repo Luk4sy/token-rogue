@@ -88,7 +88,7 @@ export function ensureDamageFont(): void {
       fill: 0xffffff,
       stroke: { color: 0x07101f, width: 5, join: "round" },
     },
-    chars: [["0", "9"], ["!", "!"], ["-", "-"], ["+", "+"]],
+    chars: [["0", "9"], ["!", "!"], ["-", "-"], ["+", "+"], "免疫"],
     resolution: 2,
     padding: 4,
   });

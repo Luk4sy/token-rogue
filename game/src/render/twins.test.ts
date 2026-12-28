@@ -395,3 +395,40 @@ describe("两只叠在一起", () => {
     expect(w.twins.seats.map((s) => s.lit)).toEqual([1, 1]);
   });
 });
+
+it("仅凭快照恢复聚能、成神与半血歇菜，暂停冻结，重开清除切态脉冲", () => {
+  const { gold, pink, state, show, a, b, twins } = world({ hp: 50 });
+  const phase = twins.seats[0].phase.view;
+  gold.phaseCharging = true;
+  show();
+  expect(phase.visible).toBe(true);
+  gold.phaseCharging = false;
+  gold.bossPhase = "god";
+  pink.invulnerable = true;
+  show();
+  expect(phase.getLocalBounds().width).toBeGreaterThan(150);
+  expect(twins.seats[1].phase.view.visible).toBe(true);
+  expect(a.half).toBe(true);
+  gold.bossPhase = "burnout";
+  gold.shotCooldownTicks = 5;
+  pink.invulnerable = false;
+  pink.damageTakenMul = 1.5;
+  show(0);
+  expect(a.windup).toBe(0);
+  expect(a.half && a.figure.tired && b.figure.tired).toBe(true);
+  expect(a.figure.blades[0]!.node.alpha).toBeLessThan(1);
+  expect(phase.getLocalBounds().maxY).toBeLessThan(-60);
+  gold.bossPhase = "normal";
+  show(0, [{ type: "boss_phase_changed", enemyId: "gemini_twin", from: "burnout", to: "normal",
+    durationSec: 3, damageTakenMul: 1 }]);
+  const width = phase.getLocalBounds().width;
+  expect(width).toBeGreaterThan(0);
+  state.phase = "paused";
+  show(50);
+  expect(phase.getLocalBounds().width).toBe(width);
+  state.runId++;
+  state.phase = "playing";
+  show();
+  expect(phase.visible).toBe(false);
+  expect(a.figure.blades[0]!.node.alpha).toBe(1);
+});

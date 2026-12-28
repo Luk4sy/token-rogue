@@ -1,3 +1,4 @@
+import { exhausted } from "./twinPhase";
 import { Container, Graphics, MeshPlane } from "pixi.js";
 import type { DeepReadonly, EnemyState } from "../contract/types";
 import { approach, Bone, type Box, turn } from "./grokRig";
@@ -111,6 +112,8 @@ class Figure {
     if (face) this.face.wear(`${this.name}_${face}`);
   }
 
+  tired = false;
+
   pose({ bob, lag, hurt, clock, live }: Sway) {
     const s = this.shape,
       { b, pairs } = this;
@@ -121,6 +124,11 @@ class Figure {
       const a = (i - 3) * s.spread;
       // 每枚各自上下浮，像挂在水里。
       const drift = 5 * wave(0.0031, i * 0.9);
+      blade.node.alpha = this.tired ? 0.5 : 1;
+      if (this.tired) {
+        blade.put((i-3)*70, -65+drift+Math.abs(i-3)*18, 180-a*0.28, s.bladeW, s.bladeH);
+        return;
+      }
       blade.put(
         Math.sin(a * RAD) * s.rx + 0.8 * lag, -174 + dy - (s.ry + drift) * Math.cos(a * RAD), a + 4 * wave(0.0023, i * 1.7), s.bladeW, s.bladeH,
       );
@@ -265,6 +273,7 @@ export class TwinRig {
     Object.assign(this, { id, x, y, mode: "stand", clock: fresh ? 0 : POSE_MS, dying: -1, leaving: -1, aiming: false });
     this.nudge = this.since = this.dazed = this.windup = this.hurtMs = this.recoil = this.lag = this.angle = 0;
     this.jolt.value = this.jolt.speed = 0;
+    this.figure.tired = false;
     this.figure.shape = { ...(fresh ? TWIN_SHAPES.aim : TWIN_SHAPES.glide) };
     this.half = !half;
     this.crack(half);
@@ -301,7 +310,7 @@ export class TwinRig {
 
   /** 身体现在的外框，相对圆心。 */
   get box(): Box {
-    if (this.mode !== "dash") return this.aiming ? AIM_BOX : STAND_BOX;
+    if (this.mode !== "dash") return this.aiming || this.figure.tired ? AIM_BOX : STAND_BOX;
     const [l, t, r, b] = DASH_BOX;
     const corners = [[l, t], [r, t], [l, b], [r, b]].map(([x, y]) => turn(0, 0, this.angle / RAD, x! * this.face, y!));
     const xs = corners.map((p) => p.x),
@@ -341,7 +350,8 @@ export class TwinRig {
       this.since = 0;
     } else this.since += dt;
     this.aiming = aiming;
-    this.windup = isEnemyPreFiring(e) ? 1 - (e.shotCooldownTicks - 1) / PRE_FIRE_WINDUP_TICKS : 0;
+    this.figure.tired = exhausted(e);
+    this.windup = !this.figure.tired && isEnemyPreFiring(e) ? 1 - (e.shotCooldownTicks - 1) / PRE_FIRE_WINDUP_TICKS : 0;
 
     // 抱袖和飞扑看着对方，平时看着主角；正上正下时保持原样，不来回翻。
     const locked = aiming || mode === "dash";
@@ -359,7 +369,8 @@ export class TwinRig {
     if (dt) this.lag = approach(this.lag, mode === "dash" ? 0 : Math.max(-9, Math.min(9, ((-dx * this.face) / dt) * 80)), dt, 160);
 
     const { figure } = this;
-    if (aiming) figure.settle(TWIN_SHAPES.aim, dt, 55);
+    if (figure.tired) figure.shape = { ...TWIN_SHAPES.aim, tilt: -12 };
+    else if (aiming) figure.settle(TWIN_SHAPES.aim, dt, 55);
     else if (this.windup || this.recoil) figure.settle(TWIN_SHAPES.fire, dt, 45);
     else if (this.clock < POSE_MS || this.dazed) figure.settle(TWIN_SHAPES.stand, dt, 50);
     else figure.settle(TWIN_SHAPES.glide, dt, 80);
@@ -388,7 +399,7 @@ export class TwinRig {
     body.rotation = 0;
     let sunk = 0;
     if (mode === "stand") {
-      figure.look(this.hurtMs > 0 ? "hurt" : this.dazed ? "shock" : this.half || this.aiming ? "focus" : null);
+      figure.look(this.hurtMs > 0 ? "hurt" : this.dazed || figure.tired ? "shock" : this.half || this.aiming ? "focus" : null);
       const live = this.aiming ? 0.35 : 1;
       figure.pose({
         // 两只错开半拍，不会一起上下。

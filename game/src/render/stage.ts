@@ -1,3 +1,4 @@
+import { NodeFx } from "./nodeFx";
 import { Ambient } from "./ambient";
 import { Aquarium, orbScale } from "./aquarium";
 import { BossFx } from "./bossFx";
@@ -182,6 +183,7 @@ export function createPixiStage(options: PixiStageOptions = {}): StageRenderer {
   const fx = new FxSystem();
   const camera = new Camera();
   let lights: BossLights | null = null;
+  let nodes: NodeFx | null = null;
   let arrows: BossArrows | null = null;
 
   let floorLayer: Aquarium | null = null;
@@ -969,6 +971,9 @@ export function createPixiStage(options: PixiStageOptions = {}): StageRenderer {
         label.tint = 0xffd23f;
         // 弹过头再缩回来，约 0.2 秒站稳。
         label.scale.set(0.9 * (1 - Math.exp(-item.ageMs / 75) * Math.cos(item.ageMs * 0.03)));
+      } else if (item.kind === "immune" || item.kind === "heal" || item.kind === "break") {
+        label.tint = item.kind === "immune" ? 0xa6bbd1 : item.kind === "heal" ? 0x86efac : 0x67e8f9;
+        label.scale.set((item.kind === "immune" ? 0.51 : 0.82) * pop);
       } else if (item.kind === "player_hit") {
         label.tint = 0xfb7185;
         label.scale.set(0.84 * pop);
@@ -1036,6 +1041,9 @@ export function createPixiStage(options: PixiStageOptions = {}): StageRenderer {
       if (textures.ambient) ambient = new Ambient(textures.ambient, textures.aquarium);
       lights = new BossLights(textures.aquarium, textures.bossFx);
       arrows = new BossArrows(textures.aquarium.textures.arrow ?? null);
+
+      nodes = new NodeFx(textures.aquarium.textures.arrow ?? null);
+      arrows.view.addChildAt(nodes.edge, 0);
 
       // 2. 地面红叉刷怪预警 / Grok 与 Gemini 冲锋换位预警线
       const telegraphLayer = new Container();
@@ -1187,8 +1195,10 @@ export function createPixiStage(options: PixiStageOptions = {}): StageRenderer {
         ...(ambient ? [ambient.view] : []),
         lights.walls,
         lights.edge,
+        nodes.ground,
         ...(spirit ? [spirit.view] : []),
         footLayer,
+        nodes.aura,
         telegraphLayer,
         pickupLayer,
         turretLayer,
@@ -1238,6 +1248,7 @@ export function createPixiStage(options: PixiStageOptions = {}): StageRenderer {
       floorLayer?.update(frame, camera);
       lights?.update(frame, camera);
       ambient?.update(frame, camera, lights?.amount ?? 0);
+      nodes?.update(frame, camera, playerX, playerY);
       renderTelegraphs(state);
       renderPickups(state, alpha, playerX, playerY);
       renderTurrets(state, alpha);
@@ -1309,6 +1320,7 @@ export function createPixiStage(options: PixiStageOptions = {}): StageRenderer {
       floorLayer = null;
       ambient = null;
       lights = null;
+      nodes = null;
       arrows = null;
       arenaRoot = null;
       arenaMask = null;

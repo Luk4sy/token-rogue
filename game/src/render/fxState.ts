@@ -22,7 +22,7 @@ export interface FxParticle {
   shape: "dot" | "diamond";
 }
 
-export type FloatingTextKind = "normal" | "crit" | "player_hit";
+export type FloatingTextKind = "normal" | "crit" | "player_hit" | "immune" | "heal" | "break";
 
 export interface FxFloatingText {
   active: boolean;
@@ -266,7 +266,20 @@ export class FxSystem {
           this.bumpShake(3.2);
           break;
         }
+        case "node_captured":
+          if (ev.heal > 0) this.spawnFloatingText(playerX, playerY - 68, `+${ev.heal}`, "heal");
+          break;
+        case "enemy_immune":
+          this.spawnFloatingText(ev.x, ev.y - (this.drawnTop(ev.enemyId, ev.id) ?? 90) - 12, "免疫", "immune");
+          break;
         case "enemy_hit": {
+          if (ev.vulnerable) {
+            // 引擎已乘过易伤倍率，保留实际伤害与暴击标记。
+            for (let i = 0; i < 6; i++) {
+              const a = Math.PI * (i + 0.25) / 3;
+              this.spawnParticle(ev.x, ev.y, 190 * Math.cos(a), 190 * Math.sin(a), 210, 6, 0x67e8f9, "diamond");
+            }
+          }
           this.enemyFlashMs.set(ev.id, 95);
           const stagger = this.nextEnemyTextStagger(ev.id);
           const textX = ev.x + stagger.offsetX + (Math.random() - 0.5) * 6;
@@ -278,7 +291,7 @@ export class FxSystem {
             textX,
             textY,
             ev.crit ? `${ev.damage}!` : `${ev.damage}`,
-            ev.crit ? "crit" : "normal",
+            ev.crit ? "crit" : ev.vulnerable ? "break" : "normal",
             stagger.driftVx,
           );
           const wet = ev.crit ? this.wetHits.size > 0 : this.wetHits.has(ev.weaponId);
