@@ -10,12 +10,13 @@ import { MetaEntry } from "./MetaRoom";
 import { UiIcon } from "./UiIcon";
 
 interface TitleScreenProps {
+  lastWave?: number;
   settings: Readonly<AppSettings>;
   actions: UiActions;
   meta?: GameUiProps["meta"];
 }
 
-export const TitleScreen: FC<TitleScreenProps> = ({ settings, actions, meta }) => {
+export const TitleScreen: FC<TitleScreenProps> = ({ settings, actions, meta, lastWave }) => {
   const startRef = useRef<HTMLButtonElement>(null);
   const [bgStatus, setBgStatus] = useState<BackdropStatus>(() =>
     isBackdropLoaded("title") ? "cached" : "loading",
@@ -72,7 +73,7 @@ export const TitleScreen: FC<TitleScreenProps> = ({ settings, actions, meta }) =
         <div className="ui-title-panel">
           <div className="ui-modal ui-title-card" data-testid="title-card">
             <div className="ui-badge-row">
-              <span className="ui-pill ui-pill-accent">5 波生存挑战</span>
+              <span className="ui-pill ui-pill-accent">{lastWave ? `${lastWave} 波` : ""}生存挑战</span>
               <span className="ui-pill">纯走位自动割草</span>
             </div>
             <p className="ui-title-sub">DeepSeek 算力突围 · 波次清怪与商店合武</p>

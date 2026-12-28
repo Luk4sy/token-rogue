@@ -8,7 +8,7 @@ import { ResultScreen } from "./ResultScreen";
 import { ShopScreen } from "./ShopScreen";
 import { TitleScreen } from "./TitleScreen";
 import { preloadIconAtlas } from "./UiIcon";
-import { BOSS_PHASE_ALERT_TEXT, NODE_ALERT_TEXT, resolveBossPhase, WAVE_BANNER_TEXT } from "./labels";
+import { BOSS_PHASE_ALERT_TEXT, NODE_ALERT_TEXT, resolveBossPhase, waveBannerText } from "./labels";
 import "./styles.css";
 
 const WAVE_BANNER_MS = 1500;
@@ -17,7 +17,9 @@ const GAMEOVER_HOLD_MS = 600;
 
 export const GameUi: FC<GameUiProps> = ({ snapshot, settings, actions, meta }) => {
   const { phase, runId } = snapshot;
-  const wave = snapshot.hud.wave;
+  const { wave, lastWave } = snapshot.hud;
+  const bannerText = waveBannerText(snapshot.hud);
+  const gptPhase = snapshot.hud.bosses.find(b => b.enemyId === "gpt_boss")?.gptPhase;
 
   const geminiBoss = snapshot.hud.bosses.find((b) => b.enemyId === "gemini_twin");
   const geminiPhase = geminiBoss ? resolveBossPhase(geminiBoss) : "normal";
@@ -49,23 +51,22 @@ export const GameUi: FC<GameUiProps> = ({ snapshot, settings, actions, meta }) =
       setWaveBanner(null);
       return;
     }
-    const key = `${runId}:${wave}`;
+    const key = `${runId}:${wave}:${bannerText}`;
     if (lastBannerKeyRef.current === key) return;
     lastBannerKeyRef.current = key;
-    const text = WAVE_BANNER_TEXT[wave];
-    if (!text) return;
-    setWaveBanner({ wave, text });
+    setWaveBanner(bannerText ? { wave, text: bannerText } : null);
     const timer = window.setTimeout(() => {
       setWaveBanner(null);
     }, WAVE_BANNER_MS);
     return () => window.clearTimeout(timer);
-  }, [phase, runId, wave]);
+  }, [phase, runId, wave, bannerText]);
 
-  // 顶部安全区轻量短横幅（1.2s 淡出）：监测 Gemini 双子切态、数据节点激活与占满
+  // 顶部安全区轻量短横幅（1.2s 淡出）：监测 Boss 切态、数据节点激活与占满
   const alertSeqRef = useRef(0);
   const alertTrackerRef = useRef<{
     runId: number;
     geminiPhase: BossPhase;
+    gptPhase: typeof gptPhase;
     nodeId: number | null;
     nodeState: DataNodePhase | null;
     nodesCaptured: number;
@@ -81,15 +82,17 @@ export const GameUi: FC<GameUiProps> = ({ snapshot, settings, actions, meta }) =
 
     const previous = alertTrackerRef.current?.runId === runId ? alertTrackerRef.current : null;
     alertTrackerRef.current = {
-      runId, geminiPhase, nodeId: dataNodeId, nodeState: dataNodeState,
+      runId, geminiPhase, gptPhase, nodeId: dataNodeId, nodeState: dataNodeState,
       nodesCaptured: nodesCaptured ?? previous?.nodesCaptured ?? 0,
     };
     const makeAlert = (tone: HudAlertTone, text: string): HudAlertInfo => ({
       id: ++alertSeqRef.current, tone, text,
     });
-    const boss = geminiPhase !== "normal" && geminiPhase !== previous?.geminiPhase
-      ? makeAlert(`boss-${geminiPhase}`, BOSS_PHASE_ALERT_TEXT[geminiPhase])
-      : null;
+    const boss = gptPhase === 2 && previous?.gptPhase !== 2
+      ? makeAlert("boss-gpt", "GPT 全面免责！躲开扇形弹")
+      : geminiPhase !== "normal" && geminiPhase !== previous?.geminiPhase
+        ? makeAlert(`boss-${geminiPhase}`, BOSS_PHASE_ALERT_TEXT[geminiPhase])
+        : null;
     const captured = previous && nodesCaptured != null && nodesCaptured > previous.nodesCaptured;
     const nodeChanged = dataNodeId !== previous?.nodeId || dataNodeState !== previous?.nodeState;
     const node = captured
@@ -98,7 +101,7 @@ export const GameUi: FC<GameUiProps> = ({ snapshot, settings, actions, meta }) =
         ? makeAlert(dataNodeState === "warning" ? "node-warn" : "node-active", NODE_ALERT_TEXT[dataNodeState])
         : null;
 
-    // 最多保留一条双子警示和一条节点提示。更新排队内容时保留警示引用，避免重启计时。
+    // 最多保留一条 Boss 警示和一条节点提示。更新排队内容时保留警示引用，避免重启计时。
     setAlerts((current) => {
       const queue = previous ? current : [];
       const warning = boss ?? (queue[0]?.tone.startsWith("boss-") ? queue[0] : null);
@@ -108,7 +111,7 @@ export const GameUi: FC<GameUiProps> = ({ snapshot, settings, actions, meta }) =
       }
       return node ? [node] : queue;
     });
-  }, [phase, runId, geminiPhase, dataNodeId, dataNodeState, nodesCaptured]);
+  }, [phase, runId, geminiPhase, gptPhase, dataNodeId, dataNodeState, nodesCaptured]);
 
   useEffect(() => {
     if (!hudAlert) return;
@@ -167,7 +170,7 @@ export const GameUi: FC<GameUiProps> = ({ snapshot, settings, actions, meta }) =
 
   return (
     <div className="ui-root" data-testid="ui-root">
-      {phase === "title" && <TitleScreen key={runId} meta={meta} settings={settings} actions={actions} />}
+      {phase === "title" && <TitleScreen key={runId} lastWave={lastWave} meta={meta} settings={settings} actions={actions} />}
 
       {showHud && (
         <BattleHud
@@ -209,7 +212,7 @@ export const GameUi: FC<GameUiProps> = ({ snapshot, settings, actions, meta }) =
       )}
 
       {showResult && snapshot.result && (
-        <ResultScreen key={runId} runId={runId} meta={meta} result={snapshot.result} actions={actions} />
+        <ResultScreen key={runId} lastWave={lastWave} runId={runId} meta={meta} result={snapshot.result} actions={actions} />
       )}
     </div>
   );

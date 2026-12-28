@@ -1622,3 +1622,94 @@ describe("v4 机房改造", () => {
     expect(document.activeElement).toBe(screen.getByTestId("meta-open"));
   });
 });
+
+describe("v5 八波进度与合规总裁", () => {
+  const gpt = {
+    id: 8, enemyId: "gpt_boss", index: 0, name: "合规总裁 GPT", hp: 4399, maxHp: 8800,
+  } as const;
+  const hud = { ...makeSnapshot().hud, wave: 8, lastWave: 8, obstacleCount: 0 };
+
+  function mount(initial: UiSnapshot) {
+    const { actions, cue } = makeActions();
+    const view = (snapshot: UiSnapshot) => (
+      <GameUi snapshot={snapshot} settings={defaultSettings} actions={actions} />
+    );
+    const { rerender } = render(view(initial));
+    return { cue, update: (snapshot: UiSnapshot) => rerender(view(snapshot)) };
+  }
+
+  test("标题、开波、暂停和第七波商店使用快照的八波进度", () => {
+    const { update } = mount(makeSnapshot({ phase: "title", hud: { ...hud, wave: 0 } }));
+    expect(screen.getByText("8 波生存挑战")).toBeTruthy();
+    for (const [wave, text] of [[5, "占领节点"], [6, "黑心双子"], [7, "混战"], [8, "合规总裁 GPT"]] as const) {
+      update(makeSnapshot({ hud: { ...hud, wave } }));
+      expect(screen.getByTestId("hud-wave").textContent).toBe(`第 ${wave} / 8 波`);
+      expect(screen.getByTestId("wave-banner").textContent).toContain(text);
+    }
+    update(makeSnapshot({ phase: "paused", hud }));
+    expect(screen.getByTestId("pause-root").textContent).toContain("第 8 / 8 波");
+    update(makeSnapshot({
+      phase: "shop", hud: { ...hud, wave: 7 }, slots: makeSlots(),
+      shop: { cards: makeShopCards(), rerollPrice: 8, rerollBlock: null, canMergeAll: true, isFinalShop: false },
+    }));
+    expect(screen.getByTestId("shop-leave").textContent).toBe("进入第 8 波");
+    update(makeSnapshot({ hud: { ...hud, wave: 5, lastWave: 5 } }));
+    expect(screen.getByTestId("wave-banner").textContent).not.toContain("双子");
+    update(makeSnapshot({ hud: { ...hud, wave: 1, lastWave: 1 } }));
+    expect(screen.getByTestId("wave-banner").textContent).toContain("单波挑战");
+  });
+
+  test("GPT 阶段以快照为准，实体墙数量变化时才显示穿墙提示，清场移除", () => {
+    const { update } = mount(makeSnapshot({ hud: { ...hud, bosses: [{ ...gpt, gptPhase: 1 }] } }));
+    expect(screen.getByTestId("hud-boss-0").getAttribute("data-boss-color")).toBe("#10b981");
+    expect(screen.getByTestId("hud-gpt-phase").textContent).toContain("一阶段");
+    expect(screen.queryByTestId("hud-wall-hint")).toBeNull();
+    for (const obstacleCount of [2, 6, 1]) {
+      update(makeSnapshot({ hud: { ...hud, obstacleCount, bosses: [{ ...gpt, gptPhase: 2 }] } }));
+      expect(screen.getByTestId("hud-gpt-phase").textContent).toContain("二阶段 · 全面免责");
+      expect(screen.getByTestId("hud-wall-hint").textContent).toContain(`免责墙 ×${obstacleCount} · Space 冲刺穿墙`);
+    }
+    update(makeSnapshot({ hud: { ...hud, bosses: [gpt] } }));
+    expect(screen.queryByTestId("hud-gpt-phase")).toBeNull();
+    expect(screen.queryByTestId("hud-wall-hint")).toBeNull();
+    update(makeSnapshot({ phase: "wave_sweep", hud }));
+    expect(screen.queryByTestId("hud-boss-0")).toBeNull();
+  });
+
+  test("二阶段与节点同帧时仅显示一条横幅，墙数刷新不延长警示", () => {
+    vi.useFakeTimers();
+    const bosses = [{ ...gpt, gptPhase: 2 as const }];
+    const dataNode = { id: 3, state: "active" as const, secondsLeft: 22, progress: 0, playerInside: false, decaying: false };
+    const { update, cue } = mount(makeSnapshot({ hud: { ...hud, bosses, dataNode, obstacleCount: 3 } }));
+    expect(screen.queryByTestId("wave-banner")).toBeNull();
+    expect(screen.getByTestId("hud-alert-banner").textContent).toContain("全面免责");
+    act(() => vi.advanceTimersByTime(600));
+    update(makeSnapshot({ hud: { ...hud, bosses, obstacleCount: 2, nodesCaptured: 1, overclockSecondsLeft: 6 } }));
+    expect(screen.getByTestId("hud-overclock")).toBeTruthy();
+    act(() => vi.advanceTimersByTime(600));
+    expect(screen.getByTestId("hud-alert-banner").textContent).toContain("占领成功");
+    act(() => vi.advanceTimersByTime(1200));
+    expect(screen.queryByTestId("hud-alert-banner")).toBeNull();
+    expect(cue).not.toHaveBeenCalled();
+  });
+
+  test.each(["bosses_dead", "timeout", "gameover"] as const)("八波结算 %s 保留实际击杀、拆墙与结晶明细", mode => {
+    vi.useFakeTimers();
+    const phase = mode === "gameover" ? "gameover" : "victory";
+    const killed = mode === "bosses_dead";
+    mount(makeSnapshot({ phase, hud, result: {
+      outcome: phase, waveReached: 8, secondsPlayed: 300, kills: 410, goldCollected: 230,
+      level: 15, dashCount: 11, topWeapon: null, gptKills: killed ? 1 : 0, wallsDestroyed: 7,
+      killedBy: mode === "gameover" ? { enemyId: "gpt_boss", name: "合规总裁 GPT" } : null,
+      clearReason: mode === "gameover" ? null : mode, shardsEarned: killed ? 140 : 80,
+      shardBreakdown: { waves: 80, kills: 0, nodes: 0, grok: 0, gemini: 0, gpt: killed ? 60 : 0, victory: 0, bonus: 0 },
+    } }));
+    act(() => vi.advanceTimersByTime(600));
+    expect(screen.getByTestId("result-subtitle").textContent).toBe(killed ? "已击败合规总裁 GPT"
+      : mode === "timeout" ? "你撑到了最后" : "被「合规总裁 GPT」击倒，止步第 8 波");
+    expect(screen.getByTestId("result-gpt-kills").textContent).toBe(killed ? "1" : "0");
+    expect(screen.getByTestId("result-walls").textContent).toBe("7 段");
+    expect(screen.getByRole("region", { name: "本局结晶明细" }).textContent).toContain(killed ? "GPT +60" : "GPT +0");
+    if (mode === "timeout") expect(screen.getByTestId("result-title").textContent).toBe("生存通关！");
+  });
+});

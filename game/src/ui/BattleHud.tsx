@@ -15,6 +15,7 @@ export interface WaveBannerInfo {
 }
 
 export type HudAlertTone =
+  | "boss-gpt"
   | "boss-god"
   | "boss-burnout"
   | "node-warn"
@@ -200,6 +201,12 @@ export const BattleHud: FC<BattleHudProps> = ({
               <span className="ui-hud-alert-text">{hudAlert.text}</span>
             </div>
           )}
+          {!hudAlert && waveBanner && (
+            <div className="ui-hud-alert ui-wave-banner" data-testid="wave-banner" role="status">
+              <span className="ui-wave-banner-tag">第 {waveBanner.wave} 波</span>
+              {waveBanner.text}
+            </div>
+          )}
           {isSweep && (
             <div className="ui-sweep-banner" data-testid="hud-sweep">
               波次结束 · 全图吸豆中…
@@ -262,13 +269,6 @@ export const BattleHud: FC<BattleHudProps> = ({
         </div>
       </div>
 
-      {waveBanner && (
-        <div className="ui-wave-banner" data-testid="wave-banner" role="status">
-          <span className="ui-wave-banner-tag">第 {waveBanner.wave} 波</span>
-          <span className="ui-wave-banner-text">{waveBanner.text}</span>
-        </div>
-      )}
-
       <div className="ui-hud-bottom">
         <div
           className={`ui-hud-panel ui-dash-box ${dashReady ? "is-ready" : ""}`}
@@ -290,6 +290,7 @@ export const BattleHud: FC<BattleHudProps> = ({
               const pct = boss.maxHp > 0 ? clampPct((boss.hp / boss.maxHp) * 100) : 0;
               const color = bossBarColor(boss.enemyId, boss.index);
               const bossPhase = resolveBossPhase(boss);
+              const isGpt = boss.enemyId === "gpt_boss";
               const phaseClass =
                 bossPhase === "god"
                   ? " is-phase-god"
@@ -306,13 +307,24 @@ export const BattleHud: FC<BattleHudProps> = ({
                   }}
                   data-testid={`hud-boss-${boss.index}`}
                   data-boss-color={color}
-                  data-boss-phase={bossPhase}
+                  data-boss-phase={isGpt ? undefined : bossPhase}
+                  data-gpt-phase={isGpt ? boss.gptPhase : undefined}
                 >
                   <div className="ui-boss-head">
                     <div className="ui-boss-title-group">
                       <span className="ui-boss-name" style={{ color }}>
                         {boss.name}
                       </span>
+                      {isGpt && boss.gptPhase != null && (
+                        <span className="ui-boss-phase-badge is-gpt" data-testid="hud-gpt-phase">
+                          {boss.gptPhase === 2 ? "二阶段 · 全面免责" : "一阶段 · 甩锅弹"}
+                        </span>
+                      )}
+                      {isGpt && (hud.obstacleCount ?? 0) > 0 && (
+                        <span className="ui-wall-hint" data-testid="hud-wall-hint">
+                          免责墙 ×{hud.obstacleCount} · <kbd>Space</kbd> 冲刺穿墙
+                        </span>
+                      )}
                       {bossPhase === "god" && (
                         <span
                           className="ui-boss-phase-badge is-god"

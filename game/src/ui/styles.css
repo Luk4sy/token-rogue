@@ -944,40 +944,23 @@
   }
 }
 
-/* 每波开波横幅：居中上方短暂显示，完全不接收鼠标 */
+/* 开波与切态共用顶栏的第二行。波次在第一行可见，读屏时保留完整提示。 */
 .ui-wave-banner {
-  position: fixed;
-  left: 50%;
-  top: 92px;
-  transform: translateX(-50%);
-  pointer-events: none;
-  display: inline-flex;
-  align-items: center;
-  gap: 12px;
-  padding: 10px 22px;
-  border-radius: 999px;
-  background: linear-gradient(180deg, rgba(9, 29, 50, 0.92) 0%, rgba(5, 17, 32, 0.95) 100%);
-  border: 1px solid rgba(103, 232, 249, 0.65);
-  box-shadow: 0 12px 32px rgba(2, 10, 22, 0.62), 0 0 20px rgba(56, 189, 248, 0.22), var(--ui-outline-deep), inset 0 1px 0 rgba(186, 230, 253, 0.32);
+  animation: none;
 }
 
 .ui-wave-banner-tag {
-  padding: 2px 10px;
-  border-radius: 999px;
-  background: rgba(14, 165, 233, 0.26);
-  border: 1px solid rgba(56, 189, 248, 0.45);
-  color: #7dd3fc;
-  font-size: 13px;
-  font-weight: 800;
-  white-space: nowrap;
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
 }
 
-.ui-wave-banner-text {
-  font-size: 18px;
-  font-weight: 800;
-  color: #f8fafc;
-  white-space: nowrap;
-  text-shadow: 0 2px 8px rgba(2, 10, 22, 0.65);
+.ui-hud-alert.is-boss-gpt {
+  border-color: #6ee7b7;
+  background: linear-gradient(90deg, #064e3b, #103c48);
+  color: #ecfdf5;
 }
 
 /* 阵亡 0.6s 停顿期间拦截点击，保留画面与 HUD */
@@ -1202,6 +1185,35 @@
   border: 1px solid #67e8f9;
   color: #e0f2fe;
   box-shadow: 0 0 8px rgba(56, 189, 248, 0.28);
+}
+
+.ui-boss-list.is-single:has([data-gpt-phase]) {
+  width: min(520px, 100%);
+}
+
+.ui-boss-phase-badge.is-gpt {
+  border: 1px solid #34d399;
+  color: #d1fae5;
+  background: #064e3b;
+}
+
+[data-gpt-phase="2"] .ui-boss-phase-badge.is-gpt {
+  color: #fef3c7;
+  border-color: #fcd34d;
+  background: linear-gradient(100deg, #065f46, #594015);
+}
+
+.ui-wall-hint {
+  color: #a7f3d0;
+  font-size: 11px;
+  font-variant-numeric: tabular-nums;
+  margin-left: 4px;
+}
+
+.ui-wall-hint kbd {
+  font: inherit;
+  color: #f8fafc;
+  border-bottom: 1px solid #6ee7b7;
 }
 
 .ui-boss-phase-icon {
@@ -2021,11 +2033,6 @@
     font-size: 10.5px;
   }
 
-  .ui-wave-banner {
-    top: 78px;
-    padding: 7px 16px;
-  }
-
   .ui-hud-bottom {
     grid-template-columns: auto minmax(0, 1fr);
     gap: 6px;
@@ -2404,6 +2411,13 @@
   .ui-result-overlay:has(.has-meta) { padding: 8px; }
   .ui-result-card.has-meta { padding: 10px 16px; gap: 6px; }
   .has-meta .ui-result-grid { gap: 4px; }
+  .has-meta .ui-result-grid.has-gpt-stats {
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+  }
+  .has-meta .ui-result-grid.has-gpt-stats .ui-result-item:not(.ui-result-item-wide) {
+    flex-direction: column;
+    gap: 1px;
+  }
   .has-meta .ui-result-item { padding: 4px 8px; }
   .ui-shards { padding: 6px 10px; font-size: 14px; }
   .ui-shard-grid { margin-top: 4px; gap: 3px 12px; }
@@ -2421,5 +2435,23 @@
 }
 @media (max-width: 490px) and (min-height: 621px) {
   .ui-result-overlay:has(.has-meta) { padding: 10px; }
-  .ui-result-card.has-meta { padding: 16px; gap: 9px; }
+  .ui-result-card.has-meta { padding: 12px; gap: 7px; }
+  .has-meta .ui-result-grid { gap: 5px; }
+  .has-meta .ui-result-item { padding: 6px; }
+}
+
+/* 极窄横屏为超频和阶段提示留出中间一列，仍保持 36px 高度。 */
+@media (max-width: 780px) {
+  .ui-hud-vitals {
+    display: grid;
+    grid-template-columns: auto auto;
+    gap: 1px 5px;
+    padding-block: 1px;
+  }
+  .ui-hud-vitals .ui-hud-sep { display: none; }
+  .ui-hud-vitals .ui-meter-inline { grid-column: 1; line-height: 1; }
+  .ui-hud-vitals .ui-meter-inline .ui-icon { display: none; }
+  .ui-hud-vitals .ui-meter-val { margin-left: auto; }
+  .ui-hud-vitals .ui-gold-badge { grid-column: 2; grid-row: 1 / 3; }
+  .ui-hud-vitals .ui-meter-track { width: 22px; }
 }

@@ -20,12 +20,13 @@ const settlementLabels: Record<NonNullable<MetaView["settlement"]>["status"], st
 
 interface ResultScreenProps {
   runId?: number;
+  lastWave?: number;
   result: DeepReadonly<ResultView>;
   actions: UiActions;
   meta?: GameUiProps["meta"];
 }
 
-export const ResultScreen: FC<ResultScreenProps> = ({ runId, result, actions, meta }) => {
+export const ResultScreen: FC<ResultScreenProps> = ({ runId, lastWave, result, actions, meta }) => {
   // 旧局事务可以迟到，不能从余额或产出推断本局已到账。
   const incoming = meta?.settlement;
   const [lastMatch, setLastMatch] = useState<MetaView["settlement"]>();
@@ -49,16 +50,21 @@ export const ResultScreen: FC<ResultScreenProps> = ({ runId, result, actions, me
   }, []);
 
   const isVictory = result.outcome === "victory";
-  const title = isVictory ? "高墙拍碎了！" : "上下文用完了";
-  const subtitle = isVictory
-    ? result.clearReason === "bosses_dead"
-      ? "双子已被击倒"
-      : result.clearReason === "timeout"
-        ? "你撑到了最后"
-        : "本局挑战完成"
-    : result.killedBy
-      ? `被「${result.killedBy.name}」击倒，止步第 ${result.waveReached} 波`
-      : `止步第 ${result.waveReached} 波`;
+  const gptKills = result.gptKills ?? 0;
+  const hasGptStats = result.gptKills != null || result.wallsDestroyed != null || lastWave === 8;
+  const survived = result.clearReason === "timeout";
+  const title = !isVictory ? "上下文用完了" : survived ? "生存通关！" : "高墙拍碎了！";
+  let subtitle = "本局挑战完成";
+  if (!isVictory) {
+    const cause = result.killedBy ? `被「${result.killedBy.name}」击倒，` : "";
+    subtitle = `${cause}止步第 ${result.waveReached} 波`;
+  } else if (survived) {
+    subtitle = "你撑到了最后";
+  } else if (result.clearReason === "bosses_dead") {
+    if (gptKills > 0) subtitle = "已击败合规总裁 GPT";
+    else if (!hasGptStats && lastWave === 5) subtitle = "双子已被击倒";
+    else subtitle = "已击败关底 Boss";
+  }
 
   const onRestart = () => {
     if (ignoreNextClickRef.current) {
@@ -128,7 +134,7 @@ export const ResultScreen: FC<ResultScreenProps> = ({ runId, result, actions, me
           {subtitle}
         </p>
 
-        <dl className="ui-result-grid">
+        <dl className={`ui-result-grid${hasGptStats ? " has-gpt-stats" : ""}`}>
           <div className="ui-result-item">
             <dt>到达波次</dt>
             <dd>第 {result.waveReached} 波</dd>
@@ -156,6 +162,18 @@ export const ResultScreen: FC<ResultScreenProps> = ({ runId, result, actions, me
             <dt>冲刺次数</dt>
             <dd>{result.dashCount}</dd>
           </div>
+          {hasGptStats && (
+            <>
+              <div className="ui-result-item">
+                <dt>击杀 GPT</dt>
+                <dd data-testid="result-gpt-kills">{gptKills}</dd>
+              </div>
+              <div className="ui-result-item">
+                <dt>拆毁免责墙</dt>
+                <dd data-testid="result-walls">{result.wallsDestroyed ?? 0} 段</dd>
+              </div>
+            </>
+          )}
           <div className="ui-result-item ui-result-item-wide">
             <dt>最强武器</dt>
             <dd>
@@ -177,7 +195,7 @@ export const ResultScreen: FC<ResultScreenProps> = ({ runId, result, actions, me
             {result.shardBreakdown && (
               <div className="ui-shard-grid">
                 {(Object.keys(rewardLabels) as (keyof typeof rewardLabels)[]).map(key => (
-                  <span key={key}>{rewardLabels[key]} <b>+{result.shardBreakdown![key]}</b></span>
+                  <span key={key}>{rewardLabels[key]} <b>+{result.shardBreakdown?.[key] ?? 0}</b></span>
                 ))}
               </div>
             )}

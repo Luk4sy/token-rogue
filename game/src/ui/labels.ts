@@ -39,14 +39,25 @@ export const REJECT_LABEL: Record<RejectReason, string> = {
   last_weapon: "至少保留 1 把武器",
 };
 
-/** Spec 6.1 第 1～5 波开波横幅文案 */
+/** 八波主线。单波预览会重编号，旧五波快照单独兼容。 */
 export const WAVE_BANNER_TEXT: Record<number, string> = {
   1: "弹窗虫来了，动起来",
   2: "广告炮台会吐红球",
   3: "胖史莱姆皮厚，别被堵住",
   4: "Grok 女王来砸场，看红线躲开",
-  5: "黑心双子来了，打倒或撑住",
+  5: "占领节点，攒金币升武器",
+  6: "黑心双子来了，成神时躲开",
+  7: "混战来袭，留好冲刺",
+  8: "合规总裁 GPT 来了，冲刺可穿墙",
 };
+
+export function waveBannerText(hud: DeepReadonly<HudView>): string {
+  if (hud.lastWave === 1) return "单波挑战，注意走位";
+  if (hud.wave === 5 && hud.lastWave === 5 && hud.obstacleCount == null) {
+    return "黑心双子来了，打倒或撑住";
+  }
+  return WAVE_BANNER_TEXT[hud.wave] ?? "";
+}
 
 /** v0.2.0 Gemini 双子切态横幅文案（1.2s 顶部安全区轻量淡出） */
 export const BOSS_PHASE_ALERT_TEXT = {
@@ -74,6 +85,7 @@ export function resolveBossPhase(boss: DeepReadonly<HudView["bosses"][number]>):
 
 /** Boss 血条配色：双子 0 号金 #fbbf24，1 号紫粉 #e879f9，与画面一致 */
 export function bossBarColor(enemyId: BossId, index: number): string {
+  if (enemyId === "gpt_boss") return "#10b981";
   if (enemyId === "gemini_twin") {
     return index === 0 ? "#fbbf24" : "#e879f9";
   }
