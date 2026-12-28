@@ -117,7 +117,7 @@ export const BattleHud: FC<BattleHudProps> = ({
   const overclockPct = showOverclock ? clampPct((overclockSec / overclockDuration) * 100) : 0;
 
   const dataNode = hud.dataNode ?? null;
-  const nodeProgressPct = dataNode ? clampPct(dataNode.progress * 100) : 0;
+  const nodeProgressPct = dataNode ? Math.floor(clampPct(dataNode.progress * 100)) : 0;
 
   const blurThen = (fn: () => void) => (e: MouseEvent<HTMLButtonElement>) => {
     e.currentTarget.blur();
@@ -356,8 +356,9 @@ export const BattleHud: FC<BattleHudProps> = ({
             data-node-state={dataNode.state}
           >
             <span className="ui-node-label">
-              {dataNode.state === "warning" ? "节点定位" : "数据节点"}
+              节点{dataNode.state === "warning" && "定位"}
             </span>
+            <span className="ui-node-timer" data-testid="hud-node-timer">{dataNode.secondsLeft}s</span>
             {dataNode.state === "active" && (
               <div className="ui-meter-track ui-meter-track-node">
                 <div
@@ -366,15 +367,11 @@ export const BattleHud: FC<BattleHudProps> = ({
                 />
               </div>
             )}
-            <span className="ui-node-state" data-testid="hud-data-node-status">
-              {dataNode.state === "warning"
-                ? `${dataNode.secondsLeft}s`
-                : dataNode.playerInside
-                  ? `${Math.round(nodeProgressPct)}%`
-                  : dataNode.decaying
-                    ? `衰减 ${Math.round(nodeProgressPct)}%`
-                    : `${dataNode.secondsLeft}s`}
-            </span>
+            {dataNode.state === "active" && (
+              <span className="ui-node-state" data-testid="hud-data-node-status">
+                {dataNode.decaying && "衰减 "}{nodeProgressPct}%
+              </span>
+            )}
           </div>
         )}
       </div>

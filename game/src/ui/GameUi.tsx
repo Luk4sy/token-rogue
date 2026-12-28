@@ -70,11 +70,12 @@ export const GameUi: FC<GameUiProps> = ({ snapshot, settings, actions }) => {
     nodeState: DataNodePhase | null;
     nodesCaptured: number;
   } | null>(null);
-  const [hudAlert, setHudAlert] = useState<HudAlertInfo | null>(null);
+  const [alerts, setAlerts] = useState<HudAlertInfo[]>([]);
+  const hudAlert = alerts[0];
 
   useEffect(() => {
     if (phase !== "playing") {
-      setHudAlert(null);
+      setAlerts([]);
       return;
     }
 
@@ -83,25 +84,37 @@ export const GameUi: FC<GameUiProps> = ({ snapshot, settings, actions }) => {
       runId, geminiPhase, nodeId: dataNodeId, nodeState: dataNodeState,
       nodesCaptured: nodesCaptured ?? previous?.nodesCaptured ?? 0,
     };
-    const show = (tone: HudAlertTone, text: string) => {
-      setHudAlert({ id: ++alertSeqRef.current, tone, text });
-    };
+    const makeAlert = (tone: HudAlertTone, text: string): HudAlertInfo => ({
+      id: ++alertSeqRef.current, tone, text,
+    });
+    const boss = geminiPhase !== "normal" && geminiPhase !== previous?.geminiPhase
+      ? makeAlert(`boss-${geminiPhase}`, BOSS_PHASE_ALERT_TEXT[geminiPhase])
+      : null;
+    const captured = previous && nodesCaptured != null && nodesCaptured > previous.nodesCaptured;
+    const nodeChanged = dataNodeId !== previous?.nodeId || dataNodeState !== previous?.nodeState;
+    const node = captured
+      ? makeAlert("node-captured", NODE_ALERT_TEXT.captured)
+      : dataNodeState && nodeChanged
+        ? makeAlert(dataNodeState === "warning" ? "node-warn" : "node-active", NODE_ALERT_TEXT[dataNodeState])
+        : null;
 
-    // 同帧只显示一条，双子切态优先。占领奖励仍可从超频条看到。
-    if (geminiPhase !== "normal" && geminiPhase !== previous?.geminiPhase) {
-      show(`boss-${geminiPhase}`, BOSS_PHASE_ALERT_TEXT[geminiPhase]);
-    } else if (previous && nodesCaptured != null && nodesCaptured > previous.nodesCaptured) {
-      show("node-captured", NODE_ALERT_TEXT.captured);
-    } else if (dataNodeState && (dataNodeId !== previous?.nodeId || dataNodeState !== previous.nodeState)) {
-      show(dataNodeState === "warning" ? "node-warn" : "node-active", NODE_ALERT_TEXT[dataNodeState]);
-    } else if (!previous) {
-      setHudAlert(null);
-    }
+    // 最多保留一条双子警示和一条节点提示。更新排队内容时保留警示引用，避免重启计时。
+    setAlerts((current) => {
+      const queue = previous ? current : [];
+      const warning = boss ?? (queue[0]?.tone.startsWith("boss-") ? queue[0] : null);
+      if (warning) {
+        if (node) return [warning, node];
+        if (boss || nodeChanged) return [warning];
+      }
+      return node ? [node] : queue;
+    });
   }, [phase, runId, geminiPhase, dataNodeId, dataNodeState, nodesCaptured]);
 
   useEffect(() => {
     if (!hudAlert) return;
-    const timer = window.setTimeout(() => setHudAlert(null), HUD_ALERT_MS);
+    const timer = window.setTimeout(() => {
+      setAlerts((current) => current[0] === hudAlert ? current.slice(1) : current);
+    }, HUD_ALERT_MS);
     return () => window.clearTimeout(timer);
   }, [hudAlert]);
 
