@@ -8,7 +8,7 @@ import { createEventLog } from "./dev/eventLog";
 import { GameDriver } from "./driver";
 import { createFakeEngine } from "./fake/FakeEngine";
 import { previewUpgrades } from "./fake/meta";
-import { createMetaStore } from "./storage";
+import { createMetaStore, EPOCH_KEY, META_KEY } from "./storage";
 import { createInput } from "./input";
 import type { AppParams } from "./params";
 
@@ -56,8 +56,13 @@ export function createRuntime(params: AppParams, host: HTMLElement, { onReady, o
   const meta = upgrades ? createMetaStore(upgrades, preview ? undefined : () => window.localStorage) : undefined;
   const listeners = new AbortController();
   const { signal } = listeners;
+  if (meta && !preview) window.addEventListener("storage", event => {
+    if (!event.key || event.key === META_KEY || event.key === EPOCH_KEY) meta.sync();
+  }, { signal });
   const eventLog = createEventLog();
   let raf = 0;
+  let audioRun = 0;
+  let pendingCue = 0;
 
   const driver = new GameDriver({
     engine,
@@ -70,19 +75,62 @@ export function createRuntime(params: AppParams, host: HTMLElement, { onReady, o
         renderer.render(frame);
       } finally {
         sound.handle(frame.events);
+        for (const event of frame.events) if (event.type === "run_started") audioRun = event.runId;
+        flushSettlementCue();
       }
     },
   });
-  // 先于 React 订阅，包含预览场景在挂载时直接进入结算的情况。
+  const successCue = (cue: "meta_buy" | "meta_refund" | "shards_earned") => {
+    const status = meta?.getSnapshot().storage;
+    if (!signal.aborted && (status === "persistent" || status === "memory")) sound.playCue(cue);
+  };
+  // 音效层收到 run_started 才会重置去重标记，不能提前发送结算提示。
+  function flushSettlementCue() {
+    if (!pendingCue || audioRun !== pendingCue || driver.getSnapshot().runId !== pendingCue) return;
+    pendingCue = 0;
+    successCue("shards_earned");
+  }
   const stopSettlement = meta && driver.subscribe(() => {
     const snapshot = driver.getSnapshot();
-    if (snapshot.result) meta.settle(snapshot);
+    const { runId, result } = snapshot;
+    if (!result) {
+      pendingCue = 0;
+      meta.setSettlement(undefined);
+      return;
+    }
+    if (meta.getSnapshot().settlement?.runId === runId) return;
+    meta.setSettlement({ runId, status: "pending" });
+    void meta.settle(snapshot).catch(() => false).then(ok => {
+      if (signal.aborted || runId !== driver.getSnapshot().runId ||
+          meta.getSnapshot().settlement?.status !== "pending") return;
+      const { storage } = meta.getSnapshot();
+      const status = !ok ? "failed" : storage === "persistent" ? "credited" : "session";
+      meta.setSettlement({ runId, status });
+      if (ok && (result.shardsEarned ?? 0) > 0) {
+        pendingCue = runId;
+        flushSettlementCue();
+      }
+    });
   });
   const canEdit = () => ["title", "victory", "gameover"].includes(driver.getSnapshot().phase);
   const metaActions = meta && {
-    buyMetaUpgrade: (id: MetaUpgradeId) => canEdit() && meta.buyMetaUpgrade(id),
-    refundMeta: () => canEdit() && meta.refundMeta(),
-    clearMeta: (confirmed: boolean) => canEdit() && meta.clearMeta(confirmed),
+    async buyMetaUpgrade(id: MetaUpgradeId) {
+      if (!canEdit() || !await meta.buyMetaUpgrade(id)) return false;
+      successCue("meta_buy");
+      return true;
+    },
+    async refundMeta() {
+      if (!canEdit() || !await meta.refundMeta()) return false;
+      successCue("meta_refund");
+      return true;
+    },
+    async clearMeta(confirmed: boolean) {
+      if (!canEdit() || !await meta.clearMeta(confirmed)) return false;
+      pendingCue = 0;
+      const { runId, result } = driver.getSnapshot();
+      if (result) meta.setSettlement({ runId, status: "cleared" });
+      return true;
+    },
   };
   const input = createInput({
     host,
@@ -91,6 +139,7 @@ export function createRuntime(params: AppParams, host: HTMLElement, { onReady, o
     togglePause: () => driver.togglePause(),
   });
   const startRun = () => {
+    meta?.sync();
     const seed = params.seed ?? crypto.getRandomValues(new Uint32Array(1))[0]!;
     driver.dispatch({
       type: "start_run",
