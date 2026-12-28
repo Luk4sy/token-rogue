@@ -10,8 +10,15 @@ import { addShot } from "./projectiles";
 
 const ORB_TICKS = 156;
 const STAR_TICKS = 264;
-const GROK = { chase: 132, aim: 51, dash: 25, rest: 42, speed: 600 };
-const SWAP = { interval: 390, aim: 54, dash: 21 };
+const GROK = {
+  chase: 132, aim: 51, chainAim: 39, dash: 25, rest: 42, enrageRest: 54,
+  speed: 600, enrageRatio: 0.55, enrageSpeedMul: 1.1,
+  slamAim: 48, slamRadius: 135, slamDamage: 18,
+  waveInterval: 96, waveSpeed: 240, waveDamage: 15,
+};
+const SWAP = { interval: 390, aim: 54, godAim: 57, dash: 21, mineFuse: 30 };
+const METEOR = { atGodTicks: 240, warnTicks: 57, radius: 68, damage: 16 };
+const PURPLE_RING = { interval: 96, count: 6, stepRad: (30 * Math.PI) / 180, speed: 210 };
 /** 视野框外开火倒计时停在 0.3 秒 */
 const HOLD_TICKS = 18;
 /** Boss 掉队时加速靠近 */
@@ -70,10 +77,27 @@ export function addEnemy(battle: Battle, enemyId: EnemyId, p: Point): EnemyState
     enemy.actionTicks = 192;
     enemy.shotCooldownTicks = 108;
     enemy.wallFormation = "shield";
+    enemy.wallCycleCount = 0;
+  }
+  if (enemyId === "grok_elite") {
+    enemy.grokEnraged = false;
+    enemy.dashChainLeft = 0;
+    enemy.dashCount = 0;
+    enemy.waveShotTicks = 0;
+  }
+  if (enemyId === "gemini_twin") {
+    enemy.ringRotationStep = 0;
+    enemy.meteorTriggered = false;
   }
   state.enemies.push(enemy);
   state.stats.spawnedByEnemy[enemyId]++;
   return enemy;
+}
+
+export function updateGrokEnrage(e: EnemyState, events: GameEvent[]) {
+  if (e.enemyId !== "grok_elite" || e.grokEnraged || e.hp <= 0 || e.hp > e.maxHp * GROK.enrageRatio) return;
+  e.grokEnraged = true;
+  events.push({ type: "grok_enraged", id: e.id, x: e.x, y: e.y });
 }
 
 /** 主人已死，或换位时少了一只，预警线立即消失 */
@@ -123,46 +147,112 @@ function readyToFire(e: EnemyState, player: Point): boolean {
   return --e.shotCooldownTicks <= 0;
 }
 
-function stepGrok(battle: Battle, e: EnemyState, events: GameEvent[]) {
+function startGrokDashAim(battle: Battle, e: EnemyState, ticks: number, skill: "grok_dash" | "grok_dash2", events: GameEvent[]) {
   const { player } = battle.state;
-  if (e.action === "move" && dist(e, player) > 1) walk(e, direction(e, player), bossSpeed(e, player));
+  const dir = direction(e, player);
+  const length = reach(e, dir, GROK.dash * GROK.speed * DT);
+  setAction(e, "aim", ticks);
+  e.bossSkill = skill;
+  e.dirX = dir.x;
+  e.dirY = dir.y;
+  e.dashSpeed = GROK.speed;
+  warn(battle, e, "grok_dash", { x: e.x + dir.x * length, y: e.y + dir.y * length }, ticks, events);
+}
+
+function stepGrok(battle: Battle, e: EnemyState, events: GameEvent[]) {
+  const { state } = battle;
+  const { player } = state;
+  updateGrokEnrage(e, events);
+  if (e.action === "move" && dist(e, player) > 1) {
+    const speed = bossSpeed(e, player) * (e.grokEnraged ? GROK.enrageSpeedMul : 1);
+    walk(e, direction(e, player), speed);
+  }
+  if (e.action === "move" && e.grokEnraged && inSight(player, e)) {
+    e.waveShotTicks = (e.waveShotTicks ?? 0) + 1;
+    if (e.waveShotTicks >= GROK.waveInterval) {
+      e.waveShotTicks = 0;
+      const aim = Math.atan2(player.y - e.y, player.x - e.x);
+      const step = (25 * Math.PI) / 180;
+      for (let i = -1; i <= 1; i++) {
+        const shot = addShot(battle, "enemy_orb", e, aim + i * step, 1, GROK.waveSpeed);
+        Object.assign(shot, { sourceEnemy: "grok_elite", radius: 12, damage: GROK.waveDamage });
+      }
+      events.push({ type: "enemy_fired", id: e.id, enemyId: "grok_elite", x: e.x, y: e.y });
+      events.push({ type: "boss_skill_triggered", enemyId: "grok_elite", ownerId: e.id, skill: "grok_wave", x: e.x, y: e.y, count: 3 });
+    }
+  }
   if (e.action === "dash") dash(e);
   // 视野框外不开始瞄准，停在最后 1 tick 继续追
   if (e.action === "move" && e.actionTicks <= 1 && !inSight(player, e)) return;
   if (--e.actionTicks > 0) return;
   switch (e.action) {
-    case "move": {
-      const dir = direction(e, player);
-      const length = reach(e, dir, GROK.dash * GROK.speed * DT);
-      setAction(e, "aim", GROK.aim);
-      e.dirX = dir.x;
-      e.dirY = dir.y;
-      e.dashSpeed = GROK.speed;
-      warn(battle, e, "grok_dash", { x: e.x + dir.x * length, y: e.y + dir.y * length }, GROK.aim, events);
+    case "move":
+      e.dashChainLeft = e.grokEnraged ? 1 : 0;
+      startGrokDashAim(battle, e, GROK.aim, "grok_dash", events);
       break;
-    }
     case "aim":
-      setAction(e, "dash", GROK.dash);
-      events.push({ type: "boss_dashed", id: e.id, enemyId: "grok_elite" });
+      if (e.bossSkill === "grok_slam") {
+        const count = e.grokEnraged ? 8 : 6;
+        for (let i = 0; i < count; i++) {
+          const angle = (Math.PI * 2 * i) / count;
+          const shot = addShot(battle, "enemy_orb", e, angle, 1, 195);
+          Object.assign(shot, { sourceEnemy: "grok_elite", radius: 8, damage: 12 });
+        }
+        if (dist(player, e) <= GROK.slamRadius + player.radius) {
+          battle.pendingHazardHits.push({ id: state.nextEntityId++, from: { x: e.x, y: e.y }, enemyId: "grok_elite", damage: GROK.slamDamage });
+        }
+        events.push({
+          type: "boss_skill_triggered", enemyId: "grok_elite", ownerId: e.id, skill: "grok_slam",
+          x: e.x, y: e.y, radius: GROK.slamRadius, count,
+        });
+        setAction(e, "rest", e.grokEnraged ? GROK.enrageRest : GROK.rest);
+        e.bossSkill = null;
+      } else {
+        setAction(e, "dash", GROK.dash);
+        events.push({ type: "boss_dashed", id: e.id, enemyId: "grok_elite" });
+      }
       break;
     case "dash":
-      setAction(e, "rest", GROK.rest);
+      e.dashCount = (e.dashCount ?? 0) + 1;
+      if ((e.dashChainLeft ?? 0) > 0) {
+        e.dashChainLeft = e.dashChainLeft! - 1;
+        startGrokDashAim(battle, e, GROK.chainAim, "grok_dash2", events);
+      } else if (e.grokEnraged || e.dashCount % 2 === 0) {
+        const id = state.nextEntityId++;
+        setAction(e, "aim", GROK.slamAim);
+        e.bossSkill = "grok_slam";
+        state.telegraphs.push({
+          id, ownerId: e.id, kind: "grok_slam", shape: "circle",
+          x1: e.x, y1: e.y, x2: e.x, y2: e.y, width: GROK.slamRadius * 2,
+          ticksLeft: GROK.slamAim, ticksTotal: GROK.slamAim,
+        });
+        events.push({
+          type: "boss_skill_warned", enemyId: "grok_elite", ownerId: e.id, skill: "grok_slam",
+          x: e.x, y: e.y, ticksTotal: GROK.slamAim, radius: GROK.slamRadius, telegraphIds: [id],
+        });
+      } else {
+        setAction(e, "rest", GROK.rest);
+        e.bossSkill = null;
+      }
       break;
     case "rest":
       setAction(e, "move", GROK.chase);
+      e.bossSkill = null;
   }
 }
 
-function startTwinSwap(battle: Battle, a: EnemyState, b: EnemyState, events: GameEvent[]) {
+function startTwinSwap(battle: Battle, a: EnemyState, b: EnemyState, events: GameEvent[], godTether = false) {
+  const aimTicks = godTether ? SWAP.godAim : SWAP.aim;
   for (const [e, other] of [[a, b], [b, a]] as const) {
     const dir = direction(e, other);
-    setAction(e, "aim", SWAP.aim);
+    setAction(e, "aim", aimTicks);
+    e.bossSkill = "twin_swap";
     e.dirX = dir.x;
     e.dirY = dir.y;
     e.dashSpeed = dist(a, b) / SWAP.dash / DT;
     e.swapCooldownTicks = SWAP.interval;
   }
-  warn(battle, a, "gemini_swap", b, SWAP.aim, events);
+  warn(battle, a, "gemini_swap", b, aimTicks, events);
 }
 
 function stepTwinPhase(battle: Battle, twins: EnemyState[], events: GameEvent[]): { phase: BossPhase; ticksLeft: number } {
@@ -214,6 +304,7 @@ function stepTwinPhase(battle: Battle, twins: EnemyState[], events: GameEvent[])
   }
 
   if (switched) {
+    for (const e of twins) e.meteorTriggered = false;
     if (nextPhase !== "burnout") {
       const interval = nextPhase === "god" ? GEMINI_PHASE.godStarTicks : STAR_TICKS;
       const [next, other] = [...twins].sort((a, b) => a.shotCooldownTicks - b.shotCooldownTicks);
@@ -222,8 +313,9 @@ function stepTwinPhase(battle: Battle, twins: EnemyState[], events: GameEvent[])
     } else {
       for (const e of twins) {
         if (e.action === "aim") setAction(e, "move", 0);
+        e.bossSkill = null;
       }
-      battle.state.telegraphs = battle.state.telegraphs.filter((t) => t.kind !== "gemini_swap");
+      battle.state.telegraphs = battle.state.telegraphs.filter((t) => t.kind !== "gemini_swap" && t.kind !== "twin_meteor");
     }
     events.push({
       type: "boss_phase_changed",
@@ -238,12 +330,63 @@ function stepTwinPhase(battle: Battle, twins: EnemyState[], events: GameEvent[])
   return { phase: nextPhase, ticksLeft };
 }
 
+function spawnStarMines(battle: Battle, a: EnemyState, b: EnemyState) {
+  const { state } = battle;
+  const dx = b.x - a.x;
+  const dy = b.y - a.y;
+  const len = Math.hypot(dx, dy) || 1;
+  const normalX = -dy / len;
+  const normalY = dx / len;
+  for (const frac of [0.2, 0.4, 0.6, 0.8]) {
+    const pos = { x: a.x + dx * frac, y: a.y + dy * frac };
+    clampToArena(pos);
+    (state.starMines ??= []).push({
+      id: state.nextEntityId++,
+      ownerId: a.id,
+      x: pos.x,
+      y: pos.y,
+      normalX,
+      normalY,
+      radius: 12,
+      ticksLeft: SWAP.mineFuse,
+      ticksTotal: SWAP.mineFuse,
+    });
+  }
+}
+
 function stepTwins(battle: Battle, twins: EnemyState[], events: GameEvent[], firstNewId: number) {
   if (twins.length === 0) return;
-  const { player } = battle.state;
+  const { state } = battle;
+  const { player } = state;
   const [a, b] = twins;
   if (!a || a.id >= firstNewId) return;
   const { phase, ticksLeft } = stepTwinPhase(battle, twins, events);
+  if (phase === "god" && !a.meteorTriggered && ticksLeft <= GEMINI_PHASE.god - METEOR.atGodTicks && inSight(player, a)) {
+    for (const e of twins) {
+      e.meteorTriggered = true;
+      e.bossSkill = "twin_meteor";
+    }
+    const pts = [
+      { x: player.x, y: player.y },
+      { x: player.x + player.facingX * 95, y: player.y + player.facingY * 95 },
+      { x: player.x - player.facingY * 85, y: player.y + player.facingX * 85 },
+    ];
+    const telegraphIds: number[] = [];
+    for (const pt of pts) {
+      clampToArena(pt);
+      const id = state.nextEntityId++;
+      telegraphIds.push(id);
+      state.telegraphs.push({
+        id, ownerId: a.id, kind: "twin_meteor", shape: "circle",
+        x1: pt.x, y1: pt.y, x2: pt.x, y2: pt.y, width: METEOR.radius * 2,
+        ticksLeft: METEOR.warnTicks, ticksTotal: METEOR.warnTicks,
+      });
+    }
+    events.push({
+      type: "boss_skill_warned", enemyId: "gemini_twin", ownerId: a.id, skill: "twin_meteor",
+      x: player.x, y: player.y, ticksTotal: METEOR.warnTicks, radius: METEOR.radius, telegraphIds,
+    });
+  }
   if (b) {
     const forcedGodSwap =
       phase === "god" &&
@@ -257,18 +400,27 @@ function stepTwins(battle: Battle, twins: EnemyState[], events: GameEvent[], fir
     const left = b.id >= firstNewId ? SWAP.interval : a.swapCooldownTicks - 1;
     a.swapCooldownTicks = b.swapCooldownTicks = Math.max(1, left);
     if (ready && (forcedGodSwap || left <= 0)) {
-      startTwinSwap(battle, a, b, events);
+      startTwinSwap(battle, a, b, events, phase === "god");
       return;
     }
   }
+  let spawnedMinesThisTick = false;
   for (const e of twins) {
-    if (e.action === "aim" && !b) setAction(e, "move", 0);
+    if (e.action === "aim" && !b) {
+      setAction(e, "move", 0);
+      e.bossSkill = null;
+    }
     if (e.action === "aim") {
       if (--e.actionTicks > 0) continue;
+      if (phase === "god" && b && !spawnedMinesThisTick) {
+        spawnedMinesThisTick = true;
+        spawnStarMines(battle, a, b);
+      }
       setAction(e, "dash", SWAP.dash);
       events.push({ type: "boss_dashed", id: e.id, enemyId: "gemini_twin" });
     } else if (e.action === "dash" && --e.actionTicks === 0) {
       setAction(e, "move", 0);
+      e.bossSkill = null;
     }
     if (e.action === "dash") {
       dash(e);
@@ -283,6 +435,17 @@ function stepTwins(battle: Battle, twins: EnemyState[], events: GameEvent[], fir
     clampToArena(e);
     if (battle.mode === "stress" || phase === "burnout" || e.id >= firstNewId || !readyToFire(e, player)) continue;
     const isGod = phase === "god";
+    if (isGod && twins.length === 2 && e.bossIndex === 1) {
+      e.shotCooldownTicks = PURPLE_RING.interval;
+      const step = e.ringRotationStep ?? 0;
+      e.ringRotationStep = step + 1;
+      const base = step * PURPLE_RING.stepRad;
+      for (let i = 0; i < PURPLE_RING.count; i++) {
+        addShot(battle, "enemy_star", e, base + (Math.PI * 2 * i) / PURPLE_RING.count, 1, PURPLE_RING.speed);
+      }
+      events.push({ type: "enemy_fired", id: e.id, enemyId: e.enemyId, x: e.x, y: e.y });
+      continue;
+    }
     e.shotCooldownTicks = isGod ? GEMINI_PHASE.godStarTicks : STAR_TICKS;
     const aim = Math.atan2(player.y - e.y, player.x - e.x);
     const count = isGod && twins.length === 2 ? 7 : 5;
@@ -299,7 +462,24 @@ function stepTwins(battle: Battle, twins: EnemyState[], events: GameEvent[], fir
 export function stepEnemies(battle: Battle, events: GameEvent[], firstNewId: number) {
   const { state } = battle;
   const { player } = state;
-  state.telegraphs = state.telegraphs.filter((t) => --t.ticksLeft > 0 || t.kind === "gpt_wall");
+  state.telegraphs = state.telegraphs.filter((t) => {
+    if (t.kind === "gpt_wall" || t.kind === "gpt_audit_beam") {
+      t.ticksLeft--;
+      return true;
+    }
+    if (--t.ticksLeft > 0) return true;
+    if (t.kind === "twin_meteor") {
+      const radius = t.width / 2;
+      events.push({
+        type: "boss_skill_triggered", enemyId: "gemini_twin", ownerId: t.ownerId,
+        skill: "twin_meteor", x: t.x1, y: t.y1, radius,
+      });
+      if (dist(player, { x: t.x1, y: t.y1 }) <= radius + player.radius) {
+        battle.pendingHazardHits.push({ id: state.nextEntityId++, from: { x: t.x1, y: t.y1 }, enemyId: "gemini_twin", damage: METEOR.damage });
+      }
+    }
+    return false;
+  });
   for (const e of state.enemies) {
     e.prevX = e.x;
     e.prevY = e.y;

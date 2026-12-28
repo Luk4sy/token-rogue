@@ -1,5 +1,5 @@
 export const SCENES = [
-  "battle", "mobs", "weapons", "weapons-red", "bullets", "grok", "gpt", "gpt-rage", "gemini", "gemini-cycle", "boss-away", "koth",
+  "battle", "mobs", "weapons", "weapons-red", "bullets", "pickup-emp", "grok", "grok-rage", "gpt", "gpt-rage", "gemini", "gemini-cycle", "boss-away", "koth",
   "stress", "sweep", "levelup", "shop", "shop-full", "shop-poor", "victory", "victory-timeout",
   "gameover", "gameover-boss",
 ] as const;
@@ -37,7 +37,7 @@ export function parseParams(search: string): AppParams {
     seed: seed !== null && seed <= 0xffffffff ? seed : null,
     waves: wave("waves"),
     only: wave("only"),
-    debugView: q.get("view") === "debug" || (!q.has("view") && (scene === "gpt" || scene === "gpt-rage" || (!scene && q.get("engine") === "fake"))),
+    debugView: q.get("view") === "debug" || (!q.has("view") && (scene === "gpt" || scene === "gpt-rage" || scene === "pickup-emp" || scene === "grok-rage" || (!scene && q.get("engine") === "fake"))),
     panel: q.get("panel") === "1",
   };
 }

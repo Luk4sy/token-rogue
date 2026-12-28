@@ -14,6 +14,12 @@ export function createEventLog() {
       for (const event of events) {
         // 带上是谁或切态/里程碑信息，便于美术、UI、音效对照验证
         const detail =
+          event.type === "emp_triggered" ? `R${event.radius} (${event.waveTriggers}/${event.waveCap})` :
+          event.type === "combat_drop_spawned" || event.type === "combat_drop_collected" ? event.kind :
+          event.type === "combat_drop_expired" ? `${event.kind} ${event.reason}` :
+          event.type === "shield_blocked" ? `挡 ${event.blockedDamage}` :
+          event.type === "grok_enraged" ? "Grok 狂暴" :
+          event.type === "boss_skill_warned" || event.type === "boss_skill_triggered" ? event.skill :
           event.type === "obstacle_broken" ? event.reason :
           event.type === "gpt_phase_changed" ? "GPT 1→2" :
           event.type === "gpt_wall_warned" ? event.formation :

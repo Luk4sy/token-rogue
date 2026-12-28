@@ -10,7 +10,8 @@ import {
 } from "./geometry";
 import { hitWalls, removeWall } from "./walls";
 import { updateGptPhase } from "./gpt";
-import { GEMINI_PHASE, isBoss } from "./enemies";
+import { GEMINI_PHASE, isBoss, updateGrokEnrage } from "./enemies";
+import { maybeSpawnCombatDrop } from "./pickups";
 
 const SPEED: Record<ProjectileKind, number> = {
   whale: 430, boomerang: 380, turret_shot: 400, enemy_orb: 190, enemy_star: 210,
@@ -77,17 +78,25 @@ export function hitEnemy(
     tier,
     ...(vulnerable ? { vulnerable: true } : {}),
   });
+  if (enemyId === "grok_elite") {
+    updateGrokEnrage(e, events);
+  }
   if (enemyId === "gpt_boss") {
-    updateGptPhase(e, events);
+    updateGptPhase(battle, e, events);
     if (!e.hp) {
-      for (const w of state.obstacles ?? []) removeWall(state, w, "boss_dead", events);
+      for (const w of [...(state.obstacles ?? [])]) removeWall(state, w, "boss_dead", events);
       state.telegraphs = state.telegraphs.filter(t => t.ownerId !== id);
+      state.beams = (state.beams ?? []).filter(b => b.ownerId !== id);
     }
   }
   if (e.hp > 0) return;
+  if (enemyId === "gemini_twin" && !state.enemies.some((other) => other.id !== id && other.enemyId === "gemini_twin" && other.hp > 0)) {
+    state.starMines = [];
+  }
   state.stats.kills++;
   state.stats.killsByEnemy[enemyId]++;
   events.push({ type: "enemy_killed", id, enemyId, x, y });
+  maybeSpawnCombatDrop(battle, e, events);
   const { xp, gold } = ENEMIES[enemyId];
   const pieces = enemyId === "gpt_boss" ? 12 : isBoss(enemyId) ? 10 : 1;
   const drop = (kind: "xp" | "gold", value: number) => {
@@ -163,11 +172,30 @@ export function hurtPlayer(battle: Battle, events: GameEvent[], clearing: boolea
       if (s.faction !== "enemy" || s.id === battle.demoOrbId || dist(s, p) >= s.radius + p.radius) continue;
       consider(s.id, s, s.sourceEnemy ?? (s.kind === "enemy_star" ? "gemini_twin" : "ad_turret"), s.damage);
     }
+    for (const beam of state.beams ?? []) {
+      const end = { x: beam.x + Math.cos(beam.angle) * beam.length, y: beam.y + Math.sin(beam.angle) * beam.length };
+      if (segmentDist(p, beam, end) <= beam.width / 2 + p.radius) {
+        consider(beam.id, beam, beam.enemyId, beam.damage);
+      }
+    }
+    for (const h of battle.pendingHazardHits) {
+      consider(h.id, h.from, h.enemyId, h.damage);
+    }
   }
   const taken = hit as { id: number; from: Point; enemyId: EnemyId; damage: number } | null;
   if (!taken) return;
   state.projectiles = state.projectiles.filter((s) => s.id !== taken.id);
   const dir = direction(taken.from, p);
+  if ((p.shieldTicks ?? 0) > 0) {
+    p.shieldTicks = 0;
+    p.shieldTotal = 0;
+    p.invulnTicks = 39;
+    p.knockbackTicks = KNOCKBACK_TICKS;
+    p.knockbackDirX = dir.x;
+    p.knockbackDirY = dir.y;
+    events.push({ type: "shield_blocked", blockedDamage: taken.damage, x: p.x, y: p.y });
+    return;
+  }
   p.hp = Math.max(clearing ? 1 : 0, p.hp - taken.damage);
   if (p.hp === 0 && mode !== "normal") p.hp = p.stats.maxHp;
   if (p.hp === 0) state.stats.killedBy = taken.enemyId;

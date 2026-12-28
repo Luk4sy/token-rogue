@@ -6,7 +6,11 @@ import { ARENA_HEIGHT, ARENA_WIDTH } from "../../contract/types";
 import { stepDataNode } from "./dataNode";
 import { addEnemy, cleanTelegraphs, isBoss, stepEnemies } from "./enemies";
 import { addPickup, clampToArena, dist, DT, farPoint, farthestPoint, type Point } from "./geometry";
-import { hurtPlayer, moveProjectiles, stepStress } from "./projectiles";
+import { detonateWall } from "./gpt";
+import {
+  addCombatDrop, addEmpCharge, clearCombatDropsForSweep, effectivePickupRadius, stepCombatDrops, syncEmpMeta,
+} from "./pickups";
+import { addShot, hurtPlayer, moveProjectiles, stepStress } from "./projectiles";
 import { DASH_COOLDOWN_TICKS } from "./snapshot";
 import { removeWall, resolveWalls } from "./walls";
 import { fireWeapons, stepTurrets } from "./weapons";
@@ -45,6 +49,11 @@ export interface Battle {
   nodeLoop: boolean;
   nodeRespawnTicks: number;
   nodeSpawnedThisWave: boolean;
+  /** pickup-emp 预览场景：循环补充限时战斗掉落与普通豆 */
+  dropLoop: boolean;
+  dropLoopTicks: number;
+  /** 本 tick 由圆形落点技（重砸/陨星）产生的即时伤害候选 */
+  pendingHazardHits: { id: number; from: Point; enemyId: EnemyId; damage: number }[];
   /** 是否开启 Gemini 双子三态循环（v0.2.0 第 1 批） */
   geminiCycle: boolean;
 }
@@ -102,15 +111,21 @@ export function beginSweep({ state }: Battle, reason: WaveClearReason): GameEven
   state.wave.sweepTicksLeft = SWEEP_TICKS;
   state.wave.clearReason = reason;
   const broken: GameEvent[] = [];
-  for (const w of state.obstacles ?? []) removeWall(state, w, "wave_sweep", broken);
+  for (const w of [...(state.obstacles ?? [])]) removeWall(state, w, "wave_sweep", broken);
+  clearCombatDropsForSweep(state, broken);
   state.enemies = [];
   state.projectiles = [];
   state.turrets = [];
   state.spawnMarkers = [];
   state.telegraphs = [];
+  state.starMines = [];
+  state.beams = [];
   state.dataNode = null;
   state.player.overclockTicks = 0;
   state.player.overclockTotal = 0;
+  state.player.empCharge = 0;
+  state.player.empCooldownTicks = 0;
+  state.player.empCooldownTotal = 0;
   for (const pickup of state.pickups) pickup.attracted = true;
   return [
     ...broken,
@@ -122,9 +137,11 @@ export function beginSweep({ state }: Battle, reason: WaveClearReason): GameEven
 export function stepPlaying(battle: Battle, input: InputFrame): GameEvent[] {
   const { state, mode } = battle;
   const events: GameEvent[] = [];
+  battle.pendingHazardHits = [];
   state.tick++;
   state.stats.ticksPlayed++;
   state.wave.ticksLeft--;
+  syncEmpMeta(state);
   if ((state.player.overclockTicks ?? 0) > 0) {
     state.player.overclockTicks = state.player.overclockTicks! - 1;
     if (state.player.overclockTicks <= 0) {
@@ -132,7 +149,31 @@ export function stepPlaying(battle: Battle, input: InputFrame): GameEvent[] {
       state.player.overclockTotal = 0;
     }
   }
-  for (const wall of state.obstacles ?? []) {
+  if ((state.player.empCooldownTicks ?? 0) > 0) {
+    state.player.empCooldownTicks = state.player.empCooldownTicks! - 1;
+    if (state.player.empCooldownTicks <= 0) {
+      state.player.empCooldownTicks = 0;
+      state.player.empCooldownTotal = 0;
+    }
+  }
+  if ((state.player.shieldTicks ?? 0) > 0) {
+    state.player.shieldTicks = state.player.shieldTicks! - 1;
+    if (state.player.shieldTicks <= 0) {
+      state.player.shieldTicks = 0;
+      state.player.shieldTotal = 0;
+    }
+  }
+  if ((state.wave.combatDropCooldownTicks ?? 0) > 0) {
+    state.wave.combatDropCooldownTicks = state.wave.combatDropCooldownTicks! - 1;
+  }
+  for (const wall of [...(state.obstacles ?? [])]) {
+    if ((wall.detonateTicks ?? 0) > 0) {
+      wall.detonateTicks = wall.detonateTicks! - 1;
+      if (wall.detonateTicks <= 0) {
+        detonateWall(battle, wall, events);
+      }
+      continue;
+    }
     if (--wall.ticksLeft <= 0) removeWall(state, wall, "expired", events);
   }
   const dashing = state.player.dashTicks > 0 || (input.dash && state.player.dashCooldownTicks <= 1);
@@ -143,6 +184,8 @@ export function stepPlaying(battle: Battle, input: InputFrame): GameEvent[] {
   stepMarkers(battle, events);
   if (battle.bossAwayTicks !== null) stepBossAway(battle, battle.bossAwayTicks - 1);
   stepEnemies(battle, events, firstNewId);
+  stepStarMines(battle, events);
+  stepBeams(battle);
   resolveWalls(state, events, false);
   if (mode === "stress") {
     stepStress(battle, events);
@@ -158,7 +201,20 @@ export function stepPlaying(battle: Battle, input: InputFrame): GameEvent[] {
   const finalKill = bossesDead && wave.wave === 8;
   hurtPlayer(battle, events, mode === "normal" && (finalKill || wave.ticksLeft <= 0));
   cleanTelegraphs(state);
-  stepPickups(state, events, false);
+  stepPickups(battle, events, false);
+  stepCombatDrops(battle, events);
+  state.enemies = state.enemies.filter((e) => e.hp > 0);
+  if (battle.dropLoop && ++battle.dropLoopTicks >= 240) {
+    battle.dropLoopTicks = 0;
+    const kinds = ["drop_heal", "drop_shield", "drop_bomb"] as const;
+    if ((state.combatDrops?.length ?? 0) < 2) {
+      const next = kinds[(state.tick / 240 | 0) % kinds.length]!;
+      addCombatDrop(state, farPoint(battle, 140), next, events);
+    }
+    for (let i = 0; i < 6; i++) {
+      addPickup(battle, farPoint(battle, 120), i % 2 ? "xp" : "gold", i % 2 ? 2 : 3);
+    }
+  }
   while (mode === "stress" && state.pickups.length < STRESS.pickups) {
     addPickup(battle, farPoint(battle, 200), state.pickups.length % 2 ? "xp" : "gold", 1);
   }
@@ -189,9 +245,36 @@ export function stepSweep(battle: Battle, input: InputFrame, events: GameEvent[]
   state.tick++;
   state.stats.ticksPlayed++;
   movePlayer(state, input, events);
-  stepPickups(state, events, true);
+  stepPickups(battle, events, true);
   state.wave.sweepTicksLeft--;
   return state.wave.sweepTicksLeft <= 0;
+}
+
+function stepStarMines(battle: Battle, events: GameEvent[]) {
+  const { state } = battle;
+  state.starMines = (state.starMines ?? []).filter((mine) => {
+    if (--mine.ticksLeft > 0) return true;
+    const baseAngle = Math.atan2(mine.normalY, mine.normalX);
+    for (const dir of [0, Math.PI]) {
+      const shot = addShot(battle, "enemy_star", mine, baseAngle + dir, 1, 185);
+      Object.assign(shot, { sourceEnemy: "gemini_twin", damage: 14, radius: 8 });
+    }
+    events.push({ type: "star_mine_detonated", id: mine.id, ownerId: mine.ownerId, x: mine.x, y: mine.y });
+    return false;
+  });
+}
+
+function stepBeams(battle: Battle) {
+  const { state } = battle;
+  state.beams = (state.beams ?? []).filter((beam) => {
+    const owner = state.enemies.find((e) => e.id === beam.ownerId && e.hp > 0);
+    if (!owner || --beam.ticksLeft <= 0) return false;
+    beam.x = owner.x;
+    beam.y = owner.y;
+    const progress = 1 - beam.ticksLeft / beam.ticksTotal;
+    beam.angle = beam.startAngle + (beam.endAngle - beam.startAngle) * progress;
+    return true;
+  });
 }
 
 /** 时间到了就送走。正在瞄准或冲锋时先等它做完，否则预警线会和本体对不上 */
@@ -287,14 +370,16 @@ function stepMarkers(battle: Battle, events: GameEvent[]) {
   });
 }
 
-function stepPickups(state: GameState, events: GameEvent[], sweeping: boolean) {
+function stepPickups(battle: Battle, events: GameEvent[], sweeping: boolean) {
+  const { state } = battle;
   const p = state.player;
+  const range = effectivePickupRadius(state);
   const last = sweeping && state.wave.sweepTicksLeft <= 1;
   state.pickups = state.pickups.filter((pickup) => {
     pickup.prevX = pickup.x;
     pickup.prevY = pickup.y;
     const d = dist(pickup, p);
-    if (d <= p.stats.pickupRadius) pickup.attracted = true;
+    if (d <= range) pickup.attracted = true;
     if (!pickup.attracted) return true;
     const speed = sweeping ? Math.max(460 * DT, d / state.wave.sweepTicksLeft) : 460 * DT;
     if (d > 0) {
@@ -318,6 +403,7 @@ function stepPickups(state: GameState, events: GameEvent[], sweeping: boolean) {
         events.push({ type: "level_gained", level: state.level });
       }
     }
+    if (!sweeping) addEmpCharge(battle, 1, events);
     return false;
   });
 }

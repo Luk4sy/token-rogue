@@ -38,7 +38,7 @@ test("预览里的道具价格与正式内容表一致", () => {
 test("每个场景直达对应阶段，事件里的阶段首尾相接，状态是纯 JSON", () => {
   const expected: Record<Scene, GamePhase> = {
     battle: "playing", mobs: "playing", weapons: "playing", "weapons-red": "playing", bullets: "playing",
-    gpt: "playing", "gpt-rage": "playing", grok: "playing", gemini: "playing", "gemini-cycle": "playing", "boss-away": "playing", koth: "playing",
+    "pickup-emp": "playing", gpt: "playing", "gpt-rage": "playing", grok: "playing", "grok-rage": "playing", gemini: "playing", "gemini-cycle": "playing", "boss-away": "playing", koth: "playing",
     stress: "playing", sweep: "playing", levelup: "levelup",
     shop: "shop", "shop-full": "shop", "shop-poor": "shop", victory: "victory",
     "victory-timeout": "victory", gameover: "gameover", "gameover-boss": "gameover",
@@ -163,7 +163,7 @@ test("商店快照里的 Block 等于实际操作的结果，三种场景覆盖�
 test("满槽场景：四行数值的卡、直购升阶、一键合并、离开后进第 5 波", () => {
   const { engine } = open("shop-full");
   const cards = engine.getUiSnapshot().shop!.cards;
-  expect(cards.map((c) => c.statLines.length)).toEqual([4, 4, 2]);
+  expect(cards.map((c) => c.statLines.length)).toEqual([4, 4, 3]);
   expect(cards[1].mergeIntoSlot).toBe(4);
   const bought = engine.dispatch({ type: "buy_card", index: 1 });
   expect(bought.ok && bought.events.map((e) => e.type)).toEqual(["card_bought", "weapon_merged"]);
@@ -308,9 +308,10 @@ test("双子：扇形星弹、一条换位预警线、换到对方的位置；�
     const { bosses } = s.engine.getUiSnapshot().hud;
     expect(bosses.map((b) => b.index)).toEqual(twins.map((e) => e.bossIndex).sort());
     const [a, b] = twins;
-    if (telegraphs[0]) {
-      expect(telegraphs.length).toBe(1);
-      const t = telegraphs[0];
+    const swapTelegraphs = telegraphs.filter((t) => t.kind === "gemini_swap");
+    if (swapTelegraphs[0]) {
+      expect(swapTelegraphs.length).toBe(1);
+      const t = swapTelegraphs[0];
       ends = [t.x1, t.y1, t.x2, t.y2];
       expect(ends).toEqual([a!.x, a!.y, b!.x, b!.y]);
     }
@@ -331,13 +332,12 @@ test("双子：扇形星弹、一条换位预警线、换到对方的位置；�
   expect(has(s.events, { type: "enemy_fired", enemyId: "gemini_twin" })).toBe(true);
 });
 
-test.each(["gemini", "gemini-cycle"] as const)("%s 两只双子出生血量与正式表一致", scene => {
+test.each(["gemini", "gemini-cycle"] as const)("%s 两只双子出生血量为 v6 回调后的 3600", scene => {
   const s = open(scene);
   // 假引擎允许落地当帧受击，移除武器以只检查出生值。
   (s.engine.getState() as GameState).weapons.fill(null);
   s.run(48);
-  const hp = gameContent.enemies.gemini_twin.hp;
-  expect(s.engine.getUiSnapshot().hud.bosses.map(b => [b.hp, b.maxHp])).toEqual([[hp, hp], [hp, hp]]);
+  expect(s.engine.getUiSnapshot().hud.bosses.map(b => [b.hp, b.maxHp])).toEqual([[3600, 3600], [3600, 3600]]);
 });
 
 test("双子同一 tick 落地：先发起预警的是 0 号", () => {
@@ -519,7 +519,10 @@ test("boss-away：多个种子下，换位线的两端始终对着两只双子�
       const { enemies, telegraphs } = engine.getState();
       const [a, b] = enemies;
       if (a!.x > 1700 && a!.y < 80) sent++;
-      for (const t of telegraphs) expect([t.x1, t.y1, t.x2, t.y2]).toEqual([a!.x, a!.y, b!.x, b!.y]);
+      for (const t of telegraphs) {
+        if (t.kind !== "gemini_swap") continue;
+        expect([t.x1, t.y1, t.x2, t.y2]).toEqual([a!.x, a!.y, b!.x, b!.y]);
+      }
     }
     expect(sent).toBeGreaterThan(3);
   }
@@ -671,8 +674,9 @@ test("双子连续两次换位首帧即位移，恢复开火不累积延迟", ()
       expect.soft(Math.hypot(e.x - e.prevX, e.y - e.prevY)).toBeCloseTo(e.dashSpeed / 60, 6);
     }
   }
-  expect(swaps).toEqual([444, 444, 984, 984]);
-  expect(volleys).toEqual([132, 264, 354, 519, 1014]);
+  // 第 1 次为成神期星雷换位（0.95s = 57 tick 前摇，比旧 54 tick 多暂停开火 3 tick），第 2 次为常规换位（54 tick）
+  expect(swaps).toEqual([447, 447, 984, 984]);
+  expect(volleys).toEqual([132, 264, 354, 360, 534, 1017]);
 });
 
 test("v3 KOTH 节点超时未占满发出 node_expired 并清除", () => {

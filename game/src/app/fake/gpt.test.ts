@@ -60,7 +60,9 @@ test.each([["gpt", 1, 60, 2, 3], ["gpt-rage", 2, 51, 3, 5]] as const)(
     run(192);
     expect(events.filter(e => e.type === "gpt_wall_warned").map(e => e.formation)).toEqual(["shield", "intercept"]);
     run(216);
-    expect(events.filter(e => e.type === "obstacle_broken" && e.reason === "expired")).toHaveLength(count);
+    // 第 2 轮预警时因已进二阶段，最老 2 段墙触发条款脉冲引爆（detonated），其余到期（expired）
+    expect(events.filter(e => e.type === "obstacle_broken" && e.reason === "detonated")).toHaveLength(2);
+    expect(events.filter(e => e.type === "obstacle_broken" && e.reason === "expired")).toHaveLength(count - 2);
   });
 
 test("墙距与留边取等，交叉拒绝，节点距中心线至少 160", () => {
@@ -156,7 +158,7 @@ test("从标题贯通八波与七次商店，双子按精英波计时，GPT 击�
         if (event.type === "enemy_spawned" && event.enemyId === waveBoss(state.wave.wave)) {
           const boss = state.enemies.find(e => e.id === event.id)!;
           spawns.push(`${state.wave.wave}:${boss.enemyId}`);
-          if (boss.enemyId === "gemini_twin") expect(boss.hp).toBe(2400);
+          if (boss.enemyId === "gemini_twin") expect(boss.hp).toBe(3600);
           if (boss.enemyId === "gemini_twin" || boss.enemyId === "gpt_boss") boss.hp = 0;
         }
       }

@@ -6,8 +6,9 @@ import { addMarker, type Battle, STRESS, warnBoss, xpNeed } from "./battle";
 import { ENEMIES, upgradeOption } from "./catalog";
 import { spawnNodeWarning } from "./dataNode";
 import { updateGptPhase } from "./gpt";
-import { addEnemy } from "./enemies";
+import { addEnemy, updateGrokEnrage } from "./enemies";
 import { addPickup, body, farPoint, randomPoint } from "./geometry";
+import { addCombatDrop } from "./pickups";
 import { addShot } from "./projectiles";
 
 type SlotSpec = [WeaponId, Tier];
@@ -133,6 +134,21 @@ export function setupScene(battle: Battle, scene: Scene): GameEvent[] {
       battle.bossLoop = "gemini_twin";
       events.push(...warnBoss(battle, "gemini_twin"));
       break;
+    case "pickup-emp":
+      // 专注预览拾取 A+D：附近摆满普通豆快速触发 EMP，同时放齐三种限时战斗道具并循环刷新
+      endless(3, [["whale_gun", 2], ["think_ray", 1], ["boom_whale", 1]], ["popup_bug", "ad_turret"]);
+      battle.maxMobs = 10;
+      battle.dropLoop = true;
+      state.player.hp = 55;
+      crowd(["popup_bug", "ad_turret"], 8);
+      for (let i = 0; i < 18; i++) {
+        const angle = (Math.PI * 2 * i) / 18;
+        addPickup(battle, near(Math.cos(angle) * 145, Math.sin(angle) * 145), i % 2 ? "xp" : "gold", i % 2 ? 2 : 3);
+      }
+      addCombatDrop(state, near(170, -70), "drop_heal", events);
+      addCombatDrop(state, near(170, 70), "drop_shield", events);
+      addCombatDrop(state, near(-170, 0), "drop_bomb", events);
+      break;
     case "gpt":
     case "gpt-rage": {
       if (state.config) state.config.lastWave = 8;
@@ -143,12 +159,23 @@ export function setupScene(battle: Battle, scene: Scene): GameEvent[] {
       const boss = addEnemy(battle, "gpt_boss", near(340, 0));
       if (scene === "gpt-rage") boss.hp = boss.maxHp / 2;
       events.push({ type: "enemy_spawned", id: boss.id, enemyId: boss.enemyId, x: boss.x, y: boss.y });
-      updateGptPhase(boss, events);
+      updateGptPhase(battle, boss, events);
       break;
     }
     case "grok":
       bossFight("grok_elite", 4);
       break;
+    case "grok-rage": {
+      endless(4, [["whale_gun", 3], ["think_ray", 2], ["boom_whale", 2], ["mini_turret", 2]], ["popup_bug"]);
+      battle.maxMobs = 4;
+      battle.bossLoop = "grok_elite";
+      state.wave.bossesExpected = 1;
+      const boss = addEnemy(battle, "grok_elite", near(260, 0));
+      boss.hp = Math.floor(boss.maxHp * 0.55);
+      events.push({ type: "enemy_spawned", id: boss.id, enemyId: boss.enemyId, x: boss.x, y: boss.y });
+      updateGrokEnrage(boss, events);
+      break;
+    }
     case "gemini":
     case "gemini-cycle":
       bossFight("gemini_twin", twinWave);

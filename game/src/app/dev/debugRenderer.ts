@@ -47,7 +47,11 @@ export function createDebugRenderer(): StageRenderer {
       for (const event of events) {
         if (event.type === "explosion" || (event.type === "weapon_fired" && event.weaponId === "think_ray")) {
           flashes.push({ event, ms: FLASH_MS });
-        } else if (event.type === "node_captured") {
+        } else if (
+          event.type === "node_captured" || event.type === "emp_triggered" ||
+          (event.type === "combat_drop_collected" && event.kind === "drop_bomb") ||
+          event.type === "shield_blocked"
+        ) {
           flashes.push({ event, ms: BURST_MS });
         } else if (event.type === "enemy_immune") {
           flashes.push({ event, ms: IMMUNE_MS });
@@ -129,11 +133,12 @@ export function createDebugRenderer(): StageRenderer {
         ctx.moveTo(wall.x1, wall.y1);
         ctx.lineTo(wall.x2, wall.y2);
         ctx.lineWidth = wall.radius * 2;
-        ctx.strokeStyle = wall.hp * 2 <= wall.maxHp ? "#047857" : "#34d399";
+        const charging = (wall.detonateTicks ?? 0) > 0;
+        ctx.strokeStyle = charging ? "#ef4444" : wall.hp * 2 <= wall.maxHp ? "#047857" : "#34d399";
         ctx.stroke();
         ctx.fillStyle = "#fff";
         ctx.textAlign = "center";
-        ctx.fillText(String(wall.hp), (wall.x1 + wall.x2) / 2, (wall.y1 + wall.y2) / 2);
+        ctx.fillText(charging ? `爆 ${((wall.detonateTicks ?? 0) / 60).toFixed(1)}s` : String(wall.hp), (wall.x1 + wall.x2) / 2, (wall.y1 + wall.y2) / 2);
       }
       for (const e of state.enemies) {
         if (!e.slam) continue;
@@ -144,20 +149,68 @@ export function createDebugRenderer(): StageRenderer {
         ctx.stroke();
       }
       for (const t of state.telegraphs) {
+        const progress = t.ticksTotal > 0 ? 1 - t.ticksLeft / t.ticksTotal : 1;
+        if (t.shape === "circle") {
+          const r = t.width / 2;
+          ctx.beginPath();
+          ctx.arc(t.x1, t.y1, r, 0, Math.PI * 2);
+          ctx.fillStyle = "rgba(239, 68, 68, 0.16)";
+          ctx.fill();
+          ctx.lineWidth = 3;
+          ctx.strokeStyle = "#ef4444";
+          ctx.stroke();
+          ctx.beginPath();
+          ctx.arc(t.x1, t.y1, r * progress, 0, Math.PI * 2);
+          ctx.lineWidth = 2;
+          ctx.strokeStyle = "#fb923c";
+          ctx.stroke();
+          continue;
+        }
         ctx.beginPath();
         ctx.moveTo(t.x1, t.y1);
         ctx.lineTo(t.x2, t.y2);
         ctx.lineWidth = t.width;
-        ctx.strokeStyle = t.kind === "grok_dash" ? "#ef444455" : "#facc1555";
+        ctx.strokeStyle = t.kind === "grok_dash" || t.kind === "gpt_audit_beam" ? "#ef444455" : "#facc1555";
         ctx.stroke();
+        if (t.kind === "gpt_audit_beam" && typeof t.sweepAngleRad === "number") {
+          const start = Math.atan2(t.y2 - t.y1, t.x2 - t.x1);
+          const len = Math.hypot(t.x2 - t.x1, t.y2 - t.y1);
+          ctx.beginPath();
+          ctx.moveTo(t.x1, t.y1);
+          ctx.arc(t.x1, t.y1, len, start, start + t.sweepAngleRad, t.sweepAngleRad < 0);
+          ctx.closePath();
+          ctx.fillStyle = "rgba(249, 115, 22, 0.12)";
+          ctx.fill();
+        }
         if (t.kind === "gpt_wall") {
-          const progress = 1 - t.ticksLeft / t.ticksTotal;
           ctx.beginPath();
           ctx.moveTo(t.x1, t.y1);
           ctx.lineTo(t.x1 + (t.x2 - t.x1) * progress, t.y1 + (t.y2 - t.y1) * progress);
           ctx.strokeStyle = "#f59e0b";
           ctx.stroke();
         }
+      }
+      for (const beam of state.beams ?? []) {
+        const bx2 = beam.x + Math.cos(beam.angle) * beam.length;
+        const by2 = beam.y + Math.sin(beam.angle) * beam.length;
+        ctx.beginPath();
+        ctx.moveTo(beam.x, beam.y);
+        ctx.lineTo(bx2, by2);
+        ctx.lineWidth = beam.width;
+        ctx.strokeStyle = "rgba(249, 115, 22, 0.75)";
+        ctx.stroke();
+        ctx.lineWidth = 6;
+        ctx.strokeStyle = "#fef08a";
+        ctx.stroke();
+      }
+      for (const mine of state.starMines ?? []) {
+        ctx.beginPath();
+        ctx.arc(mine.x, mine.y, mine.radius, 0, Math.PI * 2);
+        ctx.fillStyle = "#e879f9";
+        ctx.fill();
+        ctx.lineWidth = 2;
+        ctx.strokeStyle = "#fbbf24";
+        ctx.stroke();
       }
       ctx.restore();
       ctx.lineWidth = 3;
@@ -182,6 +235,16 @@ export function createDebugRenderer(): StageRenderer {
         ctx.stroke();
       }
       for (const p of state.pickups) circle(...at(p), 6, p.kind === "xp" ? "#22d3ee" : "#fbbf24");
+      for (const drop of state.combatDrops ?? []) {
+        if (drop.ticksLeft <= 120 && drop.ticksLeft % 12 < 6) continue;
+        const [dx, dy] = at(drop);
+        const color = drop.kind === "drop_heal" ? "#34d399" : drop.kind === "drop_shield" ? "#38bdf8" : "#f59e0b";
+        circle(dx, dy, 11, color);
+        ctx.fillStyle = "#050a14";
+        ctx.font = "bold 11px sans-serif";
+        ctx.textAlign = "center";
+        ctx.fillText(drop.kind === "drop_heal" ? "+" : drop.kind === "drop_shield" ? "盾" : "核", dx, dy + 4);
+      }
       for (const p of state.projectiles) {
         if (p.faction === "player") circle(...at(p), p.radius, TIER_COLORS[(p.tier ?? 1) - 1]!);
       }
@@ -192,6 +255,13 @@ export function createDebugRenderer(): StageRenderer {
           ctx.fillStyle = "#fff";
           ctx.textAlign = "center";
           ctx.fillText(`GPT ${e.gptPhase}`, ex, ey - 32);
+        }
+        if (e.grokEnraged) {
+          ctx.beginPath();
+          ctx.arc(ex, ey, e.radius + 7, 0, Math.PI * 2);
+          ctx.lineWidth = 3;
+          ctx.strokeStyle = "#f97316";
+          ctx.stroke();
         }
         if (e.action === "move" && e.shotCooldownTicks > 0 && e.shotCooldownTicks <= 18) circle(ex, ey, 6, "#fff");
         if (e.enemyId === "gemini_twin") {
@@ -239,6 +309,38 @@ export function createDebugRenderer(): StageRenderer {
         }
       }
       for (const { event, ms } of flashes) {
+        if (event.type === "emp_triggered") {
+          const t = 1 - Math.max(0, ms) / BURST_MS;
+          ctx.save();
+          ctx.strokeStyle = "#67e8f9";
+          ctx.lineWidth = 4;
+          ctx.beginPath();
+          ctx.arc(event.x, event.y, event.radius * (0.25 + t * 0.75), 0, Math.PI * 2);
+          ctx.stroke();
+          ctx.restore();
+          continue;
+        }
+        if (event.type === "combat_drop_collected" && event.kind === "drop_bomb") {
+          const t = 1 - Math.max(0, ms) / BURST_MS;
+          ctx.save();
+          ctx.strokeStyle = "#f59e0b";
+          ctx.lineWidth = 5;
+          ctx.beginPath();
+          ctx.arc(event.x, event.y, (event.bombRadius ?? 220) * (0.3 + t * 0.7), 0, Math.PI * 2);
+          ctx.stroke();
+          ctx.restore();
+          continue;
+        }
+        if (event.type === "shield_blocked") {
+          ctx.save();
+          ctx.strokeStyle = "#38bdf8";
+          ctx.lineWidth = 4;
+          ctx.beginPath();
+          ctx.arc(event.x, event.y, 44, 0, Math.PI * 2);
+          ctx.stroke();
+          ctx.restore();
+          continue;
+        }
         if (event.type === "node_captured") {
           const t = 1 - Math.max(0, ms) / BURST_MS;
           ctx.save();
@@ -269,6 +371,15 @@ export function createDebugRenderer(): StageRenderer {
         ctx.stroke();
       }
       const [px, py] = at(state.player);
+      if ((state.player.shieldTicks ?? 0) > 0) {
+        ctx.save();
+        ctx.beginPath();
+        ctx.arc(px, py, 38, 0, Math.PI * 2);
+        ctx.lineWidth = 3;
+        ctx.strokeStyle = "#38bdf8";
+        ctx.stroke();
+        ctx.restore();
+      }
       if ((state.player.overclockTicks ?? 0) > 0) {
         ctx.save();
         ctx.beginPath();

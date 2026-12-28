@@ -5,6 +5,7 @@ import { TICKS_PER_SECOND } from "../../contract/types";
 import { ENEMIES, ITEMS, rerollPrice, UPGRADES, WEAPONS } from "./catalog";
 import { NODE_OVERCLOCK_DMG_PCT, NODE_OVERCLOCK_SPD_PCT } from "./dataNode";
 import { isBoss } from "./enemies";
+import { EMP, effectivePickupRadius, empRadius, empThreshold } from "./pickups";
 import { previewReward, previewShardRules } from "./meta";
 import { cardPrice, directMergeSlot, mergeTargets, shopBlock } from "./shop";
 
@@ -77,6 +78,14 @@ export function buildSnapshot(state: GameState, rules = previewShardRules): UiSn
   const { player, phase, dataNode } = state;
   const overclockTicks = player.overclockTicks ?? 0;
   const overclockTotal = player.overclockTotal ?? 0;
+  const empMax = player.empMax ?? empThreshold(state);
+  const empCharge = player.empCharge ?? 0;
+  const empCooldownTicks = player.empCooldownTicks ?? 0;
+  const empCooldownTotal = player.empCooldownTotal ?? 0;
+  const empWaveTriggers = player.empWaveTriggers ?? 0;
+  const empWaveCap = player.empWaveCap ?? EMP.waveCap;
+  const shieldTicks = player.shieldTicks ?? 0;
+  const shieldTotal = player.shieldTotal ?? 0;
   const roundTenth = (ticks: number) => Math.ceil((ticks / TICKS_PER_SECOND) * 10) / 10;
   return {
     runId: state.runId,
@@ -106,9 +115,26 @@ export function buildSnapshot(state: GameState, rules = previewShardRules): UiSn
       overclockSecondsLeft: overclockTicks > 0 ? roundTenth(overclockTicks) : 0,
       overclockDurationSec: overclockTicks > 0 ? overclockTotal / TICKS_PER_SECOND : 0,
       obstacleCount: state.obstacles?.length ?? 0,
+      emp: {
+        charge: empCharge,
+        max: empMax,
+        ratio: empMax > 0 ? Math.min(1, empCharge / empMax) : 0,
+        cooldownSecondsLeft: empCooldownTicks > 0 ? roundTenth(empCooldownTicks) : 0,
+        cooldownDurationSec: empCooldownTicks > 0 ? empCooldownTotal / TICKS_PER_SECOND : 0,
+        waveTriggers: empWaveTriggers,
+        waveCap: empWaveCap,
+        capped: empWaveTriggers >= empWaveCap,
+        radius: player.empRadius ?? empRadius(state),
+      },
+      shieldSecondsLeft: shieldTicks > 0 ? roundTenth(shieldTicks) : 0,
+      shieldDurationSec: shieldTicks > 0 ? shieldTotal / TICKS_PER_SECOND : 0,
+      combatDropCount: state.combatDrops?.length ?? 0,
       bosses: state.enemies.filter((e) => isBoss(e.enemyId))
         .sort((a, b) => a.bossIndex - b.bossIndex)
-        .map(({ id, enemyId, bossIndex, hp, maxHp, gptPhase, bossPhase, bossPhaseTicks, invulnerable, damageTakenMul }) => ({
+        .map(({
+          id, enemyId, bossIndex, hp, maxHp, gptPhase, grokEnraged, bossSkill,
+          bossPhase, bossPhaseTicks, invulnerable, damageTakenMul,
+        }) => ({
           id,
           enemyId: enemyId as BossId,
           index: bossIndex,
@@ -116,6 +142,8 @@ export function buildSnapshot(state: GameState, rules = previewShardRules): UiSn
           hp,
           maxHp,
           ...(gptPhase ? { gptPhase } : {}),
+          ...(grokEnraged ? { grokEnraged: true } : {}),
+          ...(bossSkill ? { activeSkill: bossSkill } : {}),
           bossPhase: bossPhase ?? "normal",
           bossPhaseSecondsLeft: (bossPhaseTicks ?? 0) > 0 ? roundTenth(bossPhaseTicks!) : 0,
           invulnerable: invulnerable ?? false,
@@ -128,7 +156,7 @@ export function buildSnapshot(state: GameState, rules = previewShardRules): UiSn
       attackSpeedPct: player.stats.attackSpeedPct + (overclockTicks > 0 ? NODE_OVERCLOCK_SPD_PCT : 0),
       critChance: Math.min(75, player.stats.critChance),
       moveSpeed: Math.round(220 * (1 + player.stats.moveSpeedPct / 100)),
-      pickupRadius: player.stats.pickupRadius,
+      pickupRadius: effectivePickupRadius(state),
     },
     slots: state.weapons.map((weapon, i) => weapon && {
       slot: i as SlotIndex,

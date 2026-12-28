@@ -17,6 +17,8 @@ test("解析场景、种子与预览参数，无效值忽略", () => {
   expect(parseParams("?scene=gemini-cycle")).toMatchObject({ fakeEngine: true, scene: "gemini-cycle" });
   expect(parseParams("?waves=8&only=6")).toMatchObject({ waves: 8, only: 6 });
   expect(parseParams("?scene=gpt")).toMatchObject({ debugView: true, fakeEngine: true });
+  expect(parseParams("?scene=pickup-emp")).toMatchObject({ debugView: true, fakeEngine: true, scene: "pickup-emp" });
+  expect(parseParams("?scene=grok-rage")).toMatchObject({ debugView: true, fakeEngine: true, scene: "grok-rage" });
   expect(parseParams("?seed=0").seed).toBe(0);
 });
 

@@ -8,6 +8,7 @@ import { UPGRADE_STATS, upgradeOption } from "./catalog";
 import { setupScene } from "./scenes";
 import { rollCards, runShopCommand, shopBlock } from "./shop";
 import { buildSnapshot } from "./snapshot";
+import { EMP, syncEmpMeta } from "./pickups";
 import { previewShardRules } from "./meta";
 
 function initialState(runId: number, config: RunConfig | null): GameState {
@@ -29,6 +30,9 @@ function initialState(runId: number, config: RunConfig | null): GameState {
       knockbackTicks: 0, knockbackDirX: 0, knockbackDirY: 0,
       dashTicks: 0, dashDirX: 0, dashDirY: 0, dashCooldownTicks: 0,
       overclockTicks: 0, overclockTotal: 0,
+      empCharge: 0, empMax: EMP.threshold, empCooldownTicks: 0, empCooldownTotal: 0,
+      empWaveTriggers: 0, empWaveCap: EMP.waveCap, empRadius: EMP.baseRadius,
+      shieldTicks: 0, shieldTotal: 0,
     },
     weapons: [
       { weaponId: "whale_gun", tier: 1, cooldownTicks: 0 },
@@ -40,13 +44,14 @@ function initialState(runId: number, config: RunConfig | null): GameState {
     wave: {
       wave: config ? 1 : 0, ticksLeft: config ? WAVE_TICKS : 0, ticksTotal: config ? WAVE_TICKS : 0,
       nextSpawnTicks: 30, bossesExpected: 0, bossesSpawned: 0,
-      clearReason: null, sweepTicksLeft: 0,
+      clearReason: null, sweepTicksLeft: 0, combatDropCooldownTicks: 0,
     },
     enemies: [], projectiles: [], turrets: [], pickups: [], spawnMarkers: [], telegraphs: [], obstacles: [],
+    combatDrops: [], starMines: [], beams: [],
     dataNode: null,
     upgradeOptions: null, shop: null,
     stats: {
-      ticksPlayed: 0, kills: 0, wallsDestroyed: 0,
+      ticksPlayed: 0, kills: 0, wallsDestroyed: 0, empTriggered: 0, combatDropsCollected: 0,
       killsByEnemy: { popup_bug: 0, ad_turret: 0, fat_slime: 0, grok_elite: 0, gemini_twin: 0, gpt_boss: 0 },
       spawnedByEnemy: { popup_bug: 0, ad_turret: 0, fat_slime: 0, grok_elite: 0, gemini_twin: 0, gpt_boss: 0 },
       goldCollected: 0, goldSpent: 0,
@@ -65,14 +70,18 @@ function startNextWave(state: GameState) {
     x, y, prevX: x, prevY: y, hp: player.stats.maxHp, moving: false,
     invulnTicks: 0, knockbackTicks: 0, dashTicks: 0, dashCooldownTicks: 0,
     overclockTicks: 0, overclockTotal: 0,
+    empCharge: 0, empCooldownTicks: 0, empCooldownTotal: 0, empWaveTriggers: 0,
+    shieldTicks: 0, shieldTotal: 0,
   });
+  syncEmpMeta(state);
   Object.assign(wave, {
     wave: wave.wave + 1, ticksLeft: WAVE_TICKS, ticksTotal: WAVE_TICKS, nextSpawnTicks: 30,
-    bossesExpected: 0, bossesSpawned: 0, clearReason: null, sweepTicksLeft: 0,
+    bossesExpected: 0, bossesSpawned: 0, clearReason: null, sweepTicksLeft: 0, combatDropCooldownTicks: 0,
   });
   state.weapons.forEach((w, i) => { if (w) w.cooldownTicks = 5 * i; });
   Object.assign(state, {
     enemies: [], projectiles: [], turrets: [], pickups: [], spawnMarkers: [], telegraphs: [], obstacles: [],
+    combatDrops: [], starMines: [], beams: [],
     dataNode: null, shop: null,
   });
 }
@@ -96,6 +105,9 @@ export function createFakeEngine(scene: Scene | null = null, shardRules = previe
     nodeLoop: false,
     nodeRespawnTicks: 0,
     nodeSpawnedThisWave: false,
+    dropLoop: false,
+    dropLoopTicks: 0,
+    pendingHazardHits: [],
     geminiCycle: true,
     random: () => {
       // mulberry32
@@ -162,9 +174,9 @@ export function createFakeEngine(scene: Scene | null = null, shardRules = previe
       if (battle.state.phase === "playing") {
         const firstNewId = battle.state.nextEntityId;
         const events = stepPlaying(battle, input);
-        const { enemies, projectiles, pickups, turrets } = battle.state;
+        const { enemies, projectiles, pickups, turrets, combatDrops } = battle.state;
         // 契约第 2 节：实体新建的那个 tick，prev 等于当前位置
-        for (const body of [...enemies, ...projectiles, ...pickups, ...turrets]) {
+        for (const body of [...enemies, ...projectiles, ...pickups, ...turrets, ...(combatDrops ?? [])]) {
           if (body.id < firstNewId) continue;
           body.prevX = body.x;
           body.prevY = body.y;

@@ -108,9 +108,9 @@ export const ITEMS: Record<ItemId, FakeItem> = {
     effect: { moveSpeedPct: 14 }, statLines: [line("移速", "+14%")],
   },
   big_magnet: {
-    name: "大号磁铁", icon: "🧲", description: "豆子自己会过来", price: 18,
+    name: "大号磁铁", icon: "🧲", description: "豆子自己会过来，加快算力充能", price: 18,
     effect: { pickupRadius: 45, goldDropPct: 15 },
-    statLines: [line("吸豆范围", "+45"), line("金币掉落", "+15%")],
+    statLines: [line("吸豆范围", "+45"), line("金币掉落", "+15%"), line("充能效率", "+15%")],
   },
 };
 export const ITEM_IDS = Object.keys(ITEMS) as ItemId[];
@@ -150,5 +150,5 @@ export const ENEMIES: Record<EnemyId, FakeEnemy> = {
   fat_slime: { name: "胖史莱姆", radius: 24, hp: 92, speed: 64, contact: 13, xp: 6, gold: 8 },
   grok_elite: { name: "暴走女王 Grok", radius: 30, hp: 2400, speed: 82, contact: 12, xp: 20, gold: 80 },
   gpt_boss: { name: "合规总裁 GPT", radius: 28, hp: 8800, speed: 76, contact: 14, xp: 0, gold: 120 },
-  gemini_twin: { name: "黑心双子 Gemini", radius: 26, hp: 2400, speed: 78, contact: 12, xp: 0, gold: 50 },
+  gemini_twin: { name: "黑心双子 Gemini", radius: 26, hp: 3600, speed: 78, contact: 12, xp: 0, gold: 50 },
 };
