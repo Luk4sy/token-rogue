@@ -148,6 +148,7 @@ jobs:
       - name: 校验压缩包完整性并安全创建或更新 GitHub Release
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GH_REPO: ${{ github.repository }}
           TAG: ${{ needs.build.outputs.tag }}
           ZIP_NAME: ${{ needs.build.outputs.zip_name }}
           RUN_ID: ${{ github.run_id }}
@@ -161,33 +162,52 @@ jobs:
           unzip -tq "$ZIP_PATH"
 
           if gh release view "$TAG" >/dev/null 2>&1; then
-            echo "Release ${TAG} 已存在，执行安全替换（先传临时包成功后再替换旧包，避免上传中断导致旧包丢失）..."
-            OLD_ASSET_ID="$(gh api "repos/${GITHUB_REPOSITORY}/releases/tags/${TAG}" | jq -r --arg name "$ZIP_NAME" '.assets[] | select(.name == $name) | .id' | head -n 1 || true)"
+            echo "Release ${TAG} 已存在，执行安全替换（先传临时包 → 旧包改备份名 → 新包切正式名 → 成功后再删备份，失败自动回滚）..."
+            OLD_ASSET_ID="$(gh api "repos/${GH_REPO}/releases/tags/${TAG}" | jq -r --arg name "$ZIP_NAME" '.assets[] | select(.name == $name) | .id' | head -n 1 || true)"
 
             if [ -n "$OLD_ASSET_ID" ]; then
               STAGING_NAME="staging-${RUN_ID}-${RUN_ATTEMPT}-${ZIP_NAME}"
+              BACKUP_NAME="${ZIP_NAME}.bak-${RUN_ID}-${RUN_ATTEMPT}"
               STAGING_PATH="release-dist/${STAGING_NAME}"
               cp "$ZIP_PATH" "$STAGING_PATH"
 
               # 第一步：先完整上传新包为临时文件名；若网络中断，线上旧包不受任何影响
               gh release upload "$TAG" "$STAGING_PATH" --clobber
               rm -f "$STAGING_PATH"
-              NEW_ASSET_ID="$(gh api "repos/${GITHUB_REPOSITORY}/releases/tags/${TAG}" | jq -r --arg name "$STAGING_NAME" '.assets[] | select(.name == $name) | .id' | head -n 1)"
+              NEW_ASSET_ID="$(gh api "repos/${GH_REPO}/releases/tags/${TAG}" | jq -r --arg name "$STAGING_NAME" '.assets[] | select(.name == $name) | .id' | head -n 1)"
               if [ -z "$NEW_ASSET_ID" ]; then
                 echo "::error::未找到刚上传的临时资产 ${STAGING_NAME}，已中止替换以保护线上旧包。"
                 exit 1
               fi
 
-              # 第二步：确认新包已落库后，再删除旧资产并立即将新资产改名为目标文件名
-              gh api --method DELETE "repos/${GITHUB_REPOSITORY}/releases/assets/${OLD_ASSET_ID}"
-              gh api --method PATCH "repos/${GITHUB_REPOSITORY}/releases/assets/${NEW_ASSET_ID}" \
+              # 第二步：先将旧包改名为备份名，不提前删除旧包
+              if ! gh api --method PATCH "repos/${GH_REPO}/releases/assets/${OLD_ASSET_ID}" \
+                -f name="$BACKUP_NAME" \
+                -f label="$BACKUP_NAME" >/dev/null; then
+                echo "::error::旧资产重命名为备份名失败，正在清理临时资产并中止（线上旧包完好无损）。"
+                gh api --method DELETE "repos/${GH_REPO}/releases/assets/${NEW_ASSET_ID}" >/dev/null 2>&1 || true
+                exit 1
+              fi
+
+              # 第三步：将新包切换为正式文件名；若失败则立即将备份名回滚为正式文件名
+              if ! gh api --method PATCH "repos/${GH_REPO}/releases/assets/${NEW_ASSET_ID}" \
                 -f name="$ZIP_NAME" \
-                -f label="$ZIP_NAME" >/dev/null
+                -f label="$ZIP_NAME" >/dev/null; then
+                echo "::error::新资产切换为正式文件名失败，正在将备份资产回滚为 ${ZIP_NAME}..."
+                gh api --method PATCH "repos/${GH_REPO}/releases/assets/${OLD_ASSET_ID}" \
+                  -f name="$ZIP_NAME" \
+                  -f label="$ZIP_NAME" >/dev/null || true
+                gh api --method DELETE "repos/${GH_REPO}/releases/assets/${NEW_ASSET_ID}" >/dev/null 2>&1 || true
+                exit 1
+              fi
+
+              # 第四步：确认正式资产切换成功后，再删除旧备份资产
+              gh api --method DELETE "repos/${GH_REPO}/releases/assets/${OLD_ASSET_ID}" >/dev/null
             else
               gh release upload "$TAG" "$ZIP_PATH"
             fi
 
-            NOTES="$(gh api --method POST "repos/${GITHUB_REPOSITORY}/releases/generate-notes" -f tag_name="$TAG" --jq .body)"
+            NOTES="$(gh api --method POST "repos/${GH_REPO}/releases/generate-notes" -f tag_name="$TAG" --jq .body)"
             gh release edit "$TAG" --title "Token Rogue ${TAG}" --notes "$NOTES"
           else
             echo "创建新 GitHub Release：${TAG}"

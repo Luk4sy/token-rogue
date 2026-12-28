@@ -92,7 +92,7 @@
 - **触发条件**：推送 `v*` 标签，或手动 `workflow_dispatch` 指定已有标签。
 - **最小权限隔离**：拆分为两个独立 Job，优先使用 runner 自带的 `gh` CLI：
   1. **`build`（只读 `contents: read`，`persist-credentials: false`）**：校验标签格式并浅克隆对应标签，完整执行 `npm ci` + `typecheck` + `check:boundaries` + `test` + `build`，将 `game/dist` 与 `README-试玩说明.txt` 打包为 `token-rogue-<tag>-web.zip`，通过非空与 `unzip -tq` 完整性校验后经 `actions/upload-artifact` 传递给下游。
-  2. **`publish`（`needs: build`，`contents: write`）**：不运行 `npm` 与构建脚本，仅下载并再次校验压缩包完整性，调用 `gh` 创建或更新 GitHub Release 并生成更新日志。更新已有 Release 同名资产时，先上传临时命名包，确认落库后再删除旧包并改名，避免上传中途失败导致线上旧包丢失。
+  2. **`publish`（`needs: build`，`contents: write`）**：不检出代码也不运行 `npm`，通过 `GH_REPO` 明确指定目标仓库，下载并再次校验压缩包完整性后调用 `gh` 创建或更新 GitHub Release 并生成更新日志。更新已有 Release 同名资产时，先上传临时命名包，再把旧包改名为备份名、新包切换为正式名（切换失败自动回滚备份名），确认切换成功后再删除旧备份，避免任何中断导致线上正式包丢失。
 
 ## 7. 本地代理与后台静音约定
 
