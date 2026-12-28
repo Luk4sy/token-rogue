@@ -209,7 +209,7 @@ export const GameUi: FC<GameUiProps> = ({ snapshot, settings, actions, meta }) =
       )}
 
       {showResult && snapshot.result && (
-        <ResultScreen key={runId} meta={meta} result={snapshot.result} actions={actions} />
+        <ResultScreen key={runId} runId={runId} meta={meta} result={snapshot.result} actions={actions} />
       )}
     </div>
   );
