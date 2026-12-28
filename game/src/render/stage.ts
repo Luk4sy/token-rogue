@@ -268,6 +268,15 @@ export function createPixiStage(options: PixiStageOptions = {}): StageRenderer {
     telegraphGraphic.clear();
     telegraphEdge.clear();
 
+    for (const e of state.enemies) {
+      if (!e.slam) continue;
+      const r = e.slam.radius;
+      const progress = e.action === "aim" ? 1 - e.actionTicks / e.slam.aimTicks : 1;
+      telegraphGraphic.circle(e.x, e.y, r).fill({ color: 0xf97316, alpha: 0.12 + 0.2 * progress });
+      telegraphGraphic.circle(e.x, e.y, r * progress).stroke({ color: 0xffc45c, width: 2 });
+      telegraphEdge.circle(e.x, e.y, r).stroke({ color: 0xff633e, width: 3 });
+    }
+
     // 1. Boss 冲锋红线 / 双子换位线（精确胶囊范围 + 醒目描边 + 内部箭头）
     for (const tele of state.telegraphs) {
       if (tele.kind === "gpt_wall") continue;
