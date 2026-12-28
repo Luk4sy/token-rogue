@@ -115,18 +115,92 @@ export function twinDown({ s }: Frame) {
       e.swapCooldownTicks = 0;
     }
 }
+// 存活队首保存共享时钟，每帧同步给另一只，延迟落地或队首死亡都能接续。
+function cycleTwins({ s, c, events }: Frame, pair: EnemyState[]) {
+  const def = c.enemies.gemini_twin,
+    r = def.phaseCycle;
+  if (!r) return false;
+  const a = pair[0]!;
+  let phase = a.bossPhase ?? "normal",
+    total = a.bossPhaseTotal || ticks(r.firstNormalSec);
+  let left = a.bossPhaseTotal ? Math.max(0, a.bossPhaseTicks! - 1) : total;
+  if (
+    left === 0 &&
+    !pair.some(
+      (e) => e.action === "dash" && e.actionTicks > 1 && phase === "god",
+    )
+  ) {
+    const from = phase;
+    phase = from === "normal" ? "god" : from === "god" ? "burnout" : "normal";
+    const durationSec =
+      phase === "god"
+        ? r.godSec
+        : phase === "normal"
+          ? r.normalSec
+          : r.burnoutSec;
+    left = total = ticks(durationSec);
+    if (phase === "burnout") {
+      for (const e of pair) if (e.action === "aim") unlock(e);
+      s.telegraphs = s.telegraphs.filter((t) => t.kind !== "gemini_swap");
+    } else {
+      // 保留即将发射的一轮，按新形态的半周期错开另一只。
+      const interval = ticks(
+        phase === "god" ? r.godShot.intervalSec : def.shot.intervalSec,
+      );
+      const [next, other] = [...pair].sort(
+        (x, y) => x.shotCooldownTicks - y.shotCooldownTicks,
+      );
+      next!.shotCooldownTicks = Math.min(
+        next!.shotCooldownTicks,
+        other ? interval / 2 : interval,
+      );
+      if (other)
+        other.shotCooldownTicks = next!.shotCooldownTicks + interval / 2;
+    }
+    events.push({
+      type: "boss_phase_changed",
+      enemyId: "gemini_twin",
+      from,
+      to: phase,
+      durationSec,
+      damageTakenMul:
+        phase === "god" ? 0 : phase === "burnout" ? r.burnoutDamageMul : 1,
+    });
+  }
+  for (const e of pair) {
+    e.bossPhase = phase;
+    e.bossPhaseTicks = left;
+    e.bossPhaseTotal = total;
+    e.invulnerable = phase === "god";
+    e.damageTakenMul = e.invulnerable
+      ? 0
+      : phase === "burnout"
+        ? r.burnoutDamageMul
+        : 1;
+    e.phaseCharging = phase === "normal" && left <= ticks(r.chargeWarnSec);
+  }
+  return phase === "god" && total - left === ticks(r.godForcedSwapAtSec);
+}
 export function twins(f: Frame, firstNewId: number) {
   const { s, c, events } = f,
     def = c.enemies.gemini_twin;
   const pair = s.enemies.filter((e) => e.enemyId === "gemini_twin");
   const [a, b] = pair;
   if (!a) return;
+  const forced = cycleTwins(f, pair);
+  const burnout = a.bossPhase === "burnout";
   const duration = ticks(def.swapDashSec);
   if (b) {
     let left =
       b.id >= firstNewId ? ticks(def.swapIntervalSec) : a.swapCooldownTicks - 1;
-    if (left === 0 && (!inSight(s.player, a) || !inSight(s.player, b)))
-      left = 1;
+    const ready =
+      !burnout &&
+      a.action === "move" &&
+      b.action === "move" &&
+      inSight(s.player, a) &&
+      inSight(s.player, b);
+    if (forced && ready) left = 0;
+    if (left <= 0 && !ready) left = 1;
     a.swapCooldownTicks = b.swapCooldownTicks = left;
     if (left === 0) {
       for (const e of pair) {
@@ -166,9 +240,11 @@ export function twins(f: Frame, firstNewId: number) {
       dy = e.y - s.player.y,
       d = Math.hypot(dx, dy);
     const step =
-        (def.catchUp && d > def.catchUp.distance
-          ? def.catchUp.speed
-          : def.moveSpeed) / Hz,
+        (burnout
+          ? def.moveSpeed * def.phaseCycle!.burnoutSpeedMul
+          : def.catchUp && d > def.catchUp.distance
+            ? def.catchUp.speed
+            : def.moveSpeed) / Hz,
       ux = d ? dx / d : 1,
       uy = d ? dy / d : 0;
     const radial =

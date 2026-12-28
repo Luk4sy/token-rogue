@@ -61,6 +61,7 @@ function waveState(wave?: WaveDef): WaveRuntime {
 
 export function nextWave(f: Frame) {
   const { s, c, events } = f;
+  s.dataNode = null;
   s.wave = waveState(c.waves[s.wave.wave]!);
   const x = ARENA_WIDTH / 2,
     y = ARENA_HEIGHT / 2;
@@ -72,6 +73,8 @@ export function nextWave(f: Frame) {
     hp: s.player.stats.maxHp,
     moving: false,
     invulnTicks: 0,
+    overclockTicks: 0,
+    overclockTotal: 0,
     knockbackTicks: 0,
     knockbackDirX: 0,
     knockbackDirY: 0,
@@ -135,6 +138,8 @@ export function fresh(
       facingY: 0,
       moving: false,
       invulnTicks: 0,
+      overclockTicks: 0,
+      overclockTotal: 0,
       knockbackTicks: 0,
       knockbackDirX: 0,
       knockbackDirY: 0,
@@ -167,7 +172,9 @@ export function fresh(
     telegraphs: [],
     upgradeOptions: null,
     shop: null,
+    dataNode: null,
     stats: {
+      nodesCaptured: 0,
       ticksPlayed: 0,
       kills: 0,
       killsByEnemy: { ...counts },
@@ -184,5 +191,16 @@ export function fresh(
       dashCount: 0,
       killedBy: null,
     },
+  };
+}
+
+export function combatStats(s: GameState, c: GameContent) {
+  const p = s.player,
+    r = c.rules.dataNode;
+  if (!p.overclockTicks || !r) return p.stats;
+  return {
+    ...p.stats,
+    damagePct: p.stats.damagePct + r.overclockDamagePct,
+    attackSpeedPct: p.stats.attackSpeedPct + r.overclockAttackSpeedPct,
   };
 }

@@ -1,3 +1,4 @@
+import { advanceNode } from "./dataNode";
 import { isBoss } from "./boss";
 import type { CreateEngine, GameEvent, UiSnapshot } from "../contract/types";
 import { change, fresh, ticks, type Frame } from "./state";
@@ -15,6 +16,8 @@ function finishTick(f: Frame, cleared: boolean) {
     s.spawnMarkers = [];
     s.turrets = [];
     s.telegraphs = [];
+    s.dataNode = null;
+    s.player.overclockTicks = s.player.overclockTotal = 0;
     for (const q of s.pickups) q.attracted = true;
     s.wave.clearReason = cleared ? "bosses_dead" : "timeout";
     s.wave.sweepTicksLeft = ticks(c.rules.sweepSec);
@@ -86,7 +89,10 @@ export const createEngine: CreateEngine = (c) => {
       if (s.phase === "playing") {
         s.stats.ticksPlayed++;
         s.wave.ticksLeft--;
+        if (s.player.overclockTicks && --s.player.overclockTicks === 0)
+          s.player.overclockTotal = 0;
         move(f, input);
+        advanceNode(f);
         spawn(f);
         chase(f, firstNewId);
         enemyFire(f, firstNewId);

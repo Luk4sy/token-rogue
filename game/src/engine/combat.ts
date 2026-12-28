@@ -13,7 +13,7 @@ import {
   type WeaponTierBase,
 } from "../contract/types";
 import { dist } from "./movement";
-import { random, ticks, xpNeed, type Frame } from "./state";
+import { combatStats, random, ticks, xpNeed, type Frame } from "./state";
 
 type Point = { x: number; y: number };
 function targetOf(f: Frame, origin: Point, range: number, highest = false) {
@@ -35,7 +35,7 @@ function targetOf(f: Frame, origin: Point, range: number, highest = false) {
   return target;
 }
 function rollDamage({ s, c }: Frame, t: WeaponTierBase, bonus = 0) {
-  const a = s.player.stats,
+  const a = combatStats(s, c),
     r = c.rules;
   const crit =
     random(s.rng, "combat") * 100 <
@@ -56,10 +56,29 @@ function hit(
   crit: boolean,
 ) {
   const { s, events } = f;
+  const info = { id: e.id, enemyId: e.enemyId, x: e.x, y: e.y };
+  if (e.invulnerable) {
+    if (!e.immuneNotifyCooldownTicks) {
+      e.immuneNotifyCooldownTicks = Math.round(
+        Hz / f.c.enemies.gemini_twin.phaseCycle!.immuneNotifyPerSec,
+      );
+      events.push({ type: "enemy_immune", ...info, weaponId });
+    }
+    return;
+  }
+  const mul = e.damageTakenMul ?? 1;
+  if (mul > 1) damage = Math.round(damage * mul);
   e.hp = Math.max(0, e.hp - damage);
   s.stats.damageByWeapon[weaponId] += damage;
-  const info = { id: e.id, enemyId: e.enemyId, x: e.x, y: e.y };
-  events.push({ type: "enemy_hit", ...info, damage, crit, weaponId, tier });
+  events.push({
+    type: "enemy_hit",
+    ...(mul > 1 ? { vulnerable: true } : {}),
+    ...info,
+    damage,
+    crit,
+    weaponId,
+    tier,
+  });
   if (e.hp === 0) {
     events.push({ type: "enemy_killed", ...info });
     if (e.enemyId === "gemini_twin") twinDown(f);
@@ -147,7 +166,7 @@ export function fire(f: Frame) {
     ticks(
       Math.max(
         c.rules.minCooldownSec,
-        sec / (1 + p.stats.attackSpeedPct / 100),
+        sec / (1 + combatStats(s, c).attackSpeedPct / 100),
       ),
     ) - 1;
   if (s.turrets.length) s.turrets = s.turrets.filter((q) => --q.ticksLeft > 0);
@@ -220,8 +239,13 @@ export function fire(f: Frame) {
   }
 }
 
-function drop({ s, c }: Frame, e: EnemyState) {
-  const def = c.enemies[e.enemyId];
+export function scatter(
+  s: Frame["s"],
+  e: Point & { radius: number },
+  kind: PickupState["kind"],
+  total: number,
+  pieces: number,
+) {
   function add(kind: PickupState["kind"], value: number) {
     if (!value) return;
     if (s.pickups.length >= 200) {
@@ -248,20 +272,24 @@ function drop({ s, c }: Frame, e: EnemyState) {
       attracted: false,
     });
   }
-  add("xp", def.xp);
+  for (let i = 0; i < pieces; i++)
+    add(kind, Math.floor(total / pieces) + (i < total % pieces ? 1 : 0));
+}
+export function goldAmount(s: Frame["s"], base: number, mul: number) {
+  s.goldCarry +=
+    base * Math.round(mul * 100) * (100 + s.player.stats.goldDropPct);
+  const total = Math.floor(s.goldCarry / 10000);
+  s.goldCarry %= 10000;
+  return total;
+}
+function drop({ s, c }: Frame, e: EnemyState) {
+  const def = c.enemies[e.enemyId];
+  scatter(s, e, "xp", def.xp, 1);
   const mul =
     e.enemyId === "grok_elite" || e.enemyId === "gemini_twin"
       ? 1
       : c.waves[s.wave.wave - 1]!.mobGoldMul;
-  s.goldCarry +=
-    def.gold * Math.round(mul * 100) * (100 + s.player.stats.goldDropPct);
-  const total = Math.floor(s.goldCarry / 10000);
-  s.goldCarry %= 10000;
-  for (let i = 0; i < def.goldPieces; i++)
-    add(
-      "gold",
-      Math.floor(total / def.goldPieces) + (i < total % def.goldPieces ? 1 : 0),
-    );
+  scatter(s, e, "gold", goldAmount(s, def.gold, mul), def.goldPieces);
 }
 
 function advance(f: Frame, b: ProjectileState) {
@@ -382,6 +410,7 @@ export function enemyFire({ s, c, events }: Frame, firstNewId: number) {
   for (const e of s.enemies) {
     if (
       (e.enemyId !== "ad_turret" && e.enemyId !== "gemini_twin") ||
+      e.bossPhase === "burnout" ||
       e.action !== "move" ||
       e.id >= firstNewId
     )
@@ -392,13 +421,21 @@ export function enemyFire({ s, c, events }: Frame, firstNewId: number) {
       continue;
     }
     if (--e.shotCooldownTicks > 0) continue;
-    const shot = c.enemies[e.enemyId].shot,
+    const cycle =
+      e.bossPhase === "god" ? c.enemies.gemini_twin.phaseCycle : undefined;
+    const shot = cycle?.godShot ?? c.enemies[e.enemyId].shot,
+      count =
+        cycle &&
+        !s.enemies.some(
+          (other) => other !== e && other.enemyId === "gemini_twin",
+        )
+          ? cycle.godSoloShotCount
+          : shot.count,
       dir = direction(e, s.player);
     e.shotCooldownTicks = ticks(shot.intervalSec);
     const { x, y, id, enemyId } = e;
-    for (let i = 0; i < shot.count; i++) {
-      const angle =
-        ((i - (shot.count - 1) / 2) * shot.spreadDeg * Math.PI) / 180;
+    for (let i = 0; i < count; i++) {
+      const angle = ((i - (count - 1) / 2) * shot.spreadDeg * Math.PI) / 180;
       const cos = Math.cos(angle),
         sin = Math.sin(angle);
       s.projectiles.push({

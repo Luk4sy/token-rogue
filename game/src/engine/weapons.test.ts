@@ -185,3 +185,15 @@ test("炮台放置后再升槽位品阶，后续炮弹仍报告放置时的品�
     { weaponId: "mini_turret", tier: 3 },
   ]);
 });
+test("超频按百分点与永久属性相加，伤害与攻速各自取整", () => {
+  const f = setup("think_ray");
+  const p = f.s.player;
+  p.stats.damagePct = 25;
+  p.stats.attackSpeedPct = 25;
+  p.overclockTicks = 360;
+  const target = enemy(f, cx + 100, 200);
+  fire(f);
+  expect(target.hp).toBe(158);
+  expect(f.s.weapons[0]!.cooldownTicks).toBe(45);
+  expect(p.stats).toMatchObject({ damagePct: 25, attackSpeedPct: 25 });
+});

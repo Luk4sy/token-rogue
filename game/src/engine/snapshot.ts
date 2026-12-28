@@ -10,7 +10,7 @@ import {
   type UiSnapshot,
   type WeaponId,
 } from "../contract/types";
-import { speed, ticks, type Frame } from "./state";
+import { combatStats, speed, ticks, type Frame } from "./state";
 import { destination, partners, price, reject, reroll, sell } from "./shop";
 
 function line(label: string, value: string | number) {
@@ -84,7 +84,8 @@ export function lines(c: GameContent, card: ShopCardState): StatLineView[] {
 export function snapshot(f: Frame): UiSnapshot {
   const { c, s } = f,
     p = s.player,
-    a = p.stats,
+    a = combatStats(s, c),
+    n = s.dataNode,
     r = s.stats;
   function cardView(index: CardIndex): CardView {
     const card = s.shop!.cards[index];
@@ -114,6 +115,19 @@ export function snapshot(f: Frame): UiSnapshot {
     runId: s.runId,
     phase: s.phase,
     hud: {
+      dataNode: n
+        ? {
+            id: n.id,
+            state: n.state,
+            progress: n.progress,
+            playerInside: n.playerInside,
+            decaying: n.decaying,
+            secondsLeft: Math.ceil(n.ttlTicks / Hz),
+          }
+        : null,
+      nodesCaptured: r.nodesCaptured ?? 0,
+      overclockSecondsLeft: Math.ceil(((p.overclockTicks ?? 0) * 10) / Hz) / 10,
+      overclockDurationSec: (p.overclockTotal ?? 0) / Hz,
       hp: p.hp,
       maxHp: a.maxHp,
       level: s.level,
@@ -133,6 +147,11 @@ export function snapshot(f: Frame): UiSnapshot {
                   id: e.id,
                   enemyId: e.enemyId,
                   index: e.bossIndex,
+                  bossPhase: e.bossPhase ?? "normal",
+                  bossPhaseSecondsLeft:
+                    Math.ceil(((e.bossPhaseTicks ?? 0) * 10) / Hz) / 10,
+                  invulnerable: e.invulnerable ?? false,
+                  damageTakenMul: e.damageTakenMul ?? 1,
                   name: c.enemies[e.enemyId].name,
                   hp: e.hp,
                   maxHp: e.maxHp,

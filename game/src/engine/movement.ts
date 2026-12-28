@@ -137,6 +137,13 @@ export function spawn({ s, c, events }: Frame) {
       maxHp: hp,
       radius: enemy.radius,
       bossIndex,
+      bossPhase: "normal",
+      bossPhaseTicks: 0,
+      bossPhaseTotal: 0,
+      phaseCharging: false,
+      invulnerable: false,
+      damageTakenMul: 1,
+      immuneNotifyCooldownTicks: 0,
       action: "move",
       actionTicks: enemy.id === "grok_elite" ? ticks(enemy.chaseSec) : 0,
       shotCooldownTicks:
@@ -204,6 +211,7 @@ export function spawn({ s, c, events }: Frame) {
 export function chase(f: Frame, firstNewId: number) {
   const { s, c } = f;
   for (const e of s.enemies) {
+    if (e.immuneNotifyCooldownTicks) e.immuneNotifyCooldownTicks--;
     e.prevX = e.x;
     e.prevY = e.y;
     if (e.enemyId === "gemini_twin") continue;
