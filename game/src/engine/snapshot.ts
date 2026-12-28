@@ -81,6 +81,30 @@ export function lines(c: GameContent, card: ShopCardState): StatLineView[] {
   }
 }
 
+// 只从终局状态派生收益，存档入账与 runId 去重由 app 负责。
+function shardReward({ s, c }: Frame) {
+  const rules = c.shardRules;
+  if (!rules) return {};
+  const { kills, nodesCaptured, killsByEnemy } = s.stats;
+  const base = {
+    waves: s.wave.wave * rules.perWave,
+    kills: Math.floor(kills / rules.killsPerShard),
+    nodes: (nodesCaptured ?? 0) * rules.perNode,
+    grok: killsByEnemy.grok_elite * rules.perGrok,
+    gemini: killsByEnemy.gemini_twin * rules.perGemini,
+    gpt: 0, // 当前五波没有 GPT。
+    victory: s.phase === "victory" ? rules.victory : 0,
+  };
+  const subtotal = Object.values(base).reduce((sum, value) => sum + value, 0);
+  const shardsEarned = Math.round(
+    (subtotal * (100 + (s.config?.metaShardBonusPct ?? 0))) / 100,
+  );
+  return {
+    shardsEarned,
+    shardBreakdown: { ...base, bonus: shardsEarned - subtotal },
+  };
+}
+
 export function snapshot(f: Frame): UiSnapshot {
   const { c, s } = f,
     p = s.player,
@@ -213,6 +237,7 @@ export function snapshot(f: Frame): UiSnapshot {
     result:
       s.phase === "victory" || s.phase === "gameover"
         ? {
+            ...shardReward(f),
             outcome: s.phase,
             waveReached: s.wave.wave,
             secondsPlayed: Math.floor(r.ticksPlayed / Hz),

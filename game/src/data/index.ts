@@ -1,6 +1,47 @@
 import type { GameContent } from "../contract/types";
 
 export const gameContent: GameContent = {
+  metaUpgrades: {
+    meta_hp: {
+      name: "机柜装甲",
+      prices: [25, 55, 100, 165, 245],
+      perRank: { metaBonuses: { maxHp: 8 } },
+    },
+    meta_dmg: {
+      name: "显卡超频",
+      prices: [30, 65, 120, 195, 290],
+      perRank: { metaBonuses: { damagePct: 6 } },
+    },
+    meta_spd: {
+      name: "推理加速",
+      prices: [30, 65, 120, 195, 290],
+      perRank: { metaBonuses: { attackSpeedPct: 5 } },
+    },
+    meta_move: {
+      name: "低延迟走位",
+      prices: [25, 60, 115, 190],
+      perRank: { metaBonuses: { moveSpeedPct: 4 } },
+    },
+    meta_gold: {
+      name: "初始算力预算",
+      prices: [30, 70, 130, 210],
+      perRank: { metaStartGold: 12 },
+    },
+    meta_greed: {
+      name: "蒸馏回流",
+      prices: [40, 110, 230],
+      perRank: { metaBonuses: { goldDropPct: 8 }, metaShardBonusPct: 15 },
+    },
+  },
+  shardRules: {
+    perWave: 10,
+    killsPerShard: 15,
+    perNode: 12,
+    perGrok: 25,
+    perGemini: 25,
+    perGpt: 60,
+    victory: 60,
+  },
   hero: {
     id: "deepseek",
     name: "DeepSeek",
