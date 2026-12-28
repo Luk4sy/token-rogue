@@ -395,6 +395,13 @@ export interface DataNodeRulesDef {
 }
 
 export interface RulesDef {
+  mobMovement?: {
+    flankEvery: number; flankOffset: number; flankClose: number; flankSec: number;
+    turretStop: number; turretResume: number; turretBack: number; turretHold: number;
+    leadSec: number; leadLimit: number; slamRange: number; slamRadius: number;
+    aimSec: number; restSec: number; cooldownSec: number;
+    softGap: number; softRatio: number; maxPush: number;
+  };
   spawnWarningSec: number;
   spawnMinPlayerDist: number;
   spawnRetryCandidates: number;
@@ -545,6 +552,10 @@ export type BossPhase = "normal" | "god" | "burnout";
 export type GptPhase = 1 | 2;
 export type WallFormation = "shield" | "intercept";
 export interface EnemyState extends BodyState {
+  flank?: { x: number; y: number; ticks: number };
+  turretMode?: "chase" | "hold" | "back";
+  slam?: { radius: number; aimTicks: number };
+  slamCooldown?: number;
   gptPhase?: GptPhase;
   wallFormation?: WallFormation;
   enemyId: EnemyId;

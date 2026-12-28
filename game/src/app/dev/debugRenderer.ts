@@ -135,6 +135,14 @@ export function createDebugRenderer(): StageRenderer {
         ctx.textAlign = "center";
         ctx.fillText(String(wall.hp), (wall.x1 + wall.x2) / 2, (wall.y1 + wall.y2) / 2);
       }
+      for (const e of state.enemies) {
+        if (!e.slam) continue;
+        ctx.beginPath();
+        ctx.arc(e.x, e.y, e.slam.radius, 0, Math.PI * 2);
+        ctx.strokeStyle = "#ff633e";
+        ctx.lineWidth = 3;
+        ctx.stroke();
+      }
       for (const t of state.telegraphs) {
         ctx.beginPath();
         ctx.moveTo(t.x1, t.y1);

@@ -164,7 +164,16 @@ export function spawn({ s, c, events }: Frame) {
       dashSpeed: 0,
       swapCooldownTicks: 0,
     });
-    s.stats.spawnedByEnemy[enemyId]++;
+    const count = ++s.stats.spawnedByEnemy[enemyId];
+    const mvt = r.mobMovement;
+    if (enemyId === "popup_bug" && mvt && count % mvt.flankEvery === 0) {
+      const side = (count / mvt.flankEvery) % 2 ? 1 : -1;
+      s.enemies.at(-1)!.flank = {
+        x: -p.facingY * side * mvt.flankOffset || 0,
+        y: p.facingX * side * mvt.flankOffset || 0,
+        ticks: ticks(mvt.flankSec),
+      };
+    }
     events.push({ type: "enemy_spawned", id, enemyId, x, y });
     return false;
   });
@@ -203,6 +212,29 @@ export function spawn({ s, c, events }: Frame) {
       weighted(Object.values(def.mobWeights), roll())
     ]!;
     const pos = safePoint();
+    // 同一随机点在刷怪框内作镜像，不额外消耗随机流，也不改变批次与数量。
+    if (pos && r.mobMovement) {
+      const { x: startX, y: startY } = pos;
+      const occupied = [...s.enemies, ...s.spawnMarkers];
+      const clearance = (q: Point) => {
+        let gap = Infinity;
+        for (const e of occupied) gap = Math.min(gap, dist(q, e) - c.enemies[e.enemyId].radius);
+        if (s.dataNode) gap = Math.min(gap, dist(q, s.dataNode) - s.dataNode.radius);
+        return gap;
+      };
+      let best = clearance(pos);
+      for (const x of [startX, area.minX + area.maxX - startX]) {
+        for (const y of [startY, area.minY + area.maxY - startY]) {
+          const q = { x, y };
+          if (dist(p, q) < r.spawnMinPlayerDist) continue;
+          const gap = clearance(q);
+          if (gap > best) {
+            best = gap;
+            Object.assign(pos, q);
+          }
+        }
+      }
+    }
     if (!pos) break;
     const id = s.nextEntityId++;
     s.spawnMarkers.push({
@@ -215,6 +247,95 @@ export function spawn({ s, c, events }: Frame) {
     events.push({ type: "spawn_warned", markerId: id, enemyId, ...pos });
   }
 }
+// 返回 null 表示本帧站定。重击沿用史莱姆触伤，蓄力和恢复期间没有额外触伤。
+function mobTarget({ s, c }: Frame, e: EnemyState, d: number): Point | null {
+  const p = s.player, m = c.rules.mobMovement;
+  if (!m || isBoss(e.enemyId)) return p;
+  if (e.flank) {
+    const q = { x: p.x + e.flank.x, y: p.y + e.flank.y };
+    clamp(q);
+    if (d > m.flankClose && e.flank.ticks-- > 0 && dist(q, p) >= m.flankClose - p.radius - e.radius)
+      return q;
+    delete e.flank;
+  }
+  if (e.enemyId === "ad_turret") {
+    if (d < m.turretBack) e.turretMode = "back";
+    else if (d >= m.turretResume) e.turretMode = "chase";
+    else if (e.turretMode === "back" ? d >= m.turretHold : d <= m.turretStop)
+      e.turretMode = "hold";
+    if (e.turretMode === "hold") return null;
+    if (e.turretMode === "back") {
+      const q = { x: 2 * e.x - p.x, y: 2 * e.y - p.y };
+      clamp(q);
+      if (dist(q, e) < 1) {
+        const sign = e.id % 2 ? 1 : -1;
+        q.x = e.x + sign * (p.y - e.y);
+        q.y = e.y - sign * (p.x - e.x);
+        clamp(q);
+      }
+      return q;
+    }
+  }
+  if (e.enemyId !== "fat_slime") return p;
+  if (e.action === "aim") {
+    if (--e.actionTicks === 0) {
+      e.action = "rest";
+      e.actionTicks = ticks(m.restSec);
+    }
+    return null;
+  }
+  if (e.action === "rest") {
+    delete e.slam;
+    if (--e.actionTicks > 0) return null;
+    e.action = "move";
+    e.slamCooldown = ticks(m.cooldownSec);
+  } else if (e.slamCooldown) e.slamCooldown--;
+  if (d <= m.slamRange && !e.slamCooldown && !s.telegraphs.length &&
+      !s.enemies.some(other => other.action === "aim" || other.action === "dash" || other.slam)) {
+    e.action = "aim";
+    e.actionTicks = ticks(m.aimSec);
+    e.slam = { radius: m.slamRadius, aimTicks: e.actionTicks };
+    return null;
+  }
+  if (p.dashTicks || p.knockbackTicks || !p.moving) return p;
+  const lead = Math.min(m.leadLimit, speed(c, p.stats) * m.leadSec);
+  const q = { x: p.x + lead * p.facingX, y: p.y + lead * p.facingY };
+  clamp(q);
+  return q;
+}
+
+function fixed(e: EnemyState) {
+  return isBoss(e.enemyId) || !!e.slam;
+}
+
+function spread({ s, c }: Frame) {
+  const m = c.rules.mobMovement;
+  if (!m) return;
+  const push = s.enemies.map(() => ({ x: 0, y: 0 }));
+  for (const [i, a] of s.enemies.entries()) {
+    for (let j = i + 1; j < s.enemies.length; j++) {
+      const b = s.enemies[j]!, r = a.radius + b.radius + m.softGap;
+      if (Math.abs(a.x - b.x) >= r || Math.abs(a.y - b.y) >= r) continue;
+      const d = dist(a, b);
+      if (d >= r) continue;
+      const k = (r - d) * m.softRatio;
+      const x = d ? (a.x - b.x) * k / d : k, y = d ? (a.y - b.y) * k / d : 0;
+      push[i]!.x += x;
+      push[i]!.y += y;
+      push[j]!.x -= x;
+      push[j]!.y -= y;
+    }
+  }
+  for (const [i, e] of s.enemies.entries()) {
+    if (fixed(e)) continue;
+    const { x, y } = push[i]!;
+    const k = m.maxPush / Math.max(m.maxPush, Math.hypot(x, y));
+    e.x += x * k;
+    e.y += y * k;
+    clamp(e);
+  }
+}
+
 export function chase(f: Frame, firstNewId: number) {
   const { s, c } = f;
   for (const e of s.enemies) {
@@ -231,15 +352,17 @@ export function chase(f: Frame, firstNewId: number) {
       grok(f, e, e.id >= firstNewId);
       if (e.action !== "move") continue;
     }
-    const d = dist(e, s.player);
+    const target = mobTarget(f, e, dist(e, s.player));
+    if (!target) continue;
+    const d = dist(e, target);
     if (!d) continue;
     const def = c.enemies[e.enemyId];
     const boost = "catchUp" in def ? def.catchUp : undefined;
     const speed = boost && d > boost.distance ? boost.speed : def.moveSpeed;
     const k = Math.min(1, speed / Hz / d);
-    e.x += (s.player.x - e.x) * k;
-    e.y += (s.player.y - e.y) * k;
-    if (s.obstacles?.length) mobWalls(s, e, true);
+    e.x += (target.x - e.x) * k;
+    e.y += (target.y - e.y) * k;
+    if (s.obstacles?.length && !isBoss(e.enemyId)) mobWalls(s, e, true);
   }
   if (
     s.wave.bossesSpawned &&
@@ -248,6 +371,18 @@ export function chase(f: Frame, firstNewId: number) {
     twins(f, firstNewId);
     for (const e of s.enemies) if (e.enemyId === "gemini_twin") clamp(e);
   }
+  // Boss 抢占路径时撤掉重击，绝不把预警圆推到玩家脚下。
+  for (const e of s.enemies) {
+    if (e.slam && (s.telegraphs.length || s.enemies.some(b => isBoss(b.enemyId) &&
+        (b.action === "dash" || dist(e, b) < e.radius + b.radius)))) {
+      delete e.slam;
+      e.action = "rest";
+      e.actionTicks = ticks(c.rules.mobMovement!.restSec);
+    }
+  }
+  spread(f);
+  if (s.obstacles?.length)
+    for (const e of s.enemies) if (!isBoss(e.enemyId)) mobWalls(s, e, false);
   // 实体按编号追加，移除时保序。挤开一对可能影响相邻对，迭代消除残余重叠。
   for (let pass = 0; pass < 16; pass++) {
     let overlap = false;
@@ -258,8 +393,8 @@ export function chase(f: Frame, firstNewId: number) {
         if (Math.abs(a.x - b.x) >= r || Math.abs(a.y - b.y) >= r) continue;
         const d = dist(a, b);
         if (d >= r - 1e-6) continue;
-        const fixedA = isBoss(a.enemyId),
-          fixedB = isBoss(b.enemyId);
+        const fixedA = fixed(a),
+          fixedB = fixed(b);
         if (fixedA && fixedB) continue;
         overlap = true;
         const dx = d ? (a.x - b.x) / d : 1,
@@ -286,7 +421,7 @@ export function hurt({ s, c, events }: Frame, clearing = false) {
   if (p.dashTicks || p.invulnTicks) return;
   let source: EnemyState | ProjectileState | undefined,
     damage = 0;
-  function consider(body: EnemyState | ProjectileState, value: number) {
+  function consider(body: EnemyState | ProjectileState, value: number, radius = body.radius) {
     if (
       value <= 0 ||
       value < damage ||
@@ -297,18 +432,23 @@ export function hurt({ s, c, events }: Frame, clearing = false) {
       "action" in body && body.action === "dash"
         ? segmentDistance(body, p)
         : dist(body, p);
-    if (distance <= body.radius + p.radius) {
+    if (distance <= radius + p.radius) {
       source = body;
       damage = value;
     }
   }
-  for (const e of s.enemies)
+  for (const e of s.enemies) {
+    if (e.enemyId === "fat_slime" && e.action !== "move") {
+      if (e.action === "rest" && e.slam) consider(e, c.enemies.fat_slime.contactDamage, e.slam.radius);
+      continue;
+    }
     consider(
       e,
       e.enemyId === "grok_elite" && e.action === "dash"
         ? c.enemies.grok_elite.dashDamage
         : c.enemies[e.enemyId].contactDamage,
     );
+  }
   for (const b of s.projectiles)
     if (b.faction === "enemy") consider(b, b.damage);
   if (!source) return;

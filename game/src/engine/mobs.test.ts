@@ -78,7 +78,7 @@ test("广告炮台出场 72 tick 首发，之后每 144 tick，直瞄且不预�
   }
   expect(shots).toEqual([72, 216, 360]);
 });
-test("胖史莱姆只追击，不冲锋，血量按第 3 波倍数计算", () => {
+test("胖史莱姆追击与重击沿用原伤害，血量按第 3 波倍数计算", () => {
   const c = wave(3);
   c.waves[0]!.mobWeights = { ad_turret: 0, popup_bug: 0, fat_slime: 1 };
   c.rules.maxAliveEnemies = 1;
@@ -90,7 +90,7 @@ test("胖史莱姆只追击，不冲锋，血量按第 3 波倍数计算", () =>
   g.step(idle);
   expect(Math.hypot(e.x - x, e.y - y)).toBeCloseTo(64 / 60);
   for (let i = 0; i < 600; i++) g.step(idle);
-  expect(e.action).toBe("move");
+  expect(e.action).not.toBe("dash");
   expect(s.stats.damageTaken).toBeGreaterThan(0);
   expect(s.stats.damageTaken % 16).toBe(0);
   expect(s.projectiles).toHaveLength(0);
@@ -255,4 +255,61 @@ test("第 3 波重复运行状态与事件一致，可 JSON 往返", () => {
     return { s, events };
   }
   expect(run()).toEqual(run());
+});
+
+function singleMob(id: "popup_bug" | "ad_turret" | "fat_slime") {
+  const c = wave(3);
+  c.rules.maxAliveEnemies = 1;
+  const { s, g } = begin(c);
+  s.wave.nextSpawnTicks = 999;
+  s.spawnMarkers.push({ id: s.nextEntityId++, enemyId: id, x: cx + 300, y: cy, ticksLeft: 1, ticksTotal: 48 });
+  return { s, g };
+}
+
+test("每第四只虫固定一翼，转向不换侧，近身后永久回追", () => {
+  const { s, g } = singleMob("popup_bug");
+  s.stats.spawnedByEnemy.popup_bug = 3;
+  g.step(idle);
+  const e = s.enemies[0]!;
+  expect(e.y).toBeGreaterThan(cy);
+  g.step({ ...idle, moveX: -1 });
+  expect(e.flank?.y).toBe(110);
+  e.x = cx + 90;
+  g.step(idle);
+  expect(e.flank).toBeUndefined();
+  e.x = cx + 300;
+  g.step(idle);
+  expect(e.y).toBeLessThan(e.prevY);
+});
+
+test("炮台追停退有回差，移动不打断射击冷却", () => {
+  const { s, g } = singleMob("ad_turret");
+  g.step(idle);
+  const e = s.enemies[0]!;
+  for (const [distance, sign] of [[240, 0], [275, 0], [320, -1], [150, 1], [180, 1], [205, 0]] as const) {
+    e.x = cx + distance;
+    g.step(idle);
+    expect(Math.sign(e.x - e.prevX)).toBe(sign);
+  }
+  expect(e.shotCooldownTicks).toBe(66);
+});
+
+test.each(["命中", "走出", "冲刺"] as const)("史莱姆有限前置，锁圆 51 tick 后仅判一次：%s", mode => {
+  const { s, g } = singleMob("fat_slime");
+  g.step({ ...idle, moveY: 1 });
+  const e = s.enemies[0]!;
+  expect(e.y - cy).toBeGreaterThan(0.2);
+  const x = e.x = cx + 80;
+  g.step(idle);
+  expect(e).toMatchObject({ action: "aim", actionTicks: 51, slam: { radius: 90 } });
+  for (let i = 0; i < 50; i++) g.step({ ...idle, moveX: mode === "走出" ? -1 : 0 });
+  expect(e.x).toBe(x);
+  expect(s.stats.damageTaken).toBe(0);
+  g.step({ ...idle, dash: mode === "冲刺" });
+  const damage = mode === "命中" ? gameContent.enemies.fat_slime.contactDamage : 0;
+  expect(s.stats.damageTaken).toBe(damage);
+  s.player.invulnTicks = 0;
+  g.step(idle);
+  expect(e.slam).toBeUndefined();
+  expect(s.stats.damageTaken).toBe(damage);
 });

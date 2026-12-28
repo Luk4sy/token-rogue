@@ -633,6 +633,13 @@ export const gameContent: GameContent = {
     enemyShotMaxDist: 900,
     spawnWarningSec: 0.8,
     spawnMinPlayerDist: 180,
+    mobMovement: {
+      flankEvery: 4, flankOffset: 110, flankClose: 125, flankSec: 3,
+      turretStop: 240, turretResume: 320, turretBack: 155, turretHold: 205,
+      leadSec: 0.4, leadLimit: 90, slamRange: 84, slamRadius: 90,
+      aimSec: 0.85, restSec: 0.65, cooldownSec: 3.6,
+      softGap: 8, softRatio: 0.2, maxPush: 1.2,
+    },
     spawnRetryCandidates: 8,
     maxAliveEnemies: 60,
     sweepSec: 0.9,
