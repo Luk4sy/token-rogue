@@ -175,9 +175,9 @@ function stepTwinPhase(battle: Battle, twins: EnemyState[], events: GameEvent[])
       nextTotal = GEMINI_PHASE.god;
       switched = true;
     } else if (prevPhase === "god") {
-      if (twins.some((e) => e.action === "dash")) {
+      if (twins.some((e) => e.action === "dash" && e.actionTicks > 1)) {
         // 换位冲刺尚未走完，等冲完再切 burnout
-        ticksLeft = 1;
+        ticksLeft = 0;
       } else {
         nextPhase = "burnout";
         ticksLeft = GEMINI_PHASE.burnout;
@@ -259,11 +259,11 @@ function stepTwins(battle: Battle, twins: EnemyState[], events: GameEvent[], fir
       if (--e.actionTicks > 0) continue;
       setAction(e, "dash", SWAP.dash);
       events.push({ type: "boss_dashed", id: e.id, enemyId: "gemini_twin" });
-      continue;
+    } else if (e.action === "dash" && --e.actionTicks === 0) {
+      setAction(e, "move", 0);
     }
     if (e.action === "dash") {
       dash(e);
-      if (--e.actionTicks <= 0) setAction(e, "move", 0);
       continue;
     }
     const d = dist(e, player);

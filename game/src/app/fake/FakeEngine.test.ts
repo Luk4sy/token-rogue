@@ -317,7 +317,7 @@ test("双子：扇形星弹、一条换位预警线、换到对方的位置；�
     const now = s.events.slice(before);
     if (now.some((e) => e.type === "boss_dashed")) expect(now.filter((e) => e.type === "boss_dashed").length).toBe(2);
     if (a && b && a.action === "dash" && a.actionTicks === 1 && ends) {
-      s.run(1);
+      // 最后一个冲刺帧已经到达终点，下一帧恢复走位。
       const pos = s.engine.getState().enemies.filter((e) => e.enemyId === "gemini_twin");
       if (pos.length === 2) {
         [pos[1]!.x, pos[1]!.y, pos[0]!.x, pos[0]!.y].forEach((v, k) => expect(v).toBeCloseTo(ends![k]!, 3));
@@ -647,6 +647,25 @@ test("双子成神前两轮星弹相隔 90 tick，回常规同帧预警换位", 
   expect(shots.slice(0, 3)).toEqual([180, 312, 402]);
 });
 
+test("双子连续两次换位首帧即位移，恢复开火不累积延迟", () => {
+  const s = open("gemini-cycle");
+  const volleys: number[] = [];
+  const swaps: number[] = [];
+  s.run(48);
+  for (let tick = 1; tick <= 1020; tick++) {
+    const events = s.engine.step(idle);
+    for (const event of events) {
+      if (event.type === "enemy_fired" && event.enemyId === "gemini_twin") volleys.push(tick);
+      if (event.type !== "boss_dashed") continue;
+      const e = s.engine.getState().enemies.find(e => e.id === event.id)!;
+      swaps.push(tick);
+      expect.soft(Math.hypot(e.x - e.prevX, e.y - e.prevY)).toBeCloseTo(e.dashSpeed / 60, 6);
+    }
+  }
+  expect(swaps).toEqual([444, 444, 984, 984]);
+  expect(volleys).toEqual([132, 264, 354, 519, 1014]);
+});
+
 test("v3 KOTH 节点超时未占满发出 node_expired 并清除", () => {
   const s = open("koth");
   // 站原地不动（节点在 +280px 处），1.5s 预告 + 22s 激活后应超时消失
@@ -778,7 +797,6 @@ test("v3 双子 god 结束时：aim 中立刻取消换位并清预警，dash 中
     expect(twins[0]!.bossPhase).toBe("god"); // 冲刺还剩 1 tick，暂缓切换
     s.run(1, idle);
     expect(twins[0]!.action).toBe("move"); // 冲刺结束
-    s.run(1, idle);
     expect(twins[0]!.bossPhase).toBe("burnout"); // 立刻进入 burnout
   }
 });
