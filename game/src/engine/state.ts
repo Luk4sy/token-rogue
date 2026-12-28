@@ -9,6 +9,7 @@ import {
   type RunConfig,
   type GamePhase,
   type StatBlock,
+  type StatKey,
   type WeaponSlots,
   type WaveDef,
   type WaveRuntime,
@@ -98,6 +99,15 @@ export function fresh(
   const seed = config?.seed ?? 0,
     x = ARENA_WIDTH / 2,
     y = ARENA_HEIGHT / 2;
+  const stats = { ...c.hero.baseStats };
+  const runConfig = config && { ...config };
+  if (runConfig?.metaBonuses) {
+    const bonuses = { ...runConfig.metaBonuses };
+    runConfig.metaBonuses = bonuses;
+    for (const key of Object.keys(stats) as StatKey[]) {
+      stats[key] += bonuses[key] ?? 0;
+    }
+  }
   const counts = {
     popup_bug: 0,
     ad_turret: 0,
@@ -115,7 +125,7 @@ export function fresh(
   );
   return {
     runId,
-    config: config && { ...config },
+    config: runConfig,
     tick: 0,
     phase: "title",
     rng: {
@@ -132,8 +142,8 @@ export function fresh(
       prevX: x,
       prevY: y,
       radius: c.hero.hitRadius,
-      hp: c.hero.baseStats.maxHp,
-      stats: { ...c.hero.baseStats },
+      hp: stats.maxHp,
+      stats,
       facingX: 1,
       facingY: 0,
       moving: false,
@@ -157,7 +167,7 @@ export function fresh(
       light_shoes: 0,
       big_magnet: 0,
     },
-    gold: 0,
+    gold: config?.metaStartGold ?? 0,
     goldCarry: 0,
     level: 1,
     xp: 0,
