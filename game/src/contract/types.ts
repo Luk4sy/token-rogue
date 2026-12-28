@@ -118,7 +118,7 @@ export interface MetaSave {
 /** 由 app 单独发布，不属于引擎的 UiSnapshot。 */
 export interface MetaView extends MetaBonuses {
   save: MetaSave;
-  storage: "persistent" | "memory" | "invalid" | "unavailable";
+  storage: "persistent" | "memory" | "invalid" | "unavailable" | "conflict";
   upgrades: readonly (MetaUpgradeDef & {
     id: MetaUpgradeId;
     rank: number;
@@ -1039,10 +1039,10 @@ export interface AppSettings {
   followPointer: boolean;
 }
 export interface UiActions {
-  /** v4 在标题或结算页调用，返回是否成功。清档需 UI 二次确认。 */
-  buyMetaUpgrade?(id: MetaUpgradeId): boolean;
-  refundMeta?(): boolean;
-  clearMeta?(confirmed: boolean): boolean;
+  /** v4 在标题或结算页调用，等待操作完成再显示结果。清档需 UI 二次确认，成功音由 app 触发。 */
+  buyMetaUpgrade?(id: MetaUpgradeId): Promise<boolean>;
+  refundMeta?(): Promise<boolean>;
+  clearMeta?(confirmed: boolean): Promise<boolean>;
   /** 开始或重开；种子和 RunConfig 由 app 决定。战斗中重开须先 pause */
   startRun(): void;
   dispatch(command: Exclude<GameCommand, { type: "start_run" }>): CommandResult;

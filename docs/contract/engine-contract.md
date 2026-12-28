@@ -226,8 +226,11 @@ game/
 1. 玩法程序在 `GameContent` 成对提供 `metaUpgrades`（六项 ID 见 `META_UPGRADE_IDS`，每项含名称、逐级价格和每级效果 `perRank`）和 `shardRules`。价格数组长度就是上限。真实入口缺任一表时不读写成长档，假引擎可使用预览表。
 2. 主程在每次开局或重开时汇总等级，复制 `RunConfig.metaBonuses`（属性加法）、`metaStartGold`（开局金币）、`metaShardBonusPct`（结晶加成百分点）。省略等于零养成。玩法程序在初始化时加一次，按新生命上限满血开局。初始金币不算拾取。战斗内不再读档，模拟器可直接注入三项。
 3. 引擎在胜利与阵亡都给出 `ResultView.shardsEarned` 和 `shardBreakdown`。明细分别是到达波次乘 perWave、击杀总数除以 killsPerShard 向下取整、占点数乘 perNode、三类 Boss 各自击杀数乘相应单价、胜利奖。双子逐只算，五波 GPT 项为零。将小计乘以 (100 + metaShardBonusPct) / 100 后四舍五入一次，bonus 是最终值减小计。八项相加等于实得。引擎不写存档。
-4. `app/storage.ts` 管理 `token_rogue_meta_v1`。同一运行时每个 runId 只入账一次，暂停重开不发奖。洗点退回全部已花结晶，保留累计和局数。清档仅清本键，保留当前运行时的结算去重记录。假引擎、指定单波和截短局使用隔离内存。版本不符、损坏或读写失败时不白屏，非持久状态由 UI 明示。
-5. UI 从 `GameUiProps.meta` 读取余额、存储状态、改造行和总加成，只在标题或结算页使用 `actions.buyMetaUpgrade(id)`、`refundMeta()`、二次确认后的 `clearMeta(true)`。未提供 meta 时隐藏入口。音效岗接入 `meta_buy`、`meta_refund`、`shards_earned` 后由 UI 在成功操作或新结算时各发一次 cue，失败沿用 denied。
+4. `app/storage.ts` 管理 `token_rogue_meta_v1`。同一运行时每个 runId 只入账一次，暂停重开不发奖。洗点退回全部已花结晶，保留累计和局数。清档移除成长键，另写 `token_rogue_meta_v1:epoch` 标识清档代次，保留当前运行时的结算去重记录。假引擎、指定单波和截短局使用隔离内存。版本不符、损坏或读写失败时不白屏，非持久状态由 UI 明示。
+5. UI 从 `GameUiProps.meta` 读取余额、存储状态、改造行和总加成，只在标题或结算页使用 `actions.buyMetaUpgrade(id)`、`refundMeta()`、二次确认后的 `clearMeta(true)`。未提供 meta 时隐藏入口。三项操作均返回 `Promise<boolean>`，UI 必须 await 并在等待时防重入，仅在失败时发 denied。app 负责成功购买、洗点和有效新结算的单次 `meta_buy`、`meta_refund`、`shards_earned`，清档不发成功音。
+
+6. 正式档每次写入都在同源 Web Locks 独占锁内复读。清档代次变化、档案变成不支持的版本或待写内存与外部修改冲突时，状态为 `conflict`，拒绝旧页操作并提示刷新。普通跨页结算在最新余额上累加。八项明细必须齐全、均为非负安全整数且合计等于实得，拒绝后同一局可提交更正后的结果。
+7. `persistent` 表示已持久化，`memory` 表示隔离预览。损坏或未知版本为 `invalid`，只在明确清档时允许移除原文。存储或锁不可用为 `unavailable`，UI 持续提示本页变更可能丢失。清档失败返回 false，购买、洗点或结算在内存生效时返回 true。若已知原档且未被外部改写，下次取得锁并成功写入可恢复持久化。初始读档失败需刷新重试。
 
 ## 6. 变更办法
 
@@ -239,6 +242,7 @@ game/
 
 | 版本 | 日期 | 内容 |
 | --- | --- | --- |
+| **v4.1** | 2026-12-28 | 改造操作异步返回，新增冲突态与代次保护，成功音由 app 发送。 |
 | **v4** | 2026-12-28 | 新增局外改造表、产出系数、开局加成、结晶明细、存档视图、操作和提示音。主程提供存档与假引擎，玩法、UI、音效按上节接入。 |
 | v1 | 2026-12-27 | 首次冻结 |
 | v1.1 | 2026-12-27 | 新增 `StatLineView` 与必填字段 `CardView.statLines`；开波重置补上回到场地中心与朝向；写明弹丸寿命、同伤害时取哪一次；第 7 节的规则由 Spec 定稿 |
