@@ -1,0 +1,134 @@
+name: CI
+
+on:
+  pull_request:
+    branches:
+      - main
+  push:
+    branches:
+      - main
+
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+permissions:
+  contents: read
+
+jobs:
+  verify:
+    name: verify
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: game
+    steps:
+      - name: 浅克隆仓库
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 1
+
+      - name: 配置 Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: "24"
+          cache: npm
+          cache-dependency-path: game/package-lock.json
+
+      - name: 安装依赖
+        run: npm ci --no-audit --no-fund
+
+      - name: 类型检查
+        run: npm run typecheck
+
+      - name: 模块边界检查
+        run: npm run check:boundaries
+
+      - name: 运行单元测试
+        run: npm test
+
+      - name: 构建生产包
+        run: npm run build
+
+  repo-hygiene:
+    name: repo-hygiene
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      pull-requests: read
+    steps:
+      - name: 浅克隆 PR 合并视图
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 1
+
+      - name: 检查大文件（>20MB）与新增录屏（.mp4/.mov）
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+          REPO: ${{ github.repository }}
+        run: |
+          set -euo pipefail
+          gh api --paginate --slurp "repos/${REPO}/pulls/${PR_NUMBER}/files?per_page=100" | node -e '
+            const fs = require("node:fs");
+
+            const MAX_BYTES = 20 * 1024 * 1024;
+            const VIDEO_RE = /\.(mp4|mov)$/i;
+
+            const raw = fs.readFileSync(0, "utf8");
+            const pages = JSON.parse(raw);
+            const files = Array.isArray(pages) ? pages.flat() : [];
+
+            const errors = [];
+            let checked = 0;
+
+            for (const file of files) {
+              if (!file || file.status === "removed") continue;
+              const name = file.filename;
+              const prev = file.previous_filename || "";
+              const status = file.status;
+              checked++;
+
+              // 拦截新增的 .mp4 / .mov 验收录屏（允许将历史已跟踪录屏原样移入 archive/）
+              const isNewVideo =
+                VIDEO_RE.test(name) &&
+                (status === "added" ||
+                  status === "copied" ||
+                  (status === "renamed" && !VIDEO_RE.test(prev)));
+              if (isNewVideo) {
+                errors.push(
+                  `禁止新增验收录屏文件（.mp4/.mov）：${name}\n` +
+                  `  → 请勿将录屏提交进 Git 仓库，可改为直接拖入 PR 评论附件或放外部网盘链接。`
+                );
+              }
+
+              // 拦截超过 20 MB 的新增或修改单文件（允许将历史已跟踪大文件原样移入 archive/）
+              const shouldCheckSize =
+                status === "added" ||
+                status === "modified" ||
+                status === "copied" ||
+                (status === "renamed" && !name.startsWith("archive/"));
+
+              if (shouldCheckSize && fs.existsSync(name)) {
+                const stat = fs.lstatSync(name);
+                if (stat.isFile() && stat.size > MAX_BYTES) {
+                  const sizeMb = (stat.size / (1024 * 1024)).toFixed(2);
+                  errors.push(
+                    `文件超过 20 MB 单文件上限：${name}（当前 ${sizeMb} MB）\n` +
+                    `  → 请压缩资源、拆分大文件或移出 Git 仓库，避免仓库体积继续膨胀。`
+                  );
+                }
+              }
+            }
+
+            if (errors.length > 0) {
+              console.error("❌ 仓库体积与录屏门禁未通过：\n");
+              for (const msg of errors) {
+                console.error(`- ${msg}`);
+              }
+              process.exit(1);
+            }
+
+            console.log(`✅ 仓库门禁通过：本次 PR 共检查 ${checked} 个新增/修改文件，无超 20 MB 单文件或新增 .mp4/.mov 录屏。`);
+          '

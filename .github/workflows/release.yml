@@ -1,0 +1,130 @@
+name: Release
+
+on:
+  push:
+    tags:
+      - "v*"
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "已存在的版本标签（例如 v0.1.0-mvp），将检出该标签重新构建并创建/更新 GitHub Release"
+        required: true
+        type: string
+
+permissions:
+  contents: write
+
+concurrency:
+  group: release-${{ github.event_name == 'workflow_dispatch' && inputs.tag || github.ref_name }}
+  cancel-in-progress: false
+
+jobs:
+  release:
+    name: release
+    runs-on: ubuntu-latest
+    steps:
+      - name: 校验发布标签
+        id: tag
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          INPUT_TAG: ${{ inputs.tag }}
+          REF_NAME: ${{ github.ref_name }}
+        run: |
+          set -euo pipefail
+          if [ "$EVENT_NAME" = "workflow_dispatch" ]; then
+            TAG="$INPUT_TAG"
+          else
+            TAG="$REF_NAME"
+          fi
+
+          if [[ ! "$TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.-]+)?$ ]] || [[ "$TAG" == *".."* ]]; then
+            echo "::error::发布标签格式不合法：「${TAG}」。请使用语义化版本标签（例如 v0.1.0-mvp、v0.2.0、v0.2.1）。"
+            exit 1
+          fi
+
+          echo "name=${TAG}" >> "$GITHUB_OUTPUT"
+          echo "ref=refs/tags/${TAG}" >> "$GITHUB_OUTPUT"
+
+      - name: 浅克隆目标标签代码
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ steps.tag.outputs.ref }}
+          fetch-depth: 1
+
+      - name: 配置 Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: "24"
+          cache: npm
+          cache-dependency-path: game/package-lock.json
+
+      - name: 安装依赖并完整校验构建
+        working-directory: game
+        run: |
+          set -euo pipefail
+          npm ci --no-audit --no-fund
+          npm run typecheck
+          npm run check:boundaries
+          npm test
+          npm run build
+
+      - name: 打包 Web 试玩压缩包
+        env:
+          TAG: ${{ steps.tag.outputs.name }}
+        run: |
+          set -euo pipefail
+          PKG_DIR="token-rogue-${TAG}-web"
+          ZIP_NAME="token-rogue-${TAG}-web.zip"
+
+          rm -rf release-stage "$ZIP_NAME"
+          mkdir -p "release-stage/${PKG_DIR}"
+          cp -R game/dist/. "release-stage/${PKG_DIR}/"
+
+          cat <<'EOF' > "release-stage/${PKG_DIR}/README-试玩说明.txt"
+          《Token Rogue：国模战斗爽》Web 试玩包
+          ======================================
+
+          【重要提示】
+          请不要直接双击打开 index.html！
+          浏览器出于安全限制，直接通过 file:// 打开会触发 CORS 拦截，导致模块脚本与美术素材无法加载。
+
+          【启动方法】
+          先解压本压缩包，在终端进入解压后的目录，任选以下一种方式启动本地静态服务：
+
+          1. 使用 Python 3（macOS / Linux / 已装 Python 的 Windows）：
+             python3 -m http.server 4173
+             然后用浏览器访问：http://localhost:4173
+
+          2. 使用 Node.js：
+             npx serve -l 4173 .
+             然后用浏览器访问：http://localhost:4173
+
+          【基本操作】
+          - 移动：WASD / 方向键 / 鼠标跟随
+          - 冲刺：Space（可选）
+          - 暂停：Esc 或 P
+          - 武器自动索敌开火；吃经验豆升级，波间 3 格商店可购买武器、同款二合一升星或购买属性道具。
+          EOF
+
+          (cd release-stage && zip -rq "../${ZIP_NAME}" "${PKG_DIR}")
+          ls -lh "$ZIP_NAME"
+
+      - name: 创建或更新 GitHub Release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAG: ${{ steps.tag.outputs.name }}
+          ZIP_NAME: token-rogue-${{ steps.tag.outputs.name }}-web.zip
+        run: |
+          set -euo pipefail
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            echo "Release ${TAG} 已存在，更新安装包并刷新自动更新日志..."
+            gh release upload "$TAG" "$ZIP_NAME" --clobber
+            NOTES="$(gh api --method POST "repos/${GITHUB_REPOSITORY}/releases/generate-notes" -f tag_name="$TAG" --jq .body)"
+            gh release edit "$TAG" --title "Token Rogue ${TAG}" --notes "$NOTES"
+          else
+            echo "创建新 GitHub Release：${TAG}"
+            gh release create "$TAG" "$ZIP_NAME" \
+              --verify-tag \
+              --title "Token Rogue ${TAG}" \
+              --generate-notes
+          fi
