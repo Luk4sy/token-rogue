@@ -81,10 +81,21 @@ test("压力场景 60 秒内同屏数量恒在上限：60 杂兵、双子、10 �
   for (let i = 0; i < 3600; i++) {
     s.run(1);
     const { enemies, turrets, projectiles, pickups, phase } = s.engine.getState();
-    expect([enemies.length, turrets.length, projectiles.length, pickups.length, phase])
-      .toEqual([62, 10, 150, 200, "playing"]);
+    if (
+      enemies.length !== 62 ||
+      turrets.length !== 10 ||
+      projectiles.length !== 150 ||
+      pickups.length !== 200 ||
+      phase !== "playing"
+    ) {
+      expect([enemies.length, turrets.length, projectiles.length, pickups.length, phase], `tick ${i}`)
+        .toEqual([62, 10, 150, 200, "playing"]);
+    }
   }
-});
+  const { enemies, turrets, projectiles, pickups, phase } = s.engine.getState();
+  expect([enemies.length, turrets.length, projectiles.length, pickups.length, phase])
+    .toEqual([62, 10, 150, 200, "playing"]);
+}, 15_000);
 
 test("吸豆：清场、54 tick 内全部入账、有升级先去升级", () => {
   const s = open("sweep");
@@ -433,15 +444,42 @@ test("大地图：Boss 掉队时按 200px/s 追上，回到 420px 内恢复原�
 
 test("压力场景：玩家边走边冲，150 弹、62 敌、10 炮台、200 掉落都留在视野框附近", () => {
   const s = open("stress");
+  let sightChecks = 0;
   for (let i = 0; i < 900; i++) {
     const a = Math.floor(i / 150) * 2;
     s.run(1, { ...idle, moveX: Math.cos(a), moveY: Math.sin(a), dash: i % 200 === 0 });
     const { player, projectiles, enemies, turrets, pickups } = s.engine.getState();
-    expect([projectiles.length, enemies.length, turrets.length, pickups.length]).toEqual([150, 62, 10, 200]);
-    for (const b of [...projectiles, ...turrets, ...pickups]) expect(inSight(player, b)).toBe(true);
-    for (const e of enemies) if (e.action === "move") expect(inSight(player, e)).toBe(true);
+    if (
+      projectiles.length !== 150 ||
+      enemies.length !== 62 ||
+      turrets.length !== 10 ||
+      pickups.length !== 200
+    ) {
+      expect([projectiles.length, enemies.length, turrets.length, pickups.length], `tick ${i}`)
+        .toEqual([150, 62, 10, 200]);
+    }
+    for (const b of projectiles) {
+      sightChecks++;
+      if (!inSight(player, b)) expect(inSight(player, b), `tick ${i} projectile ${b.id}`).toBe(true);
+    }
+    for (const b of turrets) {
+      sightChecks++;
+      if (!inSight(player, b)) expect(inSight(player, b), `tick ${i} turret ${b.id}`).toBe(true);
+    }
+    for (const b of pickups) {
+      sightChecks++;
+      if (!inSight(player, b)) expect(inSight(player, b), `tick ${i} pickup ${b.id}`).toBe(true);
+    }
+    for (const e of enemies) {
+      if (e.action !== "move") continue;
+      sightChecks++;
+      if (!inSight(player, e)) expect(inSight(player, e), `tick ${i} enemy ${e.id}`).toBe(true);
+    }
   }
-});
+  const { projectiles, enemies, turrets, pickups } = s.engine.getState();
+  expect([projectiles.length, enemies.length, turrets.length, pickups.length]).toEqual([150, 62, 10, 200]);
+  expect(sightChecks).toBeGreaterThanOrEqual(900 * (150 + 10 + 200));
+}, 15_000);
 
 test("换点和 Boss 出场：正好 8 个候选里最远的，第二只双子避开第一只", () => {
   const { engine } = open("mobs");
