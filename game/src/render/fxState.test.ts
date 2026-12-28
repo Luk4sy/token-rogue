@@ -405,3 +405,23 @@ describe("FxSystem 战斗特效与重开清空", () => {
     expect(fx.shakeMagnitude).toBeGreaterThan(7);
   });
 });
+
+it("免疫只出灰蓝字，回血取实际值，易伤不重复乘倍率", () => {
+  const fx = new FxSystem();
+  const state = makeState();
+  const capture = { type: "node_captured", nodeId: 2, x: 500, y: 310, heal: 0, radius: 115, xp: 4, gold: 8, overclockSec: 6 } as const;
+  const hit = { id: 3, enemyId: "gemini_twin", weaponId: "think_ray", x: 700, y: 370 } as const;
+  const show = (...events: GameEvent[]) => fx.update({state, events, alpha: 1, deltaMs: 16}, 600, 380);
+  const active = () => fx.floatingTexts.filter(t => t.active);
+  show(capture, { ...hit, type: "enemy_immune" });
+  expect(active().map(t => t.text)).toEqual(["免疫"]);
+  show({ ...capture, heal: 12 }, { ...hit, type: "enemy_hit", vulnerable: true, damage: 45, tier: 1, crit: false });
+  expect(active().map(t => [t.kind, t.text])).toEqual([["immune","免疫"],["heal","+12"],["break","45"]]);
+  const ages = active().map(t => t.ageMs);
+  state.phase = "paused";
+  show();
+  expect(active().map(t => t.ageMs)).toEqual(ages);
+  state.runId++;
+  show();
+  expect(active()).toHaveLength(0);
+});
