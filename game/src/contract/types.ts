@@ -192,6 +192,8 @@ export interface ItemDef {
   description: string;
   basePrice: number;
   effect: StatDelta;
+  /** v6 大号磁铁充能效率百分点（如 15），供快照拼装数值行 */
+  empChargeEfficiencyPct?: number;
 }
 
 export interface UpgradeDef {
@@ -226,10 +228,12 @@ export interface EnemyShotDef {
   /** 弹丸最远飞行距离；null = 没有射程，离开地图或离玩家超过 rules.enemyShotMaxDist 才消失 */
   maxTravel: number | null;
 }
-/** 离玩家超过 distance 时按 speed（px/s）靠近，回到 distance 以内恢复原速 */
+/** 离玩家超过 distance 时按 speed（px/s）靠近，回到 distance 以内恢复原速；v6 预留 speedPlayerMul 供大地图动态追击 */
 export interface BossCatchUp {
   distance: number;
   speed: number;
+  /** 第 5 批大地图扩容预留：实际追击速度取 max(speed, playerMoveSpeed * speedPlayerMul) */
+  speedPlayerMul?: number;
 }
 /** Gemini 黑心双子「常规 ↔ 成神暴走无敌 ↔ 歇菜虚弱易伤」三态配置（v3 新增，先设为可选待 data/ 录入） */
 export interface GeminiPhaseCycleDef {
@@ -256,6 +260,95 @@ export interface GeminiPhaseCycleDef {
   /** 无敌期单只双子每秒最多发几次 enemy_immune 事件（防刷屏），设计案 3 */
   immuneNotifyPerSec: number;
 }
+/** v6 暴走女王 Grok 技能升级配置（半血二连冲、战斧重砸震荡波、飞斧三连弧弹） */
+export interface GrokSkillsDef {
+  /** 半血狂暴阈值（hp / maxHp <= 0.55） */
+  enrageHpRatio: number;
+  /** 狂暴期第 2 段折返冲锋重新瞄准时长（秒，0.65） */
+  chainAimSec: number;
+  /** 狂暴期两冲结束后的喘息时长（秒，0.9） */
+  enrageRestSec: number;
+  /** 狂暴期移速倍率（1.1） */
+  enrageSpeedMul: number;
+  /** 战斧重砸震荡波 */
+  slam: {
+    aimSec: number;
+    radius: number;
+    damage: number;
+    shardCount: number;
+    enrageShardCount: number;
+    shardSpeed: number;
+    shardRadius: number;
+    shardDamage: number;
+  };
+  /** 狂暴期追击飞斧三连弧弹 */
+  wave: {
+    triggerChaseSec: number;
+    count: number;
+    spreadDeg: number;
+    speed: number;
+    radius: number;
+    damage: number;
+  };
+}
+/** v6 黑心双子 Gemini 技能升级配置（紫双子星环、成神星雷换位、陨星锁定点名） */
+export interface GeminiSkillsDef {
+  /** 1 号（紫）双子成神期旋转星环 */
+  purpleGodRing: {
+    intervalSec: number;
+    count: number;
+    rotateStepDeg: number;
+    speed: number;
+    radius: number;
+    damage: number;
+  };
+  /** 成神期星雷连线换位 */
+  tetherSwap: {
+    warnSec: number;
+    mineCount: number;
+    mineFuseSec: number;
+    mineRadius: number;
+    shotSpeed: number;
+    shotRadius: number;
+    shotDamage: number;
+  };
+  /** 成神期陨星锁定点名 */
+  meteor: {
+    triggerAtGodSec: number;
+    count: number;
+    radius: number;
+    warnSec: number;
+    damage: number;
+    leadSec: number;
+  };
+}
+/** v6 合规总裁 GPT 技能升级配置（条款脉冲引爆、合规审查扫射、二阶段护卫召唤） */
+export interface GptSkillsDef {
+  wallPulse: {
+    minWalls: number;
+    chargeCountP1: number;
+    chargeCountP2: number;
+    chargeSec: number;
+    shotsPerSide: number;
+    shotSpeed: number;
+    shotRadius: number;
+    shotDamage: number;
+  };
+  auditBeam: {
+    everyCyclesP1: number;
+    everyCyclesP2: number;
+    warnSec: number;
+    sweepSec: number;
+    sweepDeg: number;
+    length: number;
+    width: number;
+    damage: number;
+  };
+  summon: {
+    intervalSec: number;
+    mobs: readonly MobId[];
+  };
+}
 /** v5。直排用平行弹道，扇形用 shot.spreadDeg 表示相邻夹角。 */
 export interface GptBossDef extends EnemyDefBase<"gpt_boss"> {
   catchUp: BossCatchUp;
@@ -267,6 +360,8 @@ export interface GptBossDef extends EnemyDefBase<"gpt_boss"> {
   phase2HpRatio: number;
   phases: readonly [GptPhaseDef, GptPhaseDef];
   wall: GptWallDef;
+  /** v6 新增：条款引爆、审查扫射与护卫召唤参数（过渡期可选） */
+  skills?: GptSkillsDef;
 }
 export interface GptPhaseDef {
   shot: EnemyShotDef;
@@ -302,6 +397,8 @@ export type EnemyDef =
       dashDamage: number;
       restSec: number;
       catchUp: BossCatchUp;
+      /** v6 新增：半血二连冲、战斧重砸与飞斧参数（过渡期可选） */
+      skills?: GrokSkillsDef;
     })
   | (EnemyDefBase<"gemini_twin"> & {
       /** intervalSec 为单只的间隔，两只错开半个周期 */
@@ -314,6 +411,8 @@ export type EnemyDef =
       catchUp: BossCatchUp;
       /** v3 新增：三态循环参数（先设为可选，玩法程序录入 data/ 后改为必填） */
       phaseCycle?: GeminiPhaseCycleDef;
+      /** v6 新增：紫双子星环、星雷换位与陨星点名参数（过渡期可选） */
+      skills?: GeminiSkillsDef;
     });
 export type EnemyTable = { [K in EnemyId]: Extract<EnemyDef, { id: K }> };
 
@@ -394,6 +493,79 @@ export interface DataNodeRulesDef {
   overclockAttackSpeedPct: number;
 }
 
+/** v6 限时战斗掉落物类型（避开 Spec 6.0 危险红，独立于 xp/gold 豆） */
+export type CombatDropKind = "drop_heal" | "drop_shield" | "drop_bomb";
+
+/** v6 算力充能电磁脉冲（拾取机制 A）全局参数 */
+export interface EmpRulesDef {
+  /** 基础满能所需普通豆枚数（20） */
+  chargeThreshold: number;
+  /** 单个 big_magnet 提供的充能效率百分点（15） */
+  magnetEfficiencyPct: number;
+  /** big_magnet 充能效率最多叠加层数（4，即最高 +60%） */
+  magnetMaxStacks: number;
+  /** 满能需求下限（12） */
+  minChargeThreshold: number;
+  /** 脉冲释放后的内置冷却秒数（4.5s = 270 tick） */
+  cooldownSec: number;
+  /** 单波触发次数上限（6） */
+  waveCap: number;
+  /** 基础脉冲半径 px（180） */
+  baseRadius: number;
+  /** 拾取范围超过 100 部分的半径放大系数（0.4） */
+  pickupRadiusScale: number;
+  /** 拾取范围带来的最大额外脉冲半径 px（70，总上限 250） */
+  maxRadiusBonus: number;
+  /** 基础伤害系数：round(baseDamage * wave.mobHpMul) * (1 + damagePct / 100)（45） */
+  baseDamage: number;
+  /** 对 Boss 的伤害系数（0.55） */
+  bossDamageMul: number;
+  /** 对 GPT 免责墙的伤害系数（1.0） */
+  wallDamageMul: number;
+  /** 对普通杂兵的击退距离 px（55；Boss 免疫击退） */
+  mobKnockback: number;
+}
+
+/** v6 限时战斗掉落物（拾取机制 D）全局参数 */
+export interface CombatDropRulesDef {
+  /** 按杂兵类型的掉落概率（0..1；Boss 击杀不滚此表） */
+  mobChance: Record<MobId, number>;
+  /** 全局掉落冷却秒数（3.5s = 210 tick） */
+  globalCooldownSec: number;
+  /** 场上同时存在上限（2） */
+  maxAlive: number;
+  /** 地面寿命秒数（7.0s = 420 tick） */
+  ttlSec: number;
+  /** 剩余不高于此秒数时加速闪烁提示（2.0s = 120 tick） */
+  blinkSec: number;
+  /** 常规血量三类权重（heal 40 / shield 30 / bomb 30） */
+  weights: Record<CombatDropKind, number>;
+  /** 血量比例低于此值时提高冷却液权重（0.5） */
+  lowHpRatio: number;
+  /** 残血时的冷却液权重（55） */
+  lowHpHealWeight: number;
+  /** 冷却液保底回血量（12） */
+  healMin: number;
+  /** 冷却液按 maxHp 比例回血（0.15） */
+  healRatioOfMaxHp: number;
+  /** 满血拾取冷却液转赠算力充能点数（5；冷却外且未达本波上限生效） */
+  healFullHpEmpCharge: number;
+  /** 防火墙单层护盾时长秒数（6.0s = 360 tick） */
+  shieldSec: number;
+  /** 过载电容爆破半径 px（220） */
+  bombRadius: number;
+  /** 过载电容清除敌方普通弹丸半径 px（160） */
+  bombClearBulletRadius: number;
+  /** 过载电容基础伤害系数：round(bombBaseDamage * wave.mobHpMul) * (1 + damagePct / 100)（70） */
+  bombBaseDamage: number;
+  /** 过载电容对 Boss 伤害系数（0.5） */
+  bombBossDamageMul: number;
+  /** 过载电容对免责墙伤害系数（1.0） */
+  bombWallDamageMul: number;
+  /** 过载电容对杂兵的击退距离 px（70） */
+  bombMobKnockback: number;
+}
+
 export interface RulesDef {
   mobMovement?: {
     flankEvery: number; flankOffset: number; flankClose: number; flankSec: number;
@@ -431,6 +603,12 @@ export interface RulesDef {
   xpCurve: { base: number; linear: number; power: number; powerMul: number };
   /** v3 新增：数据节点占点全局参数（先设为可选，玩法程序录入 data/ 后改为必填） */
   dataNode?: DataNodeRulesDef;
+  /** v6 新增：拾取范围软上限 px（280） */
+  pickupRadiusCap?: number;
+  /** v6 新增：算力充能电磁脉冲全局参数（过渡期可选） */
+  emp?: EmpRulesDef;
+  /** v6 新增：3 种限时战斗掉落全局参数（过渡期可选） */
+  combatDrops?: CombatDropRulesDef;
 }
 export interface HeroDef {
   id: "deepseek";
@@ -544,13 +722,41 @@ export interface PlayerState extends BodyState {
   overclockTicks?: number;
   /** v3 新增：算力超频 Buff 总 tick（未生效时为 0） */
   overclockTotal?: number;
+  /** v6 新增：算力充能当前点数（0..empMax；仅 playing 拾取普通豆 +1，波末与开波清零） */
+  empCharge?: number;
+  /** v6 新增：当前满能所需点数（20..12，受大号磁铁充能效率影响） */
+  empMax?: number;
+  /** v6 新增：电磁脉冲内置冷却剩余 tick（4.5s = 270） */
+  empCooldownTicks?: number;
+  empCooldownTotal?: number;
+  /** v6 新增：本波已触发电磁脉冲次数（0..empWaveCap） */
+  empWaveTriggers?: number;
+  /** v6 新增：单波触发上限（6） */
+  empWaveCap?: number;
+  /** v6 新增：当前有效电磁脉冲半径 px（180..250） */
+  empRadius?: number;
+  /** v6 新增：防火墙单层抵伤护盾剩余 tick（6.0s = 360；>0 表示有 1 层护盾） */
+  shieldTicks?: number;
+  shieldTotal?: number;
 }
-/** aim = 站住瞄准（Grok 红线、双子换位预警）；dash = 冲锋或换位突进；rest 只有 Grok 用 */
+/** aim = 站住瞄准（Grok 红线/重砸、双子换位/陨星、GPT 筑墙/扫射）；dash = 冲锋或换位突进；rest = 后撤或喘息 */
 export type EnemyAction = "move" | "aim" | "dash" | "rest";
 /** Gemini 双子三态（与 move/aim/dash 正交）：normal 常规 / god 成神暴走无敌 / burnout 歇菜虚弱易伤 */
 export type BossPhase = "normal" | "god" | "burnout";
 export type GptPhase = 1 | 2;
-export type WallFormation = "shield" | "intercept";
+export type WallFormation = "shield" | "intercept" | "v_clamp";
+/** v6 Boss 技能语义标识（用于动作姿态、UI 提示与音效区分，不破坏现有 EnemyAction） */
+export type BossSkillId =
+  | "grok_dash"
+  | "grok_dash2"
+  | "grok_slam"
+  | "grok_wave"
+  | "twin_swap"
+  | "twin_meteor"
+  | "gpt_wall"
+  | "gpt_wall_pulse"
+  | "gpt_audit_beam"
+  | "gpt_summon";
 export interface EnemyState extends BodyState {
   flank?: { x: number; y: number; ticks: number };
   turretMode?: "chase" | "hold" | "back";
@@ -558,6 +764,24 @@ export interface EnemyState extends BodyState {
   slamCooldown?: number;
   gptPhase?: GptPhase;
   wallFormation?: WallFormation;
+  /** v6 Grok 半血狂暴标志（hp / maxHp <= 0.55 后永久为 true） */
+  grokEnraged?: boolean;
+  /** v6 Boss 当前正在执行的技能语义标识（常态移动为 null 或省略） */
+  bossSkill?: BossSkillId | null;
+  /** v6 Grok 连续冲锋剩余段数（狂暴第 1 冲前为 1，第 2 冲前为 0） */
+  dashChainLeft?: number;
+  /** v6 Grok 本场已完成的冲锋轮数（用于隔次触发战斧重砸） */
+  dashCount?: number;
+  /** v6 Grok 狂暴期追击计时 tick（满 1.6s 触发飞斧三连弧弹） */
+  waveShotTicks?: number;
+  /** v6 Gemini 1 号紫双子成神期旋转星环步进序号（每轮 +30°） */
+  ringRotationStep?: number;
+  /** v6 Gemini 本轮成神期是否已触发 t=4.0s 陨星点名 */
+  meteorTriggered?: boolean;
+  /** v6 GPT 已完成的筑墙周期计数（用于 P1 每 2 轮 / P2 每轮触发审查扫射） */
+  wallCycleCount?: number;
+  /** v6 GPT 二阶段护卫召唤冷却剩余 tick（14s = 840） */
+  summonCooldownTicks?: number;
   enemyId: EnemyId;
   hp: number;
   maxHp: number;
@@ -625,6 +849,14 @@ export interface PickupState extends BodyState {
   value: number;
   attracted: boolean;
 }
+/** v6 限时战斗掉落物（冷却液 / 防火墙 / 过载电容）；独立于普通豆，不参与 200 合并与波末强吸，供第 5 批小地图直读 */
+export interface CombatDropState extends BodyState {
+  kind: CombatDropKind;
+  attracted: boolean;
+  /** 剩余存在 tick（7.0s = 420；<= 120 加速闪烁） */
+  ticksLeft: number;
+  ticksTotal: number;
+}
 export interface SpawnMarkerState {
   id: EntityId;
   enemyId: EnemyId;
@@ -633,7 +865,7 @@ export interface SpawnMarkerState {
   ticksLeft: number;
   ticksTotal: number;
 }
-export type ObstacleBreakReason = "destroyed" | "expired" | "replaced" | "boss_dead" | "wave_sweep";
+export type ObstacleBreakReason = "destroyed" | "expired" | "replaced" | "boss_dead" | "wave_sweep" | "detonated";
 export interface ObstacleState {
   id: EntityId;
   ownerId: EntityId;
@@ -646,21 +878,57 @@ export interface ObstacleState {
   maxHp: number;
   ticksLeft: number;
   ticksTotal: number;
+  /** v6 条款脉冲引爆充能剩余 tick（>0 时亮红边蓄力，归零沿两侧法线喷弹并以 detonated 自毁） */
+  detonateTicks?: number;
+  detonateTotal?: number;
 }
 /**
- * 冲锋及筑墙预警。gpt_wall 两端为端帽圆心，width 是全宽。线段是圆心走过的路，宽为身体直径，两端是半圆，合起来就是真实会扫过的区域。
- * grok_dash 起点是 Grok，已按 WALKABLE 截断；gemini_swap 两端是两只双子的位置，整次换位只有一条，
- * ownerId 是 bossIndex 为 0 的那只。
+ * 冲锋、筑墙、圆形落点及激光扫射预警。
+ * - capsule（缺省）：线段 (x1,y1)->(x2,y2) 宽 width、两端半圆；gpt_wall 两端为端帽圆心。
+ * - circle（grok_slam / twin_meteor）：x1===x2、y1===y2 为圆心，半径恒为 width / 2。
+ * - gpt_audit_beam：起始扫描射线 (x1,y1)->(x2,y2)，sweepAngleRad 为带符号扫过弧度（±70°）。
  */
 export interface TelegraphState {
   id: EntityId;
   ownerId: EntityId;
-  kind: "grok_dash" | "gemini_swap" | "gpt_wall";
+  kind: "grok_dash" | "gemini_swap" | "gpt_wall" | "grok_slam" | "twin_meteor" | "gpt_audit_beam";
+  shape?: "capsule" | "circle";
   x1: number;
   y1: number;
   x2: number;
   y2: number;
   width: number;
+  /** 仅 gpt_audit_beam 使用：带符号扫过扇区弧度 */
+  sweepAngleRad?: number;
+  ticksLeft: number;
+  ticksTotal: number;
+}
+/** v6 Gemini 成神期星雷连线换位留下的星雷；ticksLeft 归零后沿 ±(normalX, normalY) 各射 1 颗星弹 */
+export interface StarMineState {
+  id: EntityId;
+  ownerId: EntityId;
+  x: number;
+  y: number;
+  normalX: number;
+  normalY: number;
+  radius: number;
+  ticksLeft: number;
+  ticksTotal: number;
+}
+/** v6 Boss 持续扫射光束（如 GPT 合规审查扫射）；状态驱动，漏事件不残留 */
+export interface BeamState {
+  id: EntityId;
+  ownerId: EntityId;
+  enemyId: BossId;
+  kind: "gpt_audit_beam";
+  x: number;
+  y: number;
+  angle: number;
+  startAngle: number;
+  endAngle: number;
+  length: number;
+  width: number;
+  damage: number;
   ticksLeft: number;
   ticksTotal: number;
 }
@@ -702,6 +970,8 @@ export interface WaveRuntime {
   /** 本波怎么过的；进入 wave_sweep 时写入，开新波时清为 null */
   clearReason: WaveClearReason | null;
   sweepTicksLeft: number;
+  /** v6 限时战斗掉落全局冷却剩余 tick（3.5s = 210） */
+  combatDropCooldownTicks?: number;
 }
 export type ShopCardState =
   | { kind: "weapon"; weaponId: WeaponId; tier: Tier; sold: boolean }
@@ -730,6 +1000,10 @@ export interface RunStats {
   killedBy: EnemyId | null;
   /** v3 新增：本局成功占领的数据节点次数 */
   nodesCaptured?: number;
+  /** v6 新增：本局触发算力充能电磁脉冲次数 */
+  empTriggered?: number;
+  /** v6 新增：本局拾取限时战斗道具次数 */
+  combatDropsCollected?: number;
 }
 export interface RngState {
   spawn: number;
@@ -766,6 +1040,12 @@ export interface GameState {
   telegraphs: TelegraphState[];
   /** v5 引擎始终提供，五波兼容期缺省按空数组。 */
   obstacles?: ObstacleState[];
+  /** v6 限时战斗掉落物（最多 2 个），过渡期缺省按空数组 */
+  combatDrops?: CombatDropState[];
+  /** v6 Gemini 成神换位星雷，过渡期缺省按空数组 */
+  starMines?: StarMineState[];
+  /** v6 Boss 持续扫射光束（如 GPT 合规审查扫射），过渡期缺省按空数组 */
+  beams?: BeamState[];
   /** v3 新增：当前活跃或预告中的数据节点（每波最多 1 个；未刷出、已占满或超时消失为 null） */
   dataNode?: DataNodeState | null;
   upgradeOptions: [UpgradeOption, UpgradeOption, UpgradeOption] | null;
@@ -776,6 +1056,75 @@ export interface GameState {
 // ───────────── 事件（只用于表现）─────────────
 
 export type GameEvent =
+  | {
+      type: "emp_triggered";
+      x: number;
+      y: number;
+      radius: number;
+      damage: number;
+      hitCount: number;
+      waveTriggers: number;
+      waveCap: number;
+    }
+  | {
+      type: "combat_drop_spawned";
+      id: EntityId;
+      kind: CombatDropKind;
+      x: number;
+      y: number;
+      ttlSec: number;
+    }
+  | {
+      type: "combat_drop_collected";
+      id: EntityId;
+      kind: CombatDropKind;
+      x: number;
+      y: number;
+      /** 冷却液实际回血（满血为 0） */
+      heal?: number;
+      /** 冷却液满血转赠的算力充能点数 */
+      empChargeGained?: number;
+      /** 防火墙获得的护盾时长（秒） */
+      shieldSec?: number;
+      /** 过载电容爆破半径、基础伤害、清除敌弹数与命中敌人数 */
+      bombRadius?: number;
+      bombDamage?: number;
+      clearedBullets?: number;
+      hitCount?: number;
+    }
+  | {
+      type: "combat_drop_expired";
+      id: EntityId;
+      kind: CombatDropKind;
+      x: number;
+      y: number;
+      reason: "timeout" | "wave_sweep";
+    }
+  | { type: "shield_blocked"; blockedDamage: number; x: number; y: number }
+  | { type: "grok_enraged"; id: EntityId; x: number; y: number }
+  | {
+      type: "boss_skill_warned";
+      enemyId: BossId;
+      ownerId: EntityId;
+      skill: BossSkillId;
+      x: number;
+      y: number;
+      ticksTotal: number;
+      radius?: number;
+      telegraphIds?: readonly EntityId[];
+    }
+  | {
+      type: "boss_skill_triggered";
+      enemyId: BossId;
+      ownerId: EntityId;
+      skill: BossSkillId;
+      x: number;
+      y: number;
+      radius?: number;
+      count?: number;
+    }
+  | { type: "star_mine_detonated"; id: EntityId; ownerId: EntityId; x: number; y: number }
+  | { type: "obstacle_charge_started"; id: EntityId; ownerId: EntityId; x: number; y: number; ticksTotal: number }
   | { type: "gpt_phase_changed"; id: EntityId; from: 1; to: 2; x: number; y: number }
   | { type: "gpt_wall_warned"; ownerId: EntityId; formation: WallFormation; ticksTotal: number; telegraphIds: readonly EntityId[] }
   | { type: "obstacle_spawned"; obstacle: DeepReadonly<ObstacleState>; telegraphId: EntityId }
@@ -904,6 +1253,22 @@ export type GameEvent =
 
 // ───────────── UI 快照（不可变）─────────────
 
+/** HUD 中的算力充能电磁脉冲摘要（v6 新增） */
+export interface HudEmpView {
+  charge: number;
+  max: number;
+  /** 0..1 */
+  ratio: number;
+  /** 内置冷却剩余秒数（保留 1 位小数，0 = 未在冷却） */
+  cooldownSecondsLeft: number;
+  cooldownDurationSec: number;
+  waveTriggers: number;
+  waveCap: number;
+  /** 达到单波触发上限时为 true（UI 显示「本波已满载」） */
+  capped: boolean;
+  /** 当前有效脉冲半径 px（180..250） */
+  radius: number;
+}
 /** HUD 中的数据节点占点摘要（v3 新增） */
 export interface HudDataNodeView {
   id: EntityId;
@@ -938,11 +1303,23 @@ export interface HudView {
   overclockDurationSec?: number;
   /** v5 当前实体墙数量，预警不计。 */
   obstacleCount?: number;
+  /** v6 算力充能电磁脉冲槽摘要 */
+  emp?: HudEmpView;
+  /** v6 防火墙单层护盾剩余秒数（保留 1 位小数，0 表示无护盾） */
+  shieldSecondsLeft?: number;
+  /** v6 防火墙护盾总时长（秒，无护盾为 0） */
+  shieldDurationSec?: number;
+  /** v6 当前场上限时战斗掉落数量 */
+  combatDropCount?: number;
   /** 存活的 Boss，按 bossIndex 升序；index 就是 bossIndex，和画面上的配色对应 */
   bosses: readonly {
     id: EntityId;
     enemyId: BossId;
     gptPhase?: GptPhase;
+    /** v6 Grok 半血狂暴状态 */
+    grokEnraged?: boolean;
+    /** v6 Boss 当前正在执行的技能语义标识（用于血条/顶部轻量提示） */
+    activeSkill?: BossSkillId | null;
     index: number;
     name: string;
     hp: number;

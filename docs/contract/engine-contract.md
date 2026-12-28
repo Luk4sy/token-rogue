@@ -1,8 +1,8 @@
 # 引擎接口契约
 
-> **v5 接口已定义（2026-12-28），第 3 批八波与 GPT 按第 5 节分岗接入。** 旧五波描述仅适用于 v4。变更办法见第 6 节。
+> **v6 接口已冻结（2026-12-28），第 4 批拾取 A+D 与三大 Boss 技能升级按第 5 节分岗并行接入。** 旧五波描述仅适用于 v4，第 5 批 3000×1900 大地图扩容见预留说明。变更办法见第 6 节。
 > **负责人**：主程。改动必须由主程提交。  
-> **规则与数值**：见 [Spec](../superpowers/specs/2026-12-26-mvp-tech-design.md) 与 [v0.2.0 玩法优化设计方案](../design/2026-12-28-v02-gameplay-upgrade.md)（第 1 批）。本文不定义玩法；两边冲突时退回主策裁定。  
+> **规则与数值**：见 [Spec](../superpowers/specs/2026-12-26-mvp-tech-design.md)、[v0.2.0 玩法优化设计方案](../design/2026-12-28-v02-gameplay-upgrade.md) 与 [v0.2 拾取 A+D、三大 Boss 升级与大地图再扩容方案](../design/2026-12-28-v02-pickup-boss-map-plan.md)。本文不定义玩法；两边冲突时退回主策裁定。  
 > **类型的唯一来源**：[`game/src/contract/types.ts`](../../game/src/contract/types.ts)（脚手架已合并，第 5 节不再放代码）。
 
 ## 1. 目录与依赖边界
@@ -248,6 +248,32 @@ game/
 - 每个端点距 WALKABLE 四边 ≥110，中心线段最短距离 ≥95（含同批，交叉距离为零）。每段至多试 8 次，失败少生，禁止无限重试。落地玩家距中心线 <36 时沿法线无伤推出，重合时选稳定法线。新节点圆心距现有墙线段 ≥160。节点候选不达标时重试，不强放。
 - HUD 从 hud.bosses[].gptPhase 和 hud.obstacleCount 读取。结算 result.gptKills、wallsDestroyed 和 shardBreakdown.gpt，五波缺省为零，击杀 GPT 每只按 perGpt 结算，超时不补发。存档格式与入账校验不变。关键阶段及墙体出现、移除突破 15 Hz，沿用每帧一次末态通知，受击只发事件。
 
+### v6 拾取 A+D 与三大 Boss 技能升级（第 4 批）
+
+依据 [拾取 A+D、三大 Boss 升级与大地图再扩容方案](../design/2026-12-28-v02-pickup-boss-map-plan.md) 第 4 批范围，首版**全复用现有图集与渲染管线、零美术阻塞**，分岗并行清单见 [第 4 批任务单](../tasks/v02-batch4.md)。所有新增配置、状态、快照字段均以可选字段平滑演进，确保未合入玩法前现有 v5 单测零破坏。
+
+1. **拾取 A：算力充能 → 自动电磁脉冲（EMP）**：
+   - 配置：`RulesDef.emp: EmpRulesDef`、`RulesDef.pickupRadiusCap`（软上限 `280px`）、`ItemDef.empChargeEfficiencyPct`（`big_magnet` `+15%`，最多 4 层即 `+60%`）。满能阈值按整数下取整：`empMax = Math.max(minChargeThreshold, Math.floor(chargeThreshold / (1 + Math.min(magnetMaxStacks, big_magnet) * magnetEfficiencyPct / 100)))`（0~4 层依次为 `20 / 17 / 15 / 13 / 12`）。脉冲半径：`baseRadius + Math.min(maxRadiusBonus, Math.floor(Math.max(0, effectivePickupRadius - 100) * pickupRadiusScale))`（`180..250px`）。
+   - 状态：`PlayerState.empCharge / empMax / empCooldownTicks / empCooldownTotal / empWaveTriggers / empWaveCap / empRadius`；开波重置全部清零（`empCharge = 0`、`empCooldownTicks = 0`、`empWaveTriggers = 0`）。
+   - 规则：仅 `phase === "playing"` 拾取普通 `xp / gold` 豆时每枚 `+1` 充能（`wave_sweep` 不充能，限时道具不计入普通充能）；内置冷却 `4.5s`（`270 tick`）期间及达到单波上限 `6` 次后不累积充能。满能瞬间清零不结转溢出，自动以主角为中心释放脉冲：伤害 `Math.round(baseDamage * wave.mobHpMul) * (1 + damagePct / 100)`（不吃暴击、不计 `damageByWeapon`；对 Boss `0.55×`、对免责墙 `1.0×`、尊重 `invulnerable` 与 `damageTakenMul`；致死照常发 `enemy_killed` 与 `obstacle_broken(destroyed)`），杂兵向外击退 `55px` 并沿 `WALKABLE` 与墙体钳位，Boss 免疫击退，**不清除敌弹**。发 `emp_triggered`。
+2. **拾取 D：3 种限时战斗掉落物与单层护盾**：
+   - 独立实体数组 `GameState.combatDrops: CombatDropState[]`（`CombatDropKind = "drop_heal" | "drop_shield" | "drop_bomb"`），与 `pickups` 分离，不参与 200 枚合并上限，不改动 `pickup_collected` 的 `"xp" | "gold"` 契约；同时为第 5 批小地图直读预留 O(2) 结构。
+   - 刷出与寿命：配置 `RulesDef.combatDrops: CombatDropRulesDef`，全局冷却存在 `WaveRuntime.combatDropCooldownTicks`（`3.5s = 210 tick`），仅普通杂兵死亡按 `combat` 流判定（Boss 不滚此表），场上最多 `2` 个，落地发 `combat_drop_spawned`。地面寿命 `7.0s`（`420 tick`，`<= 120 tick` 加速闪烁），超时移除发 `combat_drop_expired(reason: "timeout")`；进入 `wave_sweep` 不吸引，直接移除并发 `combat_drop_expired(reason: "wave_sweep")`。
+   - 拾取效果：受当前有效 `pickupRadius`（封顶 `280px`）吸引并以 `pickupFlySpeed` 飞向主角；拾取发 `combat_drop_collected`：
+     - `drop_heal`（冷却液）：回复 `min(maxHp - hp, max(12, floor(maxHp * 0.15)))`；满血拾取时 `heal = 0`，若 EMP 未在冷却且未达本波上限，转赠 `+5` 充能（`empChargeGained`），若因此满能则当 tick 释放 EMP。
+     - `drop_shield`（防火墙）：`player.shieldTicks = player.shieldTotal = 360`（`6.0s`，最多 1 层，重拾刷新时长）。主角受击且非冲刺/非无敌时，消耗护盾抵消整次伤害、移除触发弹丸、不计 `damageTaken`、施加常规 `hitInvulnSec` 与 `hitKnockback`，发 **`shield_blocked`**（代替 `player_hit`）。开波与 `wave_sweep` 规则：护盾在开波重置清零。
+     - `drop_bomb`（过载电容）：以主角为中心半径 `220px` 非武器 AoE 爆破（伤害 `Math.round(70 * wave.mobHpMul) * (1 + damagePct / 100)`，Boss `0.5×`、免责墙 `1.0×`、杂兵击退 `70px`），并清除半径 `160px` 内全部敌方普通弹丸（`faction === "enemy"`），`clearedBullets` 与 `hitCount` 写入事件。
+3. **三大 Boss 新技能升级**：
+   - **W4 暴走女王 Grok**（`GrokSkillsDef`）：`hp / maxHp <= 0.55` 置 `grokEnraged = true` 并发 `grok_enraged`（永久生效）。狂暴后每次冲锋落点不直接 `rest`，以 `0.65s` 红线发动第 2 段折返冲锋（`dashChainLeft`、`bossSkill: "grok_dash2"`），两冲后 `rest 0.9s`。隔次冲锋（狂暴后每轮二冲结尾）原地发动战斧重砸（`bossSkill: "grok_slam"`，`TelegraphState` 设 `kind: "grok_slam", shape: "circle", width: 270` 预警 `0.80s`），落地发 `boss_skill_triggered`，近身 `18` 伤并放射 `6`（狂暴 `8`）颗慢速 `enemy_orb`（`sourceEnemy: "grok_elite"`，速 `195`、伤 `12`）。狂暴追击满 `1.6s` 时发飞斧三连弧弹（`bossSkill: "grok_wave"`，`3` 颗 `r = 12`、张角 `50°`、速 `240`、伤 `15`）。
+   - **W6 黑心双子 Gemini**（`GeminiSkillsDef`）：单只血量由 `2400` 回调至 **`3600`**（过渡期假引擎先行采用 `3600`，玩法合入后统一校验）。成神期分工：0 号（金）射 7 颗扇形，1 号（紫）每 `1.6s` 射 6 向旋转星环（每轮 `ringRotationStep` 偏转 `+30°`）；仅剩 1 只回退 5 星扇形。成神 `t = 2.5s` 强制星雷换位：预警 `0.95s`，换位沿线生成 `4` 颗 `GameState.starMines: StarMineState[]`（`0.5s` 后沿连线两侧法线各射 1 颗 `enemy_star`，速 `185`、伤 `14`，发 `star_mine_detonated`）。成神 `t = 4.0s` 触发陨星点名：`3` 个 `TelegraphState(kind: "twin_meteor", shape: "circle", width: 136)` 预警 `0.95s` 后落地 `16` 伤并发 `boss_skill_triggered`。
+   - **W8 合规总裁 GPT**（`GptSkillsDef`）：
+     - 条款脉冲引爆：场上已有 `>= 2` 段实体墙且进入筑墙前摇时，最老 `1` 段（P2 最老 `2` 段）墙设置 `ObstacleState.detonateTicks = detonateTotal = 54`（`0.90s`）并发 `obstacle_charge_started`；归零前未被打碎则沿两侧法线各射 `3` 颗 `enemy_orb`（速 `195`、伤 `14`）并以 `reason: "detonated"` 破墙（无金币与拆墙统计）；提前打碎则按 `destroyed` 消雷并正常掉 2 金。
+     - 合规审查扫射：P1 每 `2` 轮 / P2 每轮触发，先放 `TelegraphState(kind: "gpt_audit_beam", sweepAngleRad: ±70°)` 预警 `0.95s`，随后在 `GameState.beams: BeamState[]` 写入扫射光束匀速扫过 `70°`（`1.1s`、长 `520px`、伤 `16`，冲刺无敌与护盾可挡，Boss 死亡或 `wave_sweep` 立即清空）。
+     - 二阶段护卫召唤与 `v_clamp` 阵型：P2 切态瞬间及每 `14s` 刷 `2` 只带常规 `0.8s` 预警的护卫（1 `ad_turret` + 1 `fat_slime`，受 `maxAliveEnemies` 限制）并发 `boss_skill_triggered(skill: "gpt_summon")`; `WallFormation` 新增 `"v_clamp"`（V 字夹角墙），P2 按 `shield → intercept → v_clamp` 轮换。
+4. **快照节流突破与第 5 批大地图预留**：
+   - `app/driver.ts` 新增对 `emp_triggered`、`combat_drop_collected`、`shield_blocked`、`grok_enraged`、`boss_skill_warned`、`boss_skill_triggered`、`obstacle_charge_started` 的 15 Hz 突破刷新。
+   - **第 5 批（`3000 × 1900`）预留**：本批保持 `ARENA_WIDTH = 1800 / ARENA_HEIGHT = 1140` 不变；已在 `BossCatchUp` 预留可选 `speedPlayerMul`，且 `combatDrops` 与 `pickups` 独立分表，第 5 批接入小地图与动态追击时无需破坏本批接口。
+
 ## 6. 变更办法
 
 - 只有主程能改，改动单独提交，前缀 `feat`，并在下表加一行。
@@ -258,6 +284,7 @@ game/
 
 | 版本 | 日期 | 内容 |
 | --- | --- | --- |
+| **v6** | 2026-12-28 | 第 4 批拾取 A+D（算力充能 EMP + 3 种限时战斗掉落 + 单层护盾）与三大 Boss 技能升级（Grok 二连冲/重砸/飞斧、Gemini 3600 血量回调/金紫分工/星雷换位/陨星、GPT 墙爆/审查扫射/护卫召唤/V 字墙）；预留第 5 批 `BossCatchUp.speedPlayerMul` 与独立 `combatDrops`。 |
 | **v5** | 2026-12-28 | 八波、GPT 两阶段、胶囊墙、事件及结算。 |
 | **v4.1** | 2026-12-28 | 改造操作异步返回，新增冲突态、代次保护和本局结算状态，成功音由 app 发送。 |
 | **v4** | 2026-12-28 | 新增局外改造表、产出系数、开局加成、结晶明细、存档视图、操作和提示音。主程提供存档与假引擎，玩法、UI、音效按上节接入。 |
