@@ -1488,15 +1488,13 @@ describe("v4 机房改造", () => {
   });
 
   test("事务返回 false 或拒绝时恢复控件，仅发拒绝提示", async () => {
-    const { buy, clear, refund, cue } = mount(makeMeta("unavailable"));
+    const { buy, refund, cue } = mount(makeMeta("unavailable"));
     buy.mockRejectedValueOnce(new Error("lock"));
     refund.mockResolvedValueOnce(false);
-    clear.mockRejectedValueOnce(new Error("storage"));
     open();
     for (const [name, confirm, error] of [
       ["", "", "升级失败，请重试"],
       ["免费洗点", "确认洗点", "洗点失败，未返还结晶"],
-      ["清空全部存档", "确认清空", "清档失败，存档未删除"],
     ] as const) {
       if (name) click(name);
       cue.mockClear();
@@ -1508,6 +1506,37 @@ describe("v4 机房改造", () => {
       expect(cue).toHaveBeenCalledExactlyOnceWith("denied");
       expect(screen.getByTestId("meta_hp").hasAttribute("disabled")).toBe(false);
     }
+  });
+
+  test.each(["返回 false", "异步拒绝"])("清档%s 时只提示结果未确认，保留存储提示", async (mode) => {
+    const { clear, cue } = mount(makeMeta("unavailable"));
+    if (mode === "返回 false") clear.mockResolvedValueOnce(false);
+    else clear.mockRejectedValueOnce(new Error("storage"));
+    open();
+    click("清空全部存档");
+    cue.mockClear();
+    await act(async () => { click("确认清空"); });
+    const room = within(screen.getByRole("dialog"));
+    expect(room.getByText("清档未确认，请重新打开后核对")).toBeTruthy();
+    expect(room.getByText(/进度可能无法保存/)).toBeTruthy();
+    expect(room.queryByText("成长存档已清空")).toBeNull();
+    expect(room.getByText("清空全部存档").hasAttribute("disabled")).toBe(false);
+    expect(cue).toHaveBeenCalledExactlyOnceWith("denied");
+  });
+
+  test("清档等待中发生冲突，迟到的失败反馈不替换冲突提示", async () => {
+    const { clear, update } = mount();
+    let finish!: (ok: boolean) => void;
+    clear.mockImplementationOnce(() => new Promise(resolve => { finish = resolve; }));
+    open();
+    click("清空全部存档");
+    click("确认清空");
+    update(makeMeta("conflict"));
+    await act(async () => finish(false));
+    const room = within(screen.getByRole("dialog"));
+    expect(room.getByText(/请刷新后再操作/)).toBeTruthy();
+    expect(room.queryByText(/清档未确认/)).toBeNull();
+    expect(room.getByText("清空全部存档").hasAttribute("disabled")).toBe(true);
   });
 
   test("换局后不显示旧事务的失败或发出拒绝音", async () => {

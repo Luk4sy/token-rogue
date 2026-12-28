@@ -155,7 +155,7 @@ function MetaRoom({ meta, actions, onClose }: Props & { onClose: () => void }) {
 
   function apply() {
     if (clearing) {
-      void transact(() => actions.clearMeta?.(true), "成长存档已清空", "清档失败，存档未删除");
+      void transact(() => actions.clearMeta?.(true), "成长存档已清空", "清档未确认，请重新打开后核对");
     } else if (confirm === "refund") {
       void transact(() => actions.refundMeta?.(), "洗点完成，结晶已全部返还", "洗点失败，未返还结晶");
     }
