@@ -1,0 +1,218 @@
+name: Release
+
+on:
+  push:
+    tags:
+      - "v*"
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "已存在的版本标签（例如 v0.1.0-mvp），将检出该标签重新构建并创建/更新 GitHub Release"
+        required: true
+        type: string
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release-${{ github.event_name == 'workflow_dispatch' && inputs.tag || github.ref_name }}
+  cancel-in-progress: false
+
+jobs:
+  build:
+    name: build
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    outputs:
+      tag: ${{ steps.tag.outputs.name }}
+      zip_name: token-rogue-${{ steps.tag.outputs.name }}-web.zip
+    steps:
+      - name: 校验发布标签
+        id: tag
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          INPUT_TAG: ${{ inputs.tag }}
+          REF_NAME: ${{ github.ref_name }}
+        run: |
+          set -euo pipefail
+          if [ "$EVENT_NAME" = "workflow_dispatch" ]; then
+            TAG="$INPUT_TAG"
+          else
+            TAG="$REF_NAME"
+          fi
+
+          if [[ ! "$TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.-]+)?$ ]] || [[ "$TAG" == *".."* ]]; then
+            echo "::error::发布标签格式不合法：「${TAG}」。请使用语义化版本标签（例如 v0.1.0-mvp、v0.2.0、v0.2.1）。"
+            exit 1
+          fi
+
+          echo "name=${TAG}" >> "$GITHUB_OUTPUT"
+          echo "ref=refs/tags/${TAG}" >> "$GITHUB_OUTPUT"
+
+      - name: 浅克隆目标标签代码（只读且不落盘凭据）
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ steps.tag.outputs.ref }}
+          fetch-depth: 1
+          persist-credentials: false
+
+      - name: 配置 Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: "24"
+          cache: npm
+          cache-dependency-path: game/package-lock.json
+
+      - name: 确保 zsh 可用（用于启动脚本单测）
+        run: |
+          if ! command -v zsh >/dev/null 2>&1; then
+            sudo apt-get update -qq
+            sudo apt-get install -y -qq --no-install-recommends zsh
+          fi
+
+      - name: 安装依赖并完整校验构建
+        working-directory: game
+        run: |
+          set -euo pipefail
+          npm ci --no-audit --no-fund
+          npm run typecheck
+          npm run check:boundaries
+          npm test
+          npm run build
+
+      - name: 打包并校验 Web 试玩压缩包
+        env:
+          TAG: ${{ steps.tag.outputs.name }}
+        run: |
+          set -euo pipefail
+          PKG_DIR="token-rogue-${TAG}-web"
+          ZIP_NAME="token-rogue-${TAG}-web.zip"
+
+          rm -rf release-stage "$ZIP_NAME"
+          mkdir -p "release-stage/${PKG_DIR}"
+          cp -R game/dist/. "release-stage/${PKG_DIR}/"
+
+          cat <<'EOF' > "release-stage/${PKG_DIR}/README-试玩说明.txt"
+          《Token Rogue：国模战斗爽》Web 试玩包
+          ======================================
+
+          【重要提示】
+          请不要直接双击打开 index.html！
+          浏览器出于安全限制，直接通过 file:// 打开会触发 CORS 拦截，导致模块脚本与美术素材无法加载。
+
+          【启动方法】
+          先解压本压缩包，在终端进入解压后的目录，任选以下一种方式启动本地静态服务：
+
+          1. 使用 Python 3（macOS / Linux / 已装 Python 的 Windows）：
+             python3 -m http.server 4173
+             然后用浏览器访问：http://localhost:4173
+
+          2. 使用 Node.js：
+             npx serve -l 4173 .
+             然后用浏览器访问：http://localhost:4173
+
+          【基本操作】
+          - 移动：WASD / 方向键 / 鼠标跟随
+          - 冲刺：Space（可选）
+          - 暂停：Esc 或 P
+          - 武器自动索敌开火；吃经验豆升级，波间 3 格商店可购买武器、同款二合一升星或购买属性道具。
+          EOF
+
+          (cd release-stage && zip -rq "../${ZIP_NAME}" "${PKG_DIR}")
+          test -s "$ZIP_NAME"
+          unzip -tq "$ZIP_NAME"
+          ls -lh "$ZIP_NAME"
+
+      - name: 上传构建产物给发布作业
+        uses: actions/upload-artifact@v4
+        with:
+          name: release-web-bundle
+          path: token-rogue-${{ steps.tag.outputs.name }}-web.zip
+          retention-days: 1
+          if-no-files-found: error
+
+  publish:
+    name: publish
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - name: 下载已校验的 Web 试玩压缩包
+        uses: actions/download-artifact@v4
+        with:
+          name: release-web-bundle
+          path: release-dist
+
+      - name: 校验压缩包完整性并安全创建或更新 GitHub Release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GH_REPO: ${{ github.repository }}
+          TAG: ${{ needs.build.outputs.tag }}
+          ZIP_NAME: ${{ needs.build.outputs.zip_name }}
+          RUN_ID: ${{ github.run_id }}
+          RUN_ATTEMPT: ${{ github.run_attempt }}
+        run: |
+          set -euo pipefail
+          ZIP_PATH="release-dist/${ZIP_NAME}"
+
+          # 触碰 Release 前先确认压缩包非空且 ZIP 校验通过
+          test -s "$ZIP_PATH"
+          unzip -tq "$ZIP_PATH"
+
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            echo "Release ${TAG} 已存在，执行安全替换（先传临时包 → 旧包改备份名 → 新包切正式名 → 成功后再删备份，失败自动回滚）..."
+            OLD_ASSET_ID="$(gh api "repos/${GH_REPO}/releases/tags/${TAG}" | jq -r --arg name "$ZIP_NAME" '.assets[] | select(.name == $name) | .id' | head -n 1 || true)"
+
+            if [ -n "$OLD_ASSET_ID" ]; then
+              STAGING_NAME="staging-${RUN_ID}-${RUN_ATTEMPT}-${ZIP_NAME}"
+              BACKUP_NAME="${ZIP_NAME}.bak-${RUN_ID}-${RUN_ATTEMPT}"
+              STAGING_PATH="release-dist/${STAGING_NAME}"
+              cp "$ZIP_PATH" "$STAGING_PATH"
+
+              # 第一步：先完整上传新包为临时文件名；若网络中断，线上旧包不受任何影响
+              gh release upload "$TAG" "$STAGING_PATH" --clobber
+              rm -f "$STAGING_PATH"
+              NEW_ASSET_ID="$(gh api "repos/${GH_REPO}/releases/tags/${TAG}" | jq -r --arg name "$STAGING_NAME" '.assets[] | select(.name == $name) | .id' | head -n 1)"
+              if [ -z "$NEW_ASSET_ID" ]; then
+                echo "::error::未找到刚上传的临时资产 ${STAGING_NAME}，已中止替换以保护线上旧包。"
+                exit 1
+              fi
+
+              # 第二步：先将旧包改名为备份名，不提前删除旧包
+              if ! gh api --method PATCH "repos/${GH_REPO}/releases/assets/${OLD_ASSET_ID}" \
+                -f name="$BACKUP_NAME" \
+                -f label="$BACKUP_NAME" >/dev/null; then
+                echo "::error::旧资产重命名为备份名失败，正在清理临时资产并中止（线上旧包完好无损）。"
+                gh api --method DELETE "repos/${GH_REPO}/releases/assets/${NEW_ASSET_ID}" >/dev/null 2>&1 || true
+                exit 1
+              fi
+
+              # 第三步：将新包切换为正式文件名；若失败则立即将备份名回滚为正式文件名
+              if ! gh api --method PATCH "repos/${GH_REPO}/releases/assets/${NEW_ASSET_ID}" \
+                -f name="$ZIP_NAME" \
+                -f label="$ZIP_NAME" >/dev/null; then
+                echo "::error::新资产切换为正式文件名失败，正在将备份资产回滚为 ${ZIP_NAME}..."
+                gh api --method PATCH "repos/${GH_REPO}/releases/assets/${OLD_ASSET_ID}" \
+                  -f name="$ZIP_NAME" \
+                  -f label="$ZIP_NAME" >/dev/null || true
+                gh api --method DELETE "repos/${GH_REPO}/releases/assets/${NEW_ASSET_ID}" >/dev/null 2>&1 || true
+                exit 1
+              fi
+
+              # 第四步：确认正式资产切换成功后，再删除旧备份资产
+              gh api --method DELETE "repos/${GH_REPO}/releases/assets/${OLD_ASSET_ID}" >/dev/null
+            else
+              gh release upload "$TAG" "$ZIP_PATH"
+            fi
+
+            NOTES="$(gh api --method POST "repos/${GH_REPO}/releases/generate-notes" -f tag_name="$TAG" --jq .body)"
+            gh release edit "$TAG" --title "Token Rogue ${TAG}" --notes "$NOTES"
+          else
+            echo "创建新 GitHub Release：${TAG}"
+            gh release create "$TAG" "$ZIP_PATH" \
+              --verify-tag \
+              --title "Token Rogue ${TAG}" \
+              --generate-notes
+          fi

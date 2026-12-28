@@ -1,11 +1,12 @@
 import { execFileSync } from "node:child_process";
-import { chmodSync, copyFileSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { chmodSync, copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { afterEach, beforeEach, expect, test } from "vitest";
 
 const LAUNCHER = fileURLToPath(new URL("../../开始试玩.command", import.meta.url));
+const ZSH = existsSync("/bin/zsh") ? "/bin/zsh" : "zsh";
 let root: string;
 
 beforeEach(() => {
@@ -28,13 +29,14 @@ afterEach(() => rmSync(root, { recursive: true, force: true }));
 
 function launch(env: Record<string, string> = {}) {
   try {
-    const out = execFileSync("/bin/zsh", ["-f", join(root, "run.command")], {
+    const out = execFileSync(ZSH, ["-f", join(root, "run.command")], {
       encoding: "utf8", input: "\n",
       env: { ...process.env, PATH: `${join(root, "bin")}:/usr/bin:/bin`, ...env },
     });
     return { code: 0, out };
   } catch (error) {
-    const e = error as { status: number; stdout: string };
+    const e = error as { status: number | null; stdout: string };
+    if (e.status === null) throw error;
     return { code: e.status, out: e.stdout };
   }
 }
