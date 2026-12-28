@@ -12,16 +12,21 @@ on:
         type: string
 
 permissions:
-  contents: write
+  contents: read
 
 concurrency:
   group: release-${{ github.event_name == 'workflow_dispatch' && inputs.tag || github.ref_name }}
   cancel-in-progress: false
 
 jobs:
-  release:
-    name: release
+  build:
+    name: build
     runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    outputs:
+      tag: ${{ steps.tag.outputs.name }}
+      zip_name: token-rogue-${{ steps.tag.outputs.name }}-web.zip
     steps:
       - name: 校验发布标签
         id: tag
@@ -45,11 +50,12 @@ jobs:
           echo "name=${TAG}" >> "$GITHUB_OUTPUT"
           echo "ref=refs/tags/${TAG}" >> "$GITHUB_OUTPUT"
 
-      - name: 浅克隆目标标签代码
+      - name: 浅克隆目标标签代码（只读且不落盘凭据）
         uses: actions/checkout@v4
         with:
           ref: ${{ steps.tag.outputs.ref }}
           fetch-depth: 1
+          persist-credentials: false
 
       - name: 配置 Node.js
         uses: actions/setup-node@v4
@@ -75,7 +81,7 @@ jobs:
           npm test
           npm run build
 
-      - name: 打包 Web 试玩压缩包
+      - name: 打包并校验 Web 试玩压缩包
         env:
           TAG: ${{ steps.tag.outputs.name }}
         run: |
@@ -114,23 +120,78 @@ jobs:
           EOF
 
           (cd release-stage && zip -rq "../${ZIP_NAME}" "${PKG_DIR}")
+          test -s "$ZIP_NAME"
+          unzip -tq "$ZIP_NAME"
           ls -lh "$ZIP_NAME"
 
-      - name: 创建或更新 GitHub Release
+      - name: 上传构建产物给发布作业
+        uses: actions/upload-artifact@v4
+        with:
+          name: release-web-bundle
+          path: token-rogue-${{ steps.tag.outputs.name }}-web.zip
+          retention-days: 1
+          if-no-files-found: error
+
+  publish:
+    name: publish
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - name: 下载已校验的 Web 试玩压缩包
+        uses: actions/download-artifact@v4
+        with:
+          name: release-web-bundle
+          path: release-dist
+
+      - name: 校验压缩包完整性并安全创建或更新 GitHub Release
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-          TAG: ${{ steps.tag.outputs.name }}
-          ZIP_NAME: token-rogue-${{ steps.tag.outputs.name }}-web.zip
+          TAG: ${{ needs.build.outputs.tag }}
+          ZIP_NAME: ${{ needs.build.outputs.zip_name }}
+          RUN_ID: ${{ github.run_id }}
+          RUN_ATTEMPT: ${{ github.run_attempt }}
         run: |
           set -euo pipefail
+          ZIP_PATH="release-dist/${ZIP_NAME}"
+
+          # 触碰 Release 前先确认压缩包非空且 ZIP 校验通过
+          test -s "$ZIP_PATH"
+          unzip -tq "$ZIP_PATH"
+
           if gh release view "$TAG" >/dev/null 2>&1; then
-            echo "Release ${TAG} 已存在，更新安装包并刷新自动更新日志..."
-            gh release upload "$TAG" "$ZIP_NAME" --clobber
+            echo "Release ${TAG} 已存在，执行安全替换（先传临时包成功后再替换旧包，避免上传中断导致旧包丢失）..."
+            OLD_ASSET_ID="$(gh api "repos/${GITHUB_REPOSITORY}/releases/tags/${TAG}" | jq -r --arg name "$ZIP_NAME" '.assets[] | select(.name == $name) | .id' | head -n 1 || true)"
+
+            if [ -n "$OLD_ASSET_ID" ]; then
+              STAGING_NAME="staging-${RUN_ID}-${RUN_ATTEMPT}-${ZIP_NAME}"
+              STAGING_PATH="release-dist/${STAGING_NAME}"
+              cp "$ZIP_PATH" "$STAGING_PATH"
+
+              # 第一步：先完整上传新包为临时文件名；若网络中断，线上旧包不受任何影响
+              gh release upload "$TAG" "$STAGING_PATH" --clobber
+              rm -f "$STAGING_PATH"
+              NEW_ASSET_ID="$(gh api "repos/${GITHUB_REPOSITORY}/releases/tags/${TAG}" | jq -r --arg name "$STAGING_NAME" '.assets[] | select(.name == $name) | .id' | head -n 1)"
+              if [ -z "$NEW_ASSET_ID" ]; then
+                echo "::error::未找到刚上传的临时资产 ${STAGING_NAME}，已中止替换以保护线上旧包。"
+                exit 1
+              fi
+
+              # 第二步：确认新包已落库后，再删除旧资产并立即将新资产改名为目标文件名
+              gh api --method DELETE "repos/${GITHUB_REPOSITORY}/releases/assets/${OLD_ASSET_ID}"
+              gh api --method PATCH "repos/${GITHUB_REPOSITORY}/releases/assets/${NEW_ASSET_ID}" \
+                -f name="$ZIP_NAME" \
+                -f label="$ZIP_NAME" >/dev/null
+            else
+              gh release upload "$TAG" "$ZIP_PATH"
+            fi
+
             NOTES="$(gh api --method POST "repos/${GITHUB_REPOSITORY}/releases/generate-notes" -f tag_name="$TAG" --jq .body)"
             gh release edit "$TAG" --title "Token Rogue ${TAG}" --notes "$NOTES"
           else
             echo "创建新 GitHub Release：${TAG}"
-            gh release create "$TAG" "$ZIP_NAME" \
+            gh release create "$TAG" "$ZIP_PATH" \
               --verify-tag \
               --title "Token Rogue ${TAG}" \
               --generate-notes

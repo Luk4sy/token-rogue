@@ -4,13 +4,18 @@
 
 ## 1. `main` 分支保护与 PR 合并要求
 
-- **`main` 为受保护主干**：禁止任何角色直接向 `main` 推送提交（含强制推送与删除分支）。
-- **所有变更必须走 Pull Request**：从最新 `origin/main` 拉出工作分支开发，提交 PR 合并进 `main`。
-- **合并前必须满足**：
-  1. 云端 CI 全部检查通过（`verify` 与 `repo-hygiene` 全绿）。
-  2. 遵守「写代码的会话不审自己的代码」原则，完成独立审查（例如由 Codex 盲审动作、主程代码及关键改动）。
-  3. 仅改动本岗位归属目录；跨目录或契约变更须经主程把关。
-  4. 由主程确认后执行合并。
+- **协作约定（即起执行）**：
+  - 所有改动均从最新 `origin/main` 切出工作分支开发，经 Pull Request 合并进 `main`，不得直接向 `main` 推送提交。
+  - 合并前必须满足：
+    1. 云端 CI 全部检查通过（`verify` 与 `repo-hygiene` 全绿）。
+    2. 遵守「写代码的会话不审自己的代码」原则，完成独立审查（例如由 Codex 盲审动作、主程代码及关键改动）。
+    3. 仅改动本岗位归属目录；跨目录或契约变更须经主程把关。
+    4. 由主程确认后执行合并。
+- **GitHub 远端分支保护启用清单（本 PR 合并后由管理员在仓库 Settings 开启）**：
+  - 保护分支：`main`（当前尚未在 GitHub 后台开启，需待本 PR 合并、CI 模板落入主干后再启用）。
+  - 开启 **Require a pull request before merging**（所有改动必须经 PR 合入）。
+  - 开启 **Require status checks to pass before merging**，并勾选两项必检项：`verify` 与 `repo-hygiene`。
+  - 保持 **禁止强制推送（Allow force pushes = 关闭）** 与 **禁止删除分支（Allow deletions = 关闭）**。
 
 ## 2. 分支命名规范
 
@@ -38,7 +43,7 @@
 补充要求：
 - 小步提交，每次提交尽量保持 `typecheck` / `check:boundaries` / `test` 可通过。
 - 共用工作区时仅精确暂存自己的文件（`git commit -m "…" -- <路径>`），禁止 `git add -A`、`git add .`、`git reset --hard`、`git checkout .` 与改写已推送历史。
-- 每个 worktree 共用同一个 `git stash`，如需暂存半成品优先用 WIP 提交，禁止运行裸 `git stash pop / drop / clear`。
+- 所有 worktree 共享同一个 `git stash`：暂存半成品统一使用 WIP 提交，**禁止使用 `git stash`（尤其是裸 `git stash pop / drop / clear`）**；如历史已有自己的 stash 条目需恢复，仅允许用 `git stash apply <sha>` 精确恢复。
 
 ## 4. 语义化版本标签与发布流程
 
@@ -62,9 +67,9 @@
 
 本仓库历史 `.git` 已达约 668 MB，为避免仓库体积继续膨胀：
 
-1. **禁止提交超过 20 MB 的单文件**（新增或修改均会被 CI 拦截）。
-2. **禁止新增 `.mp4` / `.mov` 验收录屏**：`.gitignore` 已忽略 `*.mp4` 与 `*.mov`；验收录屏请直接拖入 PR 评论附件或通过外部链接交付，不再入库。
-3. **不删历史资产**：历史已跟踪文件不做历史改写；需要停用的旧素材仍按 [AGENTS.md](../../AGENTS.md) 移入 `archive/`（CI 允许将历史已跟踪文件原样移入 `archive/`）。
+1. **禁止提交超过 20 MB 的单文件**：CI 会对 PR 内的**每一个提交**逐一检查（即使先加后删也会被拦截），新增或修改后的超限文件即便放在 `archive/` 也同样拦截。
+2. **禁止新增 `.mp4` / `.mov` 验收录屏**：`.gitignore` 已忽略 `*.mp4` 与 `*.mov`；验收录屏请直接拖入 PR 评论附件或通过外部链接交付，不再入库（逐提交检查同样拦截先加后删）。
+3. **不删历史资产**：历史已跟踪文件不做历史改写；需要停用的旧素材仍按 [AGENTS.md](../../AGENTS.md) 移入 `archive/`。CI 仅豁免**内容完全未变（`R100` 且前后 blob SHA 一致）的纯重命名归档**；任何内容有修改或新生成的文件均不豁免。
 
 ## 6. CI/CD 流水线机制
 
@@ -80,17 +85,14 @@
   4. `npm test`
   5. `npm run build`
 - **Job 2 · `repo-hygiene`**（仅 `pull_request` 触发）：
-  通过 GitHub API 分页获取本次 PR 变更文件列表，结合浅克隆工作区检查是否有超过 20 MB 的新增/修改文件或新增的 `.mp4` / `.mov` 录屏，违规时直接标红并输出中文整改提示。
+  使用 `filter: blob:none` 与稀疏检出避免下载数百 MB 历史资产，先校验目标 `HEAD`、PR `changed_files` 与 `commits` 分页完整性（防 API 3000 文件 / 250 提交截断），再按需浅拉本 PR 的提交并运行 `.github/scripts/check-pr-hygiene.mjs` 逐提交检查超过 20 MB 单文件及违规 `.mp4`/`.mov` 录屏（仅豁免同 blob SHA 的纯重命名进 `archive/`），违规时直接标红并输出中文整改提示。
 
 ### CD（`.github/workflows/release.yml`）
 
 - **触发条件**：推送 `v*` 标签，或手动 `workflow_dispatch` 指定已有标签。
-- **最小权限**：仅声明 `contents: write`，优先使用 runner 自带的 `gh` CLI。
-- **执行流程**：
-  1. 校验标签格式并浅克隆对应标签（`fetch-depth: 1`）。
-  2. 完整执行 `npm ci` + `typecheck` + `check:boundaries` + `test` + `build`，任一失败即中止发布。
-  3. 将 `game/dist` 与 `README-试玩说明.txt`（说明如何本地起静态服务打开，避免 `file://` CORS 报错）打包为 `token-rogue-<tag>-web.zip`。
-  4. 自动创建或更新对应 tag 的 GitHub Release，并自动生成更新日志。
+- **最小权限隔离**：拆分为两个独立 Job，优先使用 runner 自带的 `gh` CLI：
+  1. **`build`（只读 `contents: read`，`persist-credentials: false`）**：校验标签格式并浅克隆对应标签，完整执行 `npm ci` + `typecheck` + `check:boundaries` + `test` + `build`，将 `game/dist` 与 `README-试玩说明.txt` 打包为 `token-rogue-<tag>-web.zip`，通过非空与 `unzip -tq` 完整性校验后经 `actions/upload-artifact` 传递给下游。
+  2. **`publish`（`needs: build`，`contents: write`）**：不运行 `npm` 与构建脚本，仅下载并再次校验压缩包完整性，调用 `gh` 创建或更新 GitHub Release 并生成更新日志。更新已有 Release 同名资产时，先上传临时命名包，确认落库后再删除旧包并改名，避免上传中途失败导致线上旧包丢失。
 
 ## 7. 本地代理与后台静音约定
 

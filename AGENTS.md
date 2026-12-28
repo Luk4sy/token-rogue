@@ -61,7 +61,8 @@
 完整规范见 [版本控制与 CI/CD 规范](docs/workflow/version-control-and-cicd.md)。要点如下：
 
 - 远程仓库：`Luk4sy/token-rogue`。禁止直接向 `main` 推送，所有改动均从 `origin/main` 切出分支（`role/<岗位>` / `feat/<名>` / `fix/<名>`）并通过 PR 合并。
-- 几个会话共用工作区或 worktree 时：先 `git status`，只暂存并提交自己的文件，`git commit -m "…" -- <路径>`。禁止 `git add -A`、`git add .`、`git stash`、`git reset --hard`、`git checkout .`、改写已推送历史。
+- 几个会话共用工作区或 worktree 时：先 `git status`，只暂存并提交自己的文件，`git commit -m "…" -- <路径>`。禁止 `git add -A`、`git add .`、`git reset --hard`、`git checkout .`、改写已推送历史。
+- 所有 worktree 共享同一个 `git stash`：暂存半成品统一使用 WIP 提交，**禁止使用 `git stash`（尤其是裸 `git stash pop / drop / clear`）**；如历史已有自己的 stash 条目需恢复，仅允许用 `git stash apply <sha>` 精确恢复。
 - 小步提交，每次提交都能通过类型检查和测试。提交说明用中文，前缀 `feat / fix / docs / art / chore / refactor`。
 - 禁止提交超过 20 MB 的单文件，禁止新增 `.mp4` / `.mov` 验收录屏（改用 PR 附件或外链）。不删除历史素材和文档；要停用的移入 `archive/`。密钥不入库。
 - 工作区里会有别人写到一半的文件，检查报错时只处理自己目录的。交接前的验收以自己的提交为准：`git worktree add --detach <系统临时目录> HEAD`，在那里 `npm ci` 后跑，跑完 `git worktree remove`。
