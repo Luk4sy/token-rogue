@@ -1248,7 +1248,7 @@
 }
 
 .ui-meter-track-node {
-  width: 62px;
+  width: 48px;
   height: 8px;
   border-color: rgba(34, 211, 238, 0.36);
 }
@@ -1941,7 +1941,7 @@
 
 /* ───────────── 小窗口（如 800×450）兜底：保持 1280×720 不变，小窗口不裁顶且可顺畅滚动 ───────────── */
 
-@media (max-width: 1150px), (max-height: 560px) {
+@media (max-width: 1240px), (max-height: 560px) {
   .ui-hud {
     padding: 6px 8px;
   }
@@ -2080,7 +2080,24 @@
   }
 
   .ui-node-box.has-bosses {
+    grid-column: 3;
+    display: grid;
+    grid-template-columns: auto auto;
+    justify-items: center;
+    gap: 0 4px;
+    padding: 0 5px;
+    height: 34px;
+    font-size: 10px;
+    line-height: 1;
+  }
+
+  .ui-node-box.has-bosses .ui-meter-track-node {
     display: none;
+  }
+
+  .ui-node-box.has-bosses .ui-node-state {
+    grid-column: 1 / -1;
+    text-align: center;
   }
 
   .ui-meter-track-node {
@@ -2088,12 +2105,48 @@
   }
 
   @media (max-width: 930px) {
+    .ui-hud-vitals {
+      gap: 3px;
+      padding-inline: 4px;
+    }
+
+    .ui-meter-inline {
+      gap: 3px;
+    }
+
+    .ui-meter-track-hp,
+    .ui-meter-track-xp {
+      width: 26px;
+    }
+
+    .ui-dash-box {
+      padding-inline: 4px;
+      gap: 3px;
+    }
+
+    .ui-dash-state {
+      min-width: 0;
+    }
+
+    .ui-boss-bar {
+      padding-inline: 4px;
+    }
+
+    .ui-boss-head {
+      gap: 2px;
+      font-size: 10px;
+    }
+
+    .ui-boss-title-group {
+      gap: 2px;
+    }
+
     .ui-dash-label span {
       display: none;
     }
 
     .ui-meter-track-dash {
-      width: 38px;
+      width: 26px;
     }
 
     .ui-overclock-bar {

@@ -1299,4 +1299,47 @@ describe("v3 战斗提示", () => {
     update({ nodesCaptured: 1 }, "playing", 2);
     expect(alert()).toBeNull();
   });
+
+  const burnout = { ...twin, bossPhase: "burnout", damageTakenMul: 1.5 } as const;
+
+  test.each([0, 55])("双子切态后 %ims 占满，立即显示超频，警示满 1.2s 后才显示奖励", (delay) => {
+    const update = mountHud();
+    if (delay) {
+      update({ bosses: [burnout], dataNode: node });
+      act(() => vi.advanceTimersByTime(delay));
+    }
+    update({ bosses: [burnout], nodesCaptured: 1, overclockSecondsLeft: 6, overclockDurationSec: 6 });
+    expect(screen.getByTestId("hud-overclock-timer").textContent).toBe("6.0s");
+    act(() => vi.advanceTimersByTime(1199 - delay));
+    expect(alert()?.textContent).toContain("全火力输出");
+    act(() => vi.advanceTimersByTime(1));
+    expect(alert()?.textContent).toContain("占领成功");
+    act(() => vi.advanceTimersByTime(1200));
+    expect(alert()).toBeNull();
+  });
+
+  test.each(["暂停", "换局"])("%s清掉双子警示和待显示的占领奖励", (mode) => {
+    const update = mountHud();
+    const hud = { bosses: [burnout], nodesCaptured: 1 };
+    update({ bosses: [burnout] });
+    update(hud);
+    if (mode === "暂停") {
+      update(hud, "paused");
+      update(hud);
+    } else {
+      update({}, "playing", 2);
+    }
+    expect(alert()).toBeNull();
+    act(() => vi.advanceTimersByTime(1200));
+    expect(alert()).toBeNull();
+  });
+
+  test("进圈与衰减都保留节点倒计时，未占满不能显示 100%", () => {
+    const update = mountHud();
+    for (const decaying of [false, true]) {
+      update({ bosses: [burnout], dataNode: { ...node, progress: 299 / 300, playerInside: !decaying, decaying } });
+      expect(screen.getByTestId("hud-data-node-status").textContent).toBe(decaying ? "衰减 99%" : "99%");
+      expect(screen.getByTestId("hud-node-timer").textContent).toBe("22s");
+    }
+  });
 });
