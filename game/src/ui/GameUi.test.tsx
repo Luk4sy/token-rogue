@@ -1334,11 +1334,21 @@ describe("v3 战斗提示", () => {
     expect(alert()).toBeNull();
   });
 
-  test("进圈与衰减都保留节点倒计时，未占满不能显示 100%", () => {
+  test.each([
+    [87 / 300, 29],
+    [0.2899999999999999, 28],
+    [299 / 300, 99],
+    [298.75 / 300, 99],
+    [1 - Number.EPSILON, 99],
+    [1, 100],
+  ])("节点进度 %f 在进圈与衰减时均向下取整为 %i%%，保留倒计时", (progress, expected) => {
     const update = mountHud();
     for (const decaying of [false, true]) {
-      update({ bosses: [burnout], dataNode: { ...node, progress: 299 / 300, playerInside: !decaying, decaying } });
-      expect(screen.getByTestId("hud-data-node-status").textContent).toBe(decaying ? "衰减 99%" : "99%");
+      update({ bosses: [burnout], dataNode: { ...node, progress, playerInside: !decaying, decaying } });
+      const label = decaying ? "衰减 " : "";
+      expect(screen.getByTestId("hud-data-node-status").textContent).toBe(`${label}${expected}%`);
+      expect(screen.getByTestId("hud-data-node").querySelector<HTMLElement>(".ui-meter-node")?.style.width)
+        .toBe(`${expected}%`);
       expect(screen.getByTestId("hud-node-timer").textContent).toBe("22s");
     }
   });
