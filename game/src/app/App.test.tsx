@@ -60,7 +60,7 @@ test("默认入口是真引擎：从标题开始，点开始后按 Spec 的数�
   expect(status()).toContain("title");
   fireEvent.click(screen.getByRole("button", { name: "开始 / 重开" }));
   expect(engine.getState().config).toEqual({
-    seed: 1, lastWave: 5, shopAfterLastWave: false, levelUpEnabled: true,
+    seed: 1, lastWave: gameContent.waves.length, shopAfterLastWave: false, levelUpEnabled: true,
     ...(gameContent.metaUpgrades && gameContent.shardRules
       ? { metaBonuses: {}, metaStartGold: 0, metaShardBonusPct: 0 } : {}),
   });
@@ -69,6 +69,21 @@ test("默认入口是真引擎：从标题开始，点开始后按 Spec 的数�
   expect(engine.getState().tick).toBeGreaterThan(80);
   expect(status()).toContain("playing｜血 80/80｜金币 0｜等级 1");
   expect(screen.getByTestId("dev-events").textContent).toContain("enemy_spawned");
+});
+
+test("?waves=5 保留五波截短兼容，真引擎按 5 波终局启动", async () => {
+  await act(async () => {
+    render(<App params={parseParams("?waves=5&panel=1&seed=1")} />);
+  });
+  nextFrame();
+  expect(createFakeEngine).not.toHaveBeenCalled();
+  const engine = vi.mocked(createEngine).mock.results[0]!.value as ReturnType<typeof createEngine>;
+  fireEvent.click(screen.getByRole("button", { name: "开始 / 重开" }));
+  expect(engine.getState().config).toEqual({
+    seed: 1, lastWave: 5, shopAfterLastWave: false, levelUpEnabled: true,
+    ...(gameContent.metaUpgrades && gameContent.shardRules
+      ? { metaBonuses: {}, metaStartGold: 0, metaShardBonusPct: 0 } : {}),
+  });
 });
 
 test.each(["?engine=fake", "?scene=battle"])("%s 使用假引擎", async (search) => {
