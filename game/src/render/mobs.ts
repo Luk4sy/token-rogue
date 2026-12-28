@@ -501,8 +501,8 @@ export class Mobs {
 /** 找出刚从这里飞出的红球，取它的真实方向。 */
 export function shotAngle(state: RenderFrame["state"], x: number, y: number) {
   for (let i = state.projectiles.length - 1; i >= 0; i--) {
-    const { faction, kind, vx, vy, x: px, y: py } = state.projectiles[i]!;
-    if (faction !== "enemy" || kind !== "enemy_orb") continue;
+    const { faction, kind, sourceEnemy, vx, vy, x: px, y: py } = state.projectiles[i]!;
+    if (faction !== "enemy" || kind !== "enemy_orb" || sourceEnemy === "gpt_boss") continue;
     const speed = vx * vx + vy * vy;
     const t = ((px - x) * vx + (py - y) * vy) / (speed || 1);
     if (t < -0.001 || t > 0.12 || Math.hypot(px - x - vx * t, py - y - vy * t) > 0.5) continue;

@@ -122,6 +122,7 @@ export class FxSystem {
 
   shakeMagnitude = 0;
   /** 女王有自己的动作和特效时，这里不再画她的冲击波和碎片，数字从她头顶冒出。 */
+  gptTop: number | null = null;
   queenTop: number | null = null;
   /** 双子同上，按编号各记各的。 */
   twinTops: readonly [number, number] | null = null;
@@ -615,6 +616,7 @@ export class FxSystem {
 
   /** 有自己图集的 Boss 头顶离圆心多高，其他怪返回 null。 */
   private drawnTop(enemyId: EnemyId, id: EntityId) {
+    if (enemyId === "gpt_boss") return this.gptTop;
     if (enemyId === "grok_elite") return this.queenTop;
     if (enemyId !== "gemini_twin" || !this.twinTops) return null;
     return this.twinTops[this.prevEnemies.get(id)?.bossIndex === 1 ? 1 : 0];

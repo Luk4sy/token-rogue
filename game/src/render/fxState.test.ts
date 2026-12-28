@@ -10,6 +10,7 @@ function makeState(overrides: Partial<GameState> = {}): GameState {
     fat_slime: 0,
     grok_elite: 0,
     gemini_twin: 0,
+    gpt_boss: 0,
   };
   return {
     runId: 1,

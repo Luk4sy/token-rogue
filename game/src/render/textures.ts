@@ -25,6 +25,9 @@ export interface StageTextures {
   surge: PartAtlas | null;
   ambient: AmbientArt | null;
   bossFx: PartAtlas | null;
+  gpt: PartAtlas | null;
+  wall: PartAtlas | null;
+  gptFallback: Texture;
   grok: PartAtlas | null;
   gemini: PartAtlas | null;
 
@@ -57,6 +60,7 @@ export interface StageTextures {
 
   // 高对比敌方弹幕（灰度下依然与友方弹丸、掉落清晰区分）
   enemyOrb: Texture;
+  gptOrb: Texture;
   enemyStar: Texture;
 
   // 掉落
@@ -388,12 +392,12 @@ function buildTurretShot(renderer: Renderer, tierIndex: number): Texture {
 }
 
 /** 红球最外实边与判定半径一致。外部只有透明光晕，主体不随时间缩放。 */
-function buildEnemyOrb(renderer: Renderer): Texture {
+function buildEnemyOrb(renderer: Renderer, gpt = false): Texture {
   return bake(renderer, (g) => {
-    for (const r of [14, 11, 9]) g.circle(0, 0, r).fill({ color: 0xff264a, alpha: 0.12 });
+    for (const r of [14, 11, 9]) g.circle(0, 0, r).fill({ color: gpt ? 0xff6b35 : 0xff264a, alpha: 0.12 });
     g.circle(0, 0, ORB_RADIUS).fill(0x160521);
-    g.circle(0, 0, 5.65).fill(0xff2444);
-    g.circle(0, 0, 4.4).fill(0xff6871);
+    g.circle(0, 0, 5.65).fill(gpt ? 0xff501d : 0xff2444);
+    g.circle(0, 0, 4.4).fill(gpt ? 0xff9742 : 0xff6871);
     g.circle(0, 0, 3.8).fill(0xffffff);
   });
 }
@@ -504,15 +508,22 @@ export async function createStageTextures(renderer: Renderer): Promise<StageText
   const base = import.meta.env.BASE_URL || "/";
   const root = base.replace(/\/?$/, "/") + "assets/";
   const generated: Texture[] = [];
-  const [aquarium, ambient, bossFx, grokArt, geminiArt, hero, mobs, whaleArt, surgeArt, whale_gun, think_ray, boom_whale, mini_turret] = await Promise.all([
+  const [aquarium, ambient, bossFx, grokArt, geminiArt, gptArt, wallArt, hero, mobs, whaleArt, surgeArt, whale_gun, think_ray, boom_whale, mini_turret] = await Promise.all([
     loadAquarium(root), loadAmbient(root), loadBossFx(root), loadAtlas(root, "grok", "暴走女王", "bosses"),
-    loadAtlas(root, "gemini", "黑心双子", "bosses"), loadHero(root), loadMobs(root), loadAtlas(root, "whales", "鲸鱼弹丸"),
+    loadAtlas(root, "gemini", "黑心双子", "bosses"),
+    loadAtlas(root, "gpt", "合规总裁", "bosses/gpt"), loadAtlas(root, "wall", "免责墙", "bosses/gpt"),
+    loadHero(root), loadMobs(root), loadAtlas(root, "whales", "鲸鱼弹丸"),
     loadAtlas(root, "surge", "射线、分身炮台和升级合成特效"),
     loadOrbit(renderer, root + "orbit/", "whale_gun", generated), loadOrbit(renderer, root + "orbit/", "think_ray", generated),
     loadOrbit(renderer, root + "orbit/", "boom_whale", generated), loadOrbit(renderer, root + "orbit/", "mini_turret", generated),
   ]);
   const whales = whaleArt && new PartAtlas(whaleArt.data, whaleArt.source);
   const gemini = geminiArt && new PartAtlas(geminiArt.data, geminiArt.source);
+  const gpt = gptArt && new PartAtlas(gptArt.data, gptArt.source);
+  const wall = wallArt && new PartAtlas(wallArt.data, wallArt.source);
+  const gptFallback = bake(renderer, g => g.poly([-30,-32,0,-22,30,-32,28,6,0,32,-28,6])
+    .fill(0x047857).stroke({color:0xa7f3d0,width:3}).circle(0,0,12).fill(0xf8fafc));
+  generated.push(gptFallback);
   const grok = grokArt && new PartAtlas(grokArt.data, grokArt.source);
   // 四阶外观取自鲸鱼图集，缺了它这一套也用不了。
   const surge = whales && surgeArt && new PartAtlas(surgeArt.data, surgeArt.source);
@@ -540,6 +551,7 @@ export async function createStageTextures(renderer: Renderer): Promise<StageText
   const turretShots = makePerTier(renderer, buildTurretShot);
 
   const enemyOrb = buildEnemyOrb(renderer);
+  const gptOrb = buildEnemyOrb(renderer, true);
   const enemyStar = buildEnemyStar(renderer);
   const xpPickup = buildXpPickup(renderer);
   const goldPickup = buildGoldPickup(renderer);
@@ -571,6 +583,7 @@ export async function createStageTextures(renderer: Renderer): Promise<StageText
     ...boomWhaleReturn,
     ...turretShots,
     enemyOrb,
+    gptOrb,
     enemyStar,
     xpPickup,
     goldPickup,
@@ -589,6 +602,9 @@ export async function createStageTextures(renderer: Renderer): Promise<StageText
     ambient,
     bossFx,
     grok,
+    gpt,
+    wall,
+    gptFallback,
     gemini,
     hero,
     mobs,
@@ -615,6 +631,7 @@ export async function createStageTextures(renderer: Renderer): Promise<StageText
     boomWhaleReturn,
     turretShots,
     enemyOrb,
+    gptOrb,
     enemyStar,
     xpPickup,
     goldPickup,
@@ -630,6 +647,8 @@ export async function createStageTextures(renderer: Renderer): Promise<StageText
       ambient?.atlas.destroy();
       bossFx?.destroy();
       grok?.destroy();
+      gpt?.destroy();
+      wall?.destroy();
       gemini?.destroy();
       mobs?.destroy();
       whales?.destroy();

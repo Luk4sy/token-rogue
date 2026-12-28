@@ -26,7 +26,7 @@ export const CROWDED_PROJECTILE_THRESHOLD = 25;
 export const CROWDED_PLAYER_SHOT_ALPHA = 0.72;
 
 export function isBossEnemy(enemyId: EnemyId): boolean {
-  return enemyId === "grok_elite" || enemyId === "gemini_twin";
+  return enemyId === "gpt_boss" || enemyId === "grok_elite" || enemyId === "gemini_twin";
 }
 
 /**
@@ -178,7 +178,7 @@ function lerp(prev: number, curr: number, alpha: number): number {
 export function buildStateVisualPlan(state: DeepReadonly<GameState>, alpha: number): StateVisualPlan {
   const enemies: PlannedEnemy[] = state.enemies.map((e) => {
     const preFiring = isEnemyPreFiring(e);
-    const accentColor =
+    const accentColor = e.enemyId === "gpt_boss" ? 0x10b981 :
       e.enemyId === "gemini_twin"
         ? getTwinColor(e.bossIndex)
         : e.enemyId === "grok_elite"

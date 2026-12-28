@@ -14,6 +14,7 @@ export function nearDanger({ state, alpha }: RenderFrame, x: number, y: number) 
     if (dx * dx + dy * dy <= (40 + r + e.radius) ** 2) return true;
   }
   for (const t of state.telegraphs) {
+    if (t.kind === "gpt_wall") continue; // 落墙只推开，无伤害。
     const vx = t.x2 - t.x1,
       vy = t.y2 - t.y1;
     const u = Math.max(0, Math.min(1, ((x - t.x1) * vx + (y - t.y1) * vy) / (vx * vx + vy * vy || 1)));

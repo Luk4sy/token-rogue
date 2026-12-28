@@ -1,0 +1,186 @@
+import { Container, Graphics, NineSliceSprite, type Texture } from "pixi.js";
+import type { DeepReadonly, GameEvent, ObstacleState, RenderFrame, TelegraphState } from "../contract/types";
+import type { PartAtlas } from "./partAtlas";
+import { Pieces } from "./pieces";
+
+type Segment = DeepReadonly<ObstacleState | TelegraphState>;
+type Art = "warn" | "intact" | "damaged";
+
+export function wallLayout(w: Segment) {
+  const dx = w.x2 - w.x1,
+    dy = w.y2 - w.y1;
+  const radius = "width" in w ? w.width / 2 : w.radius;
+  const art: Art = "width" in w ? "warn" : w.hp * 2 <= w.maxHp ? "damaged" : "intact";
+  return {
+    x: (w.x1 + w.x2) / 2,
+    y: (w.y1 + w.y2) / 2,
+    angle: Math.atan2(dy, dx),
+    radius,
+    width: Math.hypot(dx, dy) + 2 * radius,
+    art,
+    progress: Math.max(0, Math.min(1, 1 - w.ticksLeft / Math.max(1, w.ticksTotal))),
+  };
+}
+
+// 源图 640×112。上下不切，左右端帽各留 56 像素，仅拉伸中段。
+function strip(texture: Texture) {
+  const s = new NineSliceSprite({ texture, leftWidth: 56, rightWidth: 56, topHeight: 0, bottomHeight: 0 });
+  s.anchor.set(0.5);
+  return s;
+}
+
+class Wall {
+  readonly view = new Container();
+  readonly edge = new Graphics();
+  readonly base;
+  private readonly fill;
+  private readonly clip = new Graphics();
+  private readonly flash = new Graphics();
+
+  constructor(private art: PartAtlas | null) {
+    this.base = art && strip(art.textures.intact!);
+    this.fill = art && strip(art.textures.warn!);
+    if (this.base && this.fill) {
+      this.view.addChild(this.base, this.fill, this.clip);
+      this.fill.mask = this.clip;
+    }
+    this.view.addChild(this.flash);
+  }
+
+  draw(w: Segment, strength: number) {
+    const { x, y, angle, radius: r, width, art, progress } = wallLayout(w);
+    const warning = art === "warn",
+      color = warning ? 0xffce6a : 0x52e2b0;
+    for (const layer of [this.view, this.edge]) {
+      layer.position.set(x, y);
+      layer.rotation = angle;
+      layer.visible = true;
+    }
+    if (this.base && this.fill && this.art) {
+      this.base.texture = this.art.textures[art]!;
+      this.base.alpha = warning ? 0.44 : 1;
+      this.fill.visible = warning;
+      for (const s of [this.base, this.fill]) {
+        s.setSize((width * 56) / r, 112);
+        s.scale.set(r / 56);
+      }
+      if (warning)
+        this.clip
+          .clear()
+          .rect(-width / 2, -r, width * progress, 2 * r)
+          .fill(0xffffff);
+    }
+    // 只有细轮廓跨过人物，墙面及碎片留在角色下，红球和判定点始终最上。
+    this.edge
+      .clear()
+      .roundRect(-width / 2 + 0.75, -r + 0.75, width - 1.5, 2 * r - 1.5, r - 0.75)
+      .stroke({ color, width: 1.5, alpha: warning ? 0.95 : 0.55 });
+    this.flash.clear();
+    if (!this.base) {
+      this.flash
+        .roundRect(-width / 2, -r, width, 2 * r, r)
+        .fill({ color: art === "damaged" ? 0x047857 : color, alpha: warning ? 0.25 : 0.75 });
+      if (warning) this.flash.rect(-width / 2, -1, width * progress, 2).fill(color);
+    }
+    if (strength > 0)
+      this.flash.roundRect(-width / 2, -r, width, 2 * r, r).fill({ color: 0xe0fff5, alpha: 0.46 * strength });
+  }
+}
+
+export class GptWalls {
+  readonly floor = new Container();
+  readonly edges = new Container();
+  readonly waves = new Graphics();
+  readonly shards;
+  private pool: Wall[] = [];
+  private flashes = new Map<number, number>();
+  private ripples: { x: number; y: number; age: number }[] = [];
+  constructor(
+    private art: PartAtlas | null,
+    boss: PartAtlas | null,
+  ) {
+    this.shards = boss && new Pieces(boss, 80);
+    this.floor.addChild(this.waves);
+    if (this.shards) this.floor.addChild(this.shards.view);
+  }
+
+  reset() {
+    this.flashes.clear();
+    this.ripples.length = 0;
+    this.shards?.reset();
+  }
+
+  private react(ev: DeepReadonly<GameEvent>) {
+    switch (ev.type) {
+      case "gpt_wall_warned":
+        for (const id of ev.telegraphIds) this.flashes.set(id, 0.6);
+        break;
+      case "obstacle_spawned":
+        this.flashes.delete(ev.telegraphId);
+        this.flashes.set(ev.obstacle.id, 1);
+        break;
+      case "obstacle_hit":
+        this.flashes.set(ev.id, 0.75);
+        this.shards?.add("glass", { x: ev.x, y: ev.y, vy: -85, vx: 55, spin: 7, life: 200, from: 0.6, to: 0.2 });
+        break;
+      case "obstacle_crossed":
+        this.ripples.push({ x: ev.x, y: ev.y, age: 0 });
+        break;
+      case "obstacle_broken":
+        this.flashes.delete(ev.id);
+        if (ev.reason !== "destroyed") break;
+        for (let i = 0; i < 14; i++) {
+          const a = i * 2.4;
+          this.shards?.add(i % 5 === 0 ? "page" : i % 3 === 0 ? "gold" : "glass", {
+            x: ev.x,
+            y: ev.y,
+            vx: Math.cos(a) * 310,
+            vy: Math.sin(a) * 235 - 80,
+            drag: 3,
+            gravity: 430,
+            angle: a,
+            spin: Math.cos(a) * 8,
+            life: 450 + i * 15,
+            to: 0.55,
+          });
+        }
+    }
+  }
+
+  update(state: RenderFrame["state"], events: RenderFrame["events"], dt: number) {
+    this.shards?.update(dt);
+    for (const [id, value] of this.flashes) {
+      const next = value - dt / 200;
+      if (next <= 0) this.flashes.delete(id);
+      else this.flashes.set(id, next);
+    }
+    for (const p of this.ripples) p.age += dt;
+    for (const ev of events) this.react(ev);
+    this.waves.clear();
+    this.ripples = this.ripples.filter((p) => p.age < 320);
+    for (const p of this.ripples) {
+      const t = p.age / 320;
+      for (const offset of [0, 9])
+        this.waves
+          .ellipse(p.x, p.y, 14 + offset + 34 * t, 8 + offset + 19 * t)
+          .stroke({ color: offset ? 0x67e8f9 : 0xf0fdff, width: 3 * (1 - t), alpha: 1 - t });
+    }
+    let n = 0;
+    const draw = (w: Segment) => {
+      let wall = this.pool[n++];
+      if (!wall) {
+        wall = new Wall(this.art);
+        this.pool.push(wall);
+        this.floor.addChildAt(wall.view, 0);
+        this.edges.addChild(wall.edge);
+      }
+      wall.draw(w, this.flashes.get(w.id) ?? 0);
+    };
+    for (const w of state.obstacles ?? []) draw(w);
+    for (const t of state.telegraphs) if (t.kind === "gpt_wall") draw(t);
+    for (; n < this.pool.length; n++) {
+      const wall = this.pool[n]!;
+      wall.edge.visible = wall.view.visible = false;
+    }
+  }
+}

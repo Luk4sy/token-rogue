@@ -1,3 +1,4 @@
+import { Gpt, GPT_BOX } from "./gpt";
 import { NodeFx } from "./nodeFx";
 import { Ambient } from "./ambient";
 import { Aquarium, orbScale } from "./aquarium";
@@ -92,6 +93,8 @@ function enemyTextureOf(
         return textures.adTurretFlash;
       case "fat_slime":
         return textures.fatSlimeFlash;
+      case "gpt_boss":
+        return textures.gptFallback;
       case "grok_elite":
         return textures.grokEliteFlash;
       case "gemini_twin":
@@ -105,6 +108,8 @@ function enemyTextureOf(
       return textures.adTurret;
     case "fat_slime":
       return textures.fatSlime;
+    case "gpt_boss":
+      return textures.gptFallback;
     case "grok_elite":
       return resting ? textures.grokRest : textures.grokElite;
     case "gemini_twin":
@@ -120,6 +125,8 @@ function enemyBaseRadius(enemyId: EnemyId): number {
       return 18;
     case "fat_slime":
       return 24;
+    case "gpt_boss":
+      return 28;
     case "grok_elite":
       return 30;
     case "gemini_twin":
@@ -201,6 +208,7 @@ export function createPixiStage(options: PixiStageOptions = {}): StageRenderer {
   let playerProjPool: SpritePool | null = null;
   let beamGraphic: Graphics | null = null;
   let mobs: Mobs | null = null;
+  let gpt: Gpt | null = null;
   let queen: Queen | null = null;
   let twins: Twins | null = null;
   let shots: Shots | null = null;
@@ -262,6 +270,7 @@ export function createPixiStage(options: PixiStageOptions = {}): StageRenderer {
 
     // 1. Boss 冲锋红线 / 双子换位线（精确胶囊范围 + 醒目描边 + 内部箭头）
     for (const tele of state.telegraphs) {
+      if (tele.kind === "gpt_wall") continue;
       const cap = buildTelegraphCapsule(tele);
       const pulse = 0.5 + 0.5 * Math.sin(fx.elapsedMs * 0.028 + tele.id);
       const isSwap = cap.kind === "gemini_swap";
@@ -587,7 +596,7 @@ export function createPixiStage(options: PixiStageOptions = {}): StageRenderer {
           sprite.rotation = fx.elapsedMs * 0.008 + shot.id;
           sprite.alpha = 1;
         } else {
-          const sprite = enemyProjPool.acquire(textures.enemyOrb);
+          const sprite = enemyProjPool.acquire(shot.sourceEnemy === "gpt_boss" ? textures.gptOrb : textures.enemyOrb);
           sprite.position.set(x, y);
           sprite.scale.set(orbScale(shot.radius));
           sprite.rotation = 0;
@@ -630,7 +639,7 @@ export function createPixiStage(options: PixiStageOptions = {}): StageRenderer {
 
   /** 有自己图集和动作的怪不走下面的旧画法。 */
   const drawnByRig = (enemyId: EnemyId) =>
-    enemyId === "grok_elite" ? !!queen : enemyId === "gemini_twin" ? !!twins : !!mobs && isMob(enemyId);
+    enemyId === "gpt_boss" ? !!gpt?.rig : enemyId === "grok_elite" ? !!queen : enemyId === "gemini_twin" ? !!twins : !!mobs && isMob(enemyId);
 
   const renderEnemies = (
     state: DeepReadonly<GameState>,
@@ -914,6 +923,7 @@ export function createPixiStage(options: PixiStageOptions = {}): StageRenderer {
 
   /** 这只 Boss 现在画出来的身体外框。 */
   const bossBox = (e: DeepReadonly<GameState>["enemies"][number]): Box => {
+    if (gpt?.rig && e.enemyId === "gpt_boss") return GPT_BOX;
     if (queen && e.enemyId === "grok_elite") return queen.rig.box;
     if (twins && e.enemyId === "gemini_twin") return twins.seats[e.bossIndex === 1 ? 1 : 0].rig.box;
     const { width, height } = enemyTextureOf(textures!, e.enemyId, e.bossIndex, false);
@@ -1102,6 +1112,11 @@ export function createPixiStage(options: PixiStageOptions = {}): StageRenderer {
       // Boss 在下、杂兵在上，免得杂兵藏在 Boss 身后。
       const enemyLayer = new Container();
       const bossFx = textures.bossFx && new BossFx(textures.bossFx);
+      gpt = new Gpt(textures.gpt, textures.wall, textures.bossFx, water);
+      if (gpt.rig) fx.gptTop = -GPT_BOX[1];
+      enemyLayer.addChild(gpt.view);
+      edgeLayer.addChildAt(gpt.walls.edges, 0);
+      edgeLayer.addChild(gpt.ring);
       if (textures.grok) {
         queen = new Queen(textures.grok, bossFx, water);
         fx.queenTop = queen.headroom;
@@ -1199,6 +1214,7 @@ export function createPixiStage(options: PixiStageOptions = {}): StageRenderer {
         ...(spirit ? [spirit.view] : []),
         footLayer,
         nodes.aura,
+        gpt.walls.floor,
         telegraphLayer,
         pickupLayer,
         turretLayer,
@@ -1265,6 +1281,7 @@ export function createPixiStage(options: PixiStageOptions = {}): StageRenderer {
       if (hero) ray?.update(frame, hero.brow, playerX, playerY);
       if (!ray) renderBeamsAndExplosions();
       mobs?.update(frame, playerX, playerY);
+      gpt?.update(frame, playerX, playerY);
       queen?.update(frame, playerX, playerY);
       if (queen) {
         fx.queenTop = queen.headroom;
@@ -1300,6 +1317,7 @@ export function createPixiStage(options: PixiStageOptions = {}): StageRenderer {
       fx.reset();
       hero?.destroy();
       mobs?.destroy();
+      gpt?.destroy();
       queen?.destroy();
       twins?.destroy();
       spirit?.destroy();
@@ -1335,6 +1353,7 @@ export function createPixiStage(options: PixiStageOptions = {}): StageRenderer {
       playerProjPool = null;
       beamGraphic = null;
       mobs = null;
+      gpt = null;
       queen = null;
       twins = null;
       shots = null;
