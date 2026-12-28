@@ -8,7 +8,7 @@ import { BOOM_RADIUS, ENEMIES, GUN_HITS, GUN_RADIUS, WEAPONS } from "./catalog";
 import {
   addPickup, body, clamp, clampToArena, direction, dist, DT, type Point, segmentDist, sightBox, walkableSight,
 } from "./geometry";
-import { isBoss } from "./enemies";
+import { GEMINI_PHASE, isBoss } from "./enemies";
 
 const SPEED: Record<ProjectileKind, number> = {
   whale: 430, boomerang: 380, turret_shot: 400, enemy_orb: 190, enemy_star: 210,
@@ -20,9 +20,9 @@ const FOREVER = 6000;
 const ENEMY_SHOT_MAX_DIST = 900;
 
 export function addShot(
-  { state }: Battle, kind: ProjectileKind, p: Point, angle: number, tier: Tier = 1,
+  { state }: Battle, kind: ProjectileKind, p: Point, angle: number, tier: Tier = 1, speedOverride?: number,
 ): ProjectileState {
-  const speed = SPEED[kind];
+  const speed = speedOverride ?? SPEED[kind];
   const base = { ...body(state, p, 7), kind, vx: Math.cos(angle) * speed, vy: Math.sin(angle) * speed };
   const rest = { crit: false, hitIds: [], returning: false };
   let shot: ProjectileState;
@@ -51,9 +51,30 @@ export function hitEnemy(
 ) {
   const { state, random } = battle;
   const { enemyId, id, x, y } = e;
-  e.hp = Math.max(0, e.hp - damage);
-  state.stats.damageByWeapon[weaponId] += damage;
-  events.push({ type: "enemy_hit", id, enemyId, x, y, damage, crit, weaponId, tier });
+  if (e.invulnerable) {
+    if ((e.immuneNotifyCooldownTicks ?? 0) <= 0) {
+      e.immuneNotifyCooldownTicks = GEMINI_PHASE.immuneCooldown;
+      events.push({ type: "enemy_immune", id, enemyId, x, y, weaponId });
+    }
+    return;
+  }
+  const mul = e.damageTakenMul ?? 1;
+  const finalDamage = mul === 1 ? damage : Math.round(damage * mul);
+  const vulnerable = mul > 1;
+  e.hp = Math.max(0, e.hp - finalDamage);
+  state.stats.damageByWeapon[weaponId] += finalDamage;
+  events.push({
+    type: "enemy_hit",
+    id,
+    enemyId,
+    x,
+    y,
+    damage: finalDamage,
+    crit,
+    weaponId,
+    tier,
+    ...(vulnerable ? { vulnerable: true } : {}),
+  });
   if (e.hp > 0) return;
   state.stats.kills++;
   state.stats.killsByEnemy[enemyId]++;

@@ -12,9 +12,18 @@ export function createEventLog() {
     add(events: readonly GameEvent[]) {
       if (!events.length) return;
       for (const event of events) {
-        // 带上是谁，音效才能分清 Grok 和双子、不同武器
-        const who = "enemyId" in event ? event.enemyId : "weaponId" in event ? event.weaponId : "";
-        const type = who ? `${event.type} ${who}` : event.type;
+        // 带上是谁或切态/里程碑信息，便于美术、UI、音效对照验证
+        const detail =
+          event.type === "boss_phase_changed"
+            ? `${event.enemyId} ${event.from}->${event.to}`
+            : event.type === "node_progress"
+              ? `${event.milestone}%`
+              : "enemyId" in event
+                ? event.enemyId
+                : "weaponId" in event
+                  ? event.weaponId
+                  : "";
+        const type = detail ? `${event.type} ${detail}` : event.type;
         const last = lines.at(-1);
         if (last?.type === type) last.count++;
         else lines.push({ type, count: 1 });

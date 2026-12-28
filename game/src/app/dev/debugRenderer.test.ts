@@ -59,3 +59,50 @@ test("窗口矮到放不下画面时返回 null", async () => {
   const { renderer } = await open(400, 80);
   expect(renderer.toArena(210, 60)).toBeNull();
 });
+
+test("线框画面渲染 v3 数据节点与双子无敌/歇菜标签及免疫提示不报错", async () => {
+  const texts: string[] = [];
+  const fakeCtx = {
+    setTransform: vi.fn(),
+    fillRect: vi.fn(),
+    strokeRect: vi.fn(),
+    save: vi.fn(),
+    restore: vi.fn(),
+    beginPath: vi.fn(),
+    closePath: vi.fn(),
+    rect: vi.fn(),
+    clip: vi.fn(),
+    translate: vi.fn(),
+    moveTo: vi.fn(),
+    lineTo: vi.fn(),
+    arc: vi.fn(),
+    fill: vi.fn(),
+    stroke: vi.fn(),
+    setLineDash: vi.fn(),
+    fillText: vi.fn((t: string) => { texts.push(t); }),
+  } as unknown as CanvasRenderingContext2D;
+  vi.spyOn(HTMLCanvasElement.prototype, "getContext").mockReturnValue(fakeCtx as never);
+
+  const renderer = createDebugRenderer();
+  await renderer.mount(document.body);
+  vi.spyOn(document.querySelector("canvas")!, "getBoundingClientRect")
+    .mockReturnValue({ left: 0, top: 0, width: 1280, height: 720 } as DOMRect);
+
+  const kothEngine = createFakeEngine("koth");
+  kothEngine.dispatch({ type: "start_run", config: { seed: 1, lastWave: 5, shopAfterLastWave: false, levelUpEnabled: true } });
+  kothEngine.step({ moveX: 0, moveY: 0, pointer: null, dash: false });
+  renderer.render({ state: kothEngine.getState(), events: [], alpha: 1, deltaMs: 16 });
+  expect(texts.some((t) => t.includes("NODE"))).toBe(true);
+
+  const twinEngine = createFakeEngine("gemini-cycle");
+  twinEngine.dispatch({ type: "start_run", config: { seed: 1, lastWave: 5, shopAfterLastWave: false, levelUpEnabled: true } });
+  for (let i = 0; i < 320; i++) twinEngine.step({ moveX: 0, moveY: 0, pointer: null, dash: false });
+  renderer.render({
+    state: twinEngine.getState(),
+    events: [{ type: "enemy_immune", id: 9, enemyId: "gemini_twin", x: 900, y: 500, weaponId: "whale_gun" }],
+    alpha: 1,
+    deltaMs: 16,
+  });
+  expect(texts.some((t) => t.includes("GOD 无敌"))).toBe(true);
+  expect(texts.some((t) => t === "免疫")).toBe(true);
+});

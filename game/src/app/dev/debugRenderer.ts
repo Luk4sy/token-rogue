@@ -7,8 +7,10 @@ const ENEMY_COLORS: Record<EnemyId, string> = {
   popup_bug: "#94a3b8", ad_turret: "#fb923c", fat_slime: "#84cc16", grok_elite: "#ef4444", gemini_twin: "#facc15",
 };
 const TWIN_COLORS = ["#facc15", "#38bdf8"];
-/** 射线和爆破只存在于事件里，线框画面留 0.15 秒 */
+/** 射线、爆破、占满爆发与免疫提示只存在于事件里，线框画面短暂保留 */
 const FLASH_MS = 150;
+const BURST_MS = 450;
+const IMMUNE_MS = 380;
 /** 上下给状态栏和血条留空，按 Spec 4.2.1 */
 const TOP = 44;
 const BOTTOM = 42;
@@ -45,6 +47,10 @@ export function createDebugRenderer(): StageRenderer {
       for (const event of events) {
         if (event.type === "explosion" || (event.type === "weapon_fired" && event.weaponId === "think_ray")) {
           flashes.push({ event, ms: FLASH_MS });
+        } else if (event.type === "node_captured") {
+          flashes.push({ event, ms: BURST_MS });
+        } else if (event.type === "enemy_immune") {
+          flashes.push({ event, ms: IMMUNE_MS });
         }
       }
       const ctx = canvas.getContext("2d");
@@ -84,6 +90,38 @@ export function createDebugRenderer(): StageRenderer {
         ctx.fillStyle = fill;
         ctx.fill();
       };
+      // 数据节点占点（KOTH）：画在地面网格之上、角色/怪物/弹丸之下（Spec 6.0）
+      const node = state.dataNode;
+      if (node) {
+        const isWarn = node.state === "warning";
+        const baseColor = isWarn ? "#22d3ee" : node.playerInside ? "#67e8f9" : "#22d3ee";
+        ctx.save();
+        ctx.beginPath();
+        ctx.arc(node.x, node.y, node.radius, 0, Math.PI * 2);
+        ctx.fillStyle = node.playerInside ? "rgba(103, 232, 249, 0.14)" : "rgba(34, 211, 238, 0.08)";
+        ctx.fill();
+        ctx.lineWidth = 3;
+        ctx.strokeStyle = baseColor;
+        ctx.setLineDash(isWarn ? [10, 8] : [6, 6]);
+        ctx.stroke();
+        ctx.setLineDash([]);
+        if (!isWarn && node.progress > 0) {
+          ctx.beginPath();
+          ctx.arc(node.x, node.y, node.radius, -Math.PI / 2, -Math.PI / 2 + Math.PI * 2 * node.progress);
+          ctx.lineWidth = 5;
+          ctx.strokeStyle = node.decaying ? "#fbbf24" : "#67e8f9";
+          ctx.stroke();
+        }
+        ctx.fillStyle = "#e0f2fe";
+        ctx.font = "bold 13px sans-serif";
+        ctx.textAlign = "center";
+        const sec = (node.ttlTicks / 60).toFixed(1);
+        const tag = isWarn
+          ? `NODE 预告 ${sec}s`
+          : `NODE ${Math.round(node.progress * 100)}% ${node.playerInside ? "占领中" : node.decaying ? "衰减中" : node.progress > 0 ? "宽限" : ""} (${sec}s)`;
+        ctx.fillText(tag, node.x, node.y - node.radius - 10);
+        ctx.restore();
+      }
       ctx.lineCap = "round";
       for (const t of state.telegraphs) {
         ctx.beginPath();
@@ -119,10 +157,74 @@ export function createDebugRenderer(): StageRenderer {
         if (p.faction === "player") circle(...at(p), p.radius, TIER_COLORS[(p.tier ?? 1) - 1]!);
       }
       for (const e of state.enemies) {
-        circle(...at(e), e.radius, e.enemyId === "gemini_twin" ? TWIN_COLORS[e.bossIndex]! : ENEMY_COLORS[e.enemyId]);
-        if (e.action === "move" && e.shotCooldownTicks > 0 && e.shotCooldownTicks <= 18) circle(...at(e), 6, "#fff");
+        const [ex, ey] = at(e);
+        circle(ex, ey, e.radius, e.enemyId === "gemini_twin" ? TWIN_COLORS[e.bossIndex]! : ENEMY_COLORS[e.enemyId]);
+        if (e.action === "move" && e.shotCooldownTicks > 0 && e.shotCooldownTicks <= 18) circle(ex, ey, 6, "#fff");
+        if (e.enemyId === "gemini_twin") {
+          const bossPhase = e.bossPhase ?? "normal";
+          const phaseSec = ((e.bossPhaseTicks ?? 0) / 60).toFixed(1);
+          if (bossPhase === "god" || e.invulnerable) {
+            ctx.save();
+            ctx.beginPath();
+            ctx.arc(ex, ey, e.radius + 9, 0, Math.PI * 2);
+            ctx.lineWidth = 3;
+            ctx.strokeStyle = "#e879f9";
+            ctx.stroke();
+            ctx.fillStyle = "#fde68a";
+            ctx.font = "bold 12px sans-serif";
+            ctx.textAlign = "center";
+            ctx.fillText(`GOD 无敌 ${phaseSec}s`, ex, ey - e.radius - 14);
+            ctx.restore();
+          } else if (bossPhase === "burnout") {
+            ctx.save();
+            ctx.beginPath();
+            ctx.arc(ex, ey, e.radius + 8, 0, Math.PI * 2);
+            ctx.lineWidth = 2;
+            ctx.setLineDash([5, 5]);
+            ctx.strokeStyle = "#38bdf8";
+            ctx.stroke();
+            ctx.setLineDash([]);
+            ctx.fillStyle = "#7dd3fc";
+            ctx.font = "bold 12px sans-serif";
+            ctx.textAlign = "center";
+            ctx.fillText(`歇菜 易伤×${e.damageTakenMul ?? 1.5} ${phaseSec}s`, ex, ey - e.radius - 14);
+            ctx.restore();
+          } else if (e.phaseCharging) {
+            ctx.save();
+            ctx.beginPath();
+            ctx.arc(ex, ey, e.radius + 6, 0, Math.PI * 2);
+            ctx.lineWidth = 2;
+            ctx.strokeStyle = "#fbbf24";
+            ctx.stroke();
+            ctx.fillStyle = "#fde68a";
+            ctx.font = "bold 11px sans-serif";
+            ctx.textAlign = "center";
+            ctx.fillText(`蓄能 ${phaseSec}s`, ex, ey - e.radius - 12);
+            ctx.restore();
+          }
+        }
       }
-      for (const { event } of flashes) {
+      for (const { event, ms } of flashes) {
+        if (event.type === "node_captured") {
+          const t = 1 - Math.max(0, ms) / BURST_MS;
+          ctx.save();
+          ctx.strokeStyle = "#fbbf24";
+          ctx.lineWidth = 4;
+          ctx.beginPath();
+          ctx.arc(event.x, event.y, event.radius * (0.6 + t * 0.7), 0, Math.PI * 2);
+          ctx.stroke();
+          ctx.restore();
+          continue;
+        }
+        if (event.type === "enemy_immune") {
+          ctx.save();
+          ctx.fillStyle = "#94a3b8";
+          ctx.font = "bold 12px sans-serif";
+          ctx.textAlign = "center";
+          ctx.fillText("免疫", event.x, event.y - 38);
+          ctx.restore();
+          continue;
+        }
         ctx.strokeStyle = "#a5f3fc";
         ctx.beginPath();
         if (event.type === "explosion") ctx.arc(event.x, event.y, event.radius, 0, Math.PI * 2);
@@ -133,6 +235,15 @@ export function createDebugRenderer(): StageRenderer {
         ctx.stroke();
       }
       const [px, py] = at(state.player);
+      if ((state.player.overclockTicks ?? 0) > 0) {
+        ctx.save();
+        ctx.beginPath();
+        ctx.arc(px, py, 33, 0, Math.PI * 2);
+        ctx.lineWidth = 3;
+        ctx.strokeStyle = "#fbbf24";
+        ctx.stroke();
+        ctx.restore();
+      }
       circle(px, py, 26, state.player.dashTicks > 0 ? "#67e8f9"
         : state.player.invulnTicks > 0 ? "#fff" : "#2563eb");
       ctx.strokeStyle = "#fff";
@@ -143,6 +254,25 @@ export function createDebugRenderer(): StageRenderer {
       circle(px, py, 4, "#fff");
       for (const p of state.projectiles) {
         if (p.faction === "enemy") circle(...at(p), p.radius, "#fb7185");
+      }
+      // 数据节点在镜头视野外时，在屏幕边缘画青色菱形方向指示
+      if (node) {
+        const vx = node.x - (camera.x - VIEW_WIDTH / 2);
+        const vy = node.y - (camera.y - VIEW_HEIGHT / 2);
+        if (vx < 0 || vx > VIEW_WIDTH || vy < 0 || vy > VIEW_HEIGHT) {
+          const cx = Math.max(24, Math.min(VIEW_WIDTH - 24, vx)) + (camera.x - VIEW_WIDTH / 2);
+          const cy = Math.max(24, Math.min(VIEW_HEIGHT - 24, vy)) + (camera.y - VIEW_HEIGHT / 2);
+          ctx.save();
+          ctx.fillStyle = "#22d3ee";
+          ctx.beginPath();
+          ctx.moveTo(cx, cy - 10);
+          ctx.lineTo(cx + 10, cy);
+          ctx.lineTo(cx, cy + 10);
+          ctx.lineTo(cx - 10, cy);
+          ctx.closePath();
+          ctx.fill();
+          ctx.restore();
+        }
       }
       ctx.restore();
     },

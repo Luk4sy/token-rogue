@@ -4,6 +4,7 @@ import type {
 import type { Scene } from "../params";
 import { addMarker, type Battle, STRESS, warnBoss, xpNeed } from "./battle";
 import { ENEMIES, upgradeOption } from "./catalog";
+import { spawnNodeWarning } from "./dataNode";
 import { addEnemy } from "./enemies";
 import { addPickup, body, farPoint, randomPoint } from "./geometry";
 import { addShot } from "./projectiles";
@@ -135,6 +136,20 @@ export function setupScene(battle: Battle, scene: Scene): GameEvent[] {
       break;
     case "gemini":
       bossFight("gemini_twin", 5);
+      break;
+    case "gemini-cycle":
+      // 专注预览双子三态（normal 4s/3s ↔ god 无敌 6s ↔ burnout 易伤×1.5 5.5s），过渡血量 3200
+      battle.bossHpOverride = 3200;
+      bossFight("gemini_twin", 5);
+      break;
+    case "koth":
+      // 专注预览数据节点占点：进场立刻在附近 1.5s 预告，初始血量 50/80 方便验证占满回血与 6s 超频
+      endless(2, [["whale_gun", 2], ["boom_whale", 1], ["think_ray", 1]], ["popup_bug", "ad_turret"]);
+      battle.maxMobs = 10;
+      battle.nodeLoop = true;
+      state.player.hp = 50;
+      crowd(["popup_bug", "ad_turret"], 6);
+      spawnNodeWarning(battle, events, { x: state.player.x + 280, y: state.player.y });
       break;
     case "boss-away":
       // 双子每 8 秒被放到地图另一头，自己加速追回来。站到地图边上，它们会更久在屏幕外

@@ -27,6 +27,7 @@ function initialState(runId: number, config: RunConfig | null): GameState {
       facingX: 1, facingY: 0, moving: false, invulnTicks: 0,
       knockbackTicks: 0, knockbackDirX: 0, knockbackDirY: 0,
       dashTicks: 0, dashDirX: 0, dashDirY: 0, dashCooldownTicks: 0,
+      overclockTicks: 0, overclockTotal: 0,
     },
     weapons: [
       { weaponId: "whale_gun", tier: 1, cooldownTicks: 0 },
@@ -41,6 +42,7 @@ function initialState(runId: number, config: RunConfig | null): GameState {
       clearReason: null, sweepTicksLeft: 0,
     },
     enemies: [], projectiles: [], turrets: [], pickups: [], spawnMarkers: [], telegraphs: [],
+    dataNode: null,
     upgradeOptions: null, shop: null,
     stats: {
       ticksPlayed: 0, kills: 0,
@@ -48,7 +50,7 @@ function initialState(runId: number, config: RunConfig | null): GameState {
       spawnedByEnemy: { popup_bug: 0, ad_turret: 0, fat_slime: 0, grok_elite: 0, gemini_twin: 0 },
       goldCollected: 0, goldSpent: 0,
       damageByWeapon: { whale_gun: 0, think_ray: 0, boom_whale: 0, mini_turret: 0 },
-      damageTaken: 0, dashCount: 0, killedBy: null,
+      damageTaken: 0, dashCount: 0, killedBy: null, nodesCaptured: 0,
     },
   };
 }
@@ -61,6 +63,7 @@ function startNextWave(state: GameState) {
   Object.assign(player, {
     x, y, prevX: x, prevY: y, hp: player.stats.maxHp, moving: false,
     invulnTicks: 0, knockbackTicks: 0, dashTicks: 0, dashCooldownTicks: 0,
+    overclockTicks: 0, overclockTotal: 0,
   });
   Object.assign(wave, {
     wave: wave.wave + 1, ticksLeft: WAVE_TICKS, ticksTotal: WAVE_TICKS, nextSpawnTicks: 30,
@@ -68,7 +71,8 @@ function startNextWave(state: GameState) {
   });
   state.weapons.forEach((w, i) => { if (w) w.cooldownTicks = 5 * i; });
   Object.assign(state, {
-    enemies: [], projectiles: [], turrets: [], pickups: [], spawnMarkers: [], telegraphs: [], shop: null,
+    enemies: [], projectiles: [], turrets: [], pickups: [], spawnMarkers: [], telegraphs: [],
+    dataNode: null, shop: null,
   });
 }
 
@@ -88,6 +92,11 @@ export function createFakeEngine(scene: Scene | null = null): GameEngine {
     bossLoop: null,
     bossReturnTicks: 0,
     bossAwayTicks: null,
+    nodeLoop: false,
+    nodeRespawnTicks: 0,
+    nodeSpawnedThisWave: false,
+    geminiCycle: true,
+    bossHpOverride: null,
     random: () => {
       // mulberry32
       state.rng.spawn = (state.rng.spawn + 0x6d2b79f5) >>> 0;
@@ -198,6 +207,8 @@ export function createFakeEngine(scene: Scene | null = null): GameEngine {
             return { ok: true, events: [changePhase("victory")] };
           }
           startNextWave(state);
+          battle.nodeSpawnedThisWave = false;
+          battle.nodeRespawnTicks = 0;
           return {
             ok: true, events: [changePhase("playing"), { type: "wave_started", wave: state.wave.wave }],
           };

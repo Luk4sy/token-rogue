@@ -1,5 +1,6 @@
 /** 杂兵与 Boss 的行为。节奏照 Spec 5.5，字段的用法照契约第 4 节。 */
-import type { EnemyId, EnemyState, GameEvent, GameState, TelegraphState } from "../../contract/types";
+import type { BossPhase, EnemyId, EnemyState, GameEvent, GameState, TelegraphState } from "../../contract/types";
+import { TICKS_PER_SECOND } from "../../contract/types";
 import type { Battle } from "./battle";
 import { ENEMIES } from "./catalog";
 import { body, clampToArena, direction, dist, DT, inSight, type Point, reach } from "./geometry";
@@ -13,6 +14,21 @@ const SWAP = { interval: 390, aim: 54, dash: 21 };
 const HOLD_TICKS = 18;
 /** Boss 掉队时加速靠近 */
 const CATCH_UP = { distance: 420, speed: 200 };
+/** Gemini 三态循环常量（设计案 3.2） */
+export const GEMINI_PHASE = {
+  firstNormal: Math.round(4.0 * TICKS_PER_SECOND),
+  normal: Math.round(3.0 * TICKS_PER_SECOND),
+  chargeWarn: Math.round(1.0 * TICKS_PER_SECOND),
+  god: Math.round(6.0 * TICKS_PER_SECOND),
+  godForcedSwapAt: Math.round(2.5 * TICKS_PER_SECOND),
+  godStarTicks: Math.round(3.0 * TICKS_PER_SECOND),
+  godStarSpeed: 230,
+  godStarSpreadRad: (14 * Math.PI) / 180,
+  burnout: Math.round(5.5 * TICKS_PER_SECOND),
+  burnoutDamageMul: 1.5,
+  burnoutSpeedMul: 0.35,
+  immuneCooldown: Math.round(TICKS_PER_SECOND / 3),
+} as const;
 
 export const isBoss = (id: EnemyId) => id === "grok_elite" || id === "gemini_twin";
 
@@ -20,8 +36,18 @@ export function addEnemy(battle: Battle, enemyId: EnemyId, p: Point): EnemyState
   const { state } = battle;
   const { radius, hp: baseHp } = ENEMIES[enemyId];
   const boss = isBoss(enemyId);
-  const hp = boss ? baseHp : baseHp * battle.hpMul;
+  const hp = boss ? (battle.bossHpOverride ?? baseHp) : baseHp * battle.hpMul;
   const bossIndex = boss ? state.wave.bossesSpawned++ : 0;
+  const siblingTwin = enemyId === "gemini_twin"
+    ? state.enemies.find((e) => e.enemyId === "gemini_twin")
+    : undefined;
+  const isTwinCycle = enemyId === "gemini_twin" && battle.geminiCycle;
+  const bossPhase: BossPhase = siblingTwin?.bossPhase ?? "normal";
+  const bossPhaseTicks = isTwinCycle ? (siblingTwin?.bossPhaseTicks ?? GEMINI_PHASE.firstNormal) : 0;
+  const bossPhaseTotal = isTwinCycle ? (siblingTwin?.bossPhaseTotal ?? GEMINI_PHASE.firstNormal) : 0;
+  const invulnerable = siblingTwin?.invulnerable ?? false;
+  const damageTakenMul = siblingTwin?.damageTakenMul ?? 1;
+  const phaseCharging = siblingTwin?.phaseCharging ?? false;
   const enemy: EnemyState = {
     ...body(state, p, radius), enemyId, hp, maxHp: hp, bossIndex, action: "move",
     actionTicks: enemyId === "grok_elite" ? GROK.chase : 0,
@@ -29,6 +55,13 @@ export function addEnemy(battle: Battle, enemyId: EnemyId, p: Point): EnemyState
       : enemyId === "gemini_twin" ? STAR_TICKS / 2 * (bossIndex + 1) : 0,
     dirX: 0, dirY: 0, dashSpeed: 0,
     swapCooldownTicks: enemyId === "gemini_twin" ? SWAP.interval : 0,
+    bossPhase,
+    bossPhaseTicks,
+    bossPhaseTotal,
+    invulnerable,
+    damageTakenMul,
+    phaseCharging,
+    immuneNotifyCooldownTicks: 0,
   };
   state.enemies.push(enemy);
   state.stats.spawnedByEnemy[enemyId]++;
@@ -112,23 +145,113 @@ function stepGrok(battle: Battle, e: EnemyState, events: GameEvent[]) {
   }
 }
 
+function startTwinSwap(battle: Battle, a: EnemyState, b: EnemyState, events: GameEvent[]) {
+  for (const [e, other] of [[a, b], [b, a]] as const) {
+    const dir = direction(e, other);
+    setAction(e, "aim", SWAP.aim);
+    e.dirX = dir.x;
+    e.dirY = dir.y;
+    e.dashSpeed = dist(a, b) / SWAP.dash / DT;
+    e.swapCooldownTicks = SWAP.interval;
+  }
+  warn(battle, a, "gemini_swap", b, SWAP.aim, events);
+}
+
+function stepTwinPhase(battle: Battle, twins: EnemyState[], events: GameEvent[]): { phase: BossPhase; ticksLeft: number } {
+  const first = twins[0]!;
+  if (!battle.geminiCycle || battle.mode === "stress") {
+    return { phase: first.bossPhase ?? "normal", ticksLeft: first.bossPhaseTicks ?? 0 };
+  }
+  const prevPhase: BossPhase = first.bossPhase ?? "normal";
+  let nextPhase: BossPhase = prevPhase;
+  let ticksLeft = (first.bossPhaseTicks ?? GEMINI_PHASE.firstNormal) - 1;
+  let nextTotal = first.bossPhaseTotal ?? GEMINI_PHASE.firstNormal;
+  let switched = false;
+
+  if (ticksLeft <= 0) {
+    if (prevPhase === "normal") {
+      nextPhase = "god";
+      ticksLeft = GEMINI_PHASE.god;
+      nextTotal = GEMINI_PHASE.god;
+      switched = true;
+    } else if (prevPhase === "god") {
+      if (twins.some((e) => e.action === "dash")) {
+        // 换位冲刺尚未走完，等冲完再切 burnout
+        ticksLeft = 1;
+      } else {
+        nextPhase = "burnout";
+        ticksLeft = GEMINI_PHASE.burnout;
+        nextTotal = GEMINI_PHASE.burnout;
+        switched = true;
+      }
+    } else {
+      nextPhase = "normal";
+      ticksLeft = GEMINI_PHASE.normal;
+      nextTotal = GEMINI_PHASE.normal;
+      switched = true;
+    }
+  }
+
+  const invulnerable = nextPhase === "god";
+  const damageTakenMul = nextPhase === "god" ? 0 : nextPhase === "burnout" ? GEMINI_PHASE.burnoutDamageMul : 1;
+  const phaseCharging = nextPhase === "normal" && ticksLeft <= GEMINI_PHASE.chargeWarn;
+
+  for (const e of twins) {
+    e.bossPhase = nextPhase;
+    e.bossPhaseTicks = ticksLeft;
+    e.bossPhaseTotal = nextTotal;
+    e.invulnerable = invulnerable;
+    e.damageTakenMul = damageTakenMul;
+    e.phaseCharging = phaseCharging;
+  }
+
+  if (switched) {
+    if (nextPhase === "god") {
+      twins.forEach((e, idx) => {
+        const cap = idx === 0 ? Math.round(GEMINI_PHASE.godStarTicks / 2) : GEMINI_PHASE.godStarTicks;
+        if (e.shotCooldownTicks > cap) e.shotCooldownTicks = cap;
+      });
+    } else if (nextPhase === "burnout") {
+      for (const e of twins) {
+        if (e.action === "aim") setAction(e, "move", 0);
+      }
+      battle.state.telegraphs = battle.state.telegraphs.filter((t) => t.kind !== "gemini_swap");
+    }
+    events.push({
+      type: "boss_phase_changed",
+      enemyId: "gemini_twin",
+      from: prevPhase,
+      to: nextPhase,
+      durationSec: nextTotal / TICKS_PER_SECOND,
+      damageTakenMul,
+    });
+  }
+
+  return { phase: nextPhase, ticksLeft };
+}
+
 function stepTwins(battle: Battle, twins: EnemyState[], events: GameEvent[]) {
+  if (twins.length === 0) return;
   const { player } = battle.state;
+  const { phase, ticksLeft } = stepTwinPhase(battle, twins, events);
   const [a, b] = twins;
-  if (a && b) {
+  if (a && b && phase !== "burnout") {
+    const forcedGodSwap =
+      phase === "god" &&
+      ticksLeft === GEMINI_PHASE.god - GEMINI_PHASE.godForcedSwapAt &&
+      a.action === "move" &&
+      b.action === "move" &&
+      inSight(player, a) &&
+      inSight(player, b);
+    if (forcedGodSwap) {
+      startTwinSwap(battle, a, b, events);
+      return;
+    }
     // 两只都在视野框内才开始换位，否则停在最后 1 tick
     if (a.swapCooldownTicks > 1 || (inSight(player, a) && inSight(player, b))) a.swapCooldownTicks--;
     b.swapCooldownTicks = a.swapCooldownTicks;
     if (a.swapCooldownTicks <= 0) {
-      for (const [e, other] of [[a, b], [b, a]] as const) {
-        const dir = direction(e, other);
-        setAction(e, "aim", SWAP.aim);
-        e.dirX = dir.x;
-        e.dirY = dir.y;
-        e.dashSpeed = dist(a, b) / SWAP.dash / DT;
-        e.swapCooldownTicks = SWAP.interval;
-      }
-      warn(battle, a, "gemini_swap", b, SWAP.aim, events);
+      startTwinSwap(battle, a, b, events);
       return;
     }
   }
@@ -147,12 +270,22 @@ function stepTwins(battle: Battle, twins: EnemyState[], events: GameEvent[]) {
     }
     const d = dist(e, player);
     const dir = direction(e, player);
-    walk(e, d < 240 ? { x: -dir.x, y: -dir.y } : d > 320 ? dir : { x: dir.y, y: -dir.x }, bossSpeed(e, player));
+    const moveSpeed = phase === "burnout"
+      ? ENEMIES.gemini_twin.speed * GEMINI_PHASE.burnoutSpeedMul
+      : bossSpeed(e, player);
+    walk(e, d < 240 ? { x: -dir.x, y: -dir.y } : d > 320 ? dir : { x: dir.y, y: -dir.x }, moveSpeed);
     clampToArena(e);
-    if (battle.mode === "stress" || !readyToFire(e, player)) continue;
-    e.shotCooldownTicks = STAR_TICKS;
+    if (battle.mode === "stress" || phase === "burnout" || !readyToFire(e, player)) continue;
+    const isGod = phase === "god";
+    e.shotCooldownTicks = isGod ? GEMINI_PHASE.godStarTicks : STAR_TICKS;
     const aim = Math.atan2(player.y - e.y, player.x - e.x);
-    for (let i = -2; i <= 2; i++) addShot(battle, "enemy_star", e, aim + i * Math.PI / 12);
+    const count = isGod && twins.length === 2 ? 7 : 5;
+    const half = (count - 1) / 2;
+    const spread = isGod ? GEMINI_PHASE.godStarSpreadRad : Math.PI / 12;
+    const speedOverride = isGod ? GEMINI_PHASE.godStarSpeed : undefined;
+    for (let i = -half; i <= half; i++) {
+      addShot(battle, "enemy_star", e, aim + i * spread, 1, speedOverride);
+    }
     events.push({ type: "enemy_fired", id: e.id, enemyId: e.enemyId, x: e.x, y: e.y });
   }
 }
@@ -164,6 +297,7 @@ export function stepEnemies(battle: Battle, events: GameEvent[]) {
   for (const e of state.enemies) {
     e.prevX = e.x;
     e.prevY = e.y;
+    if ((e.immuneNotifyCooldownTicks ?? 0) > 0) e.immuneNotifyCooldownTicks = e.immuneNotifyCooldownTicks! - 1;
     if (e.enemyId === "grok_elite") stepGrok(battle, e, events);
     if (isBoss(e.enemyId)) continue;
     if (dist(e, player) > 1) walk(e, direction(e, player), ENEMIES[e.enemyId].speed);

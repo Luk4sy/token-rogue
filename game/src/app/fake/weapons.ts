@@ -4,6 +4,7 @@ import type { Battle } from "./battle";
 import {
   BOOM_COOLDOWN, GUN_COOLDOWN, RAY_COOLDOWN, RAY_CRIT, TURRET_COOLDOWN, TURRET_FIRE, TURRET_LIFE, WEAPONS,
 } from "./catalog";
+import { NODE_OVERCLOCK_DMG_PCT, NODE_OVERCLOCK_SPD_PCT } from "./dataNode";
 import { body, direction, dist, type Point } from "./geometry";
 import { addShot, hitEnemy } from "./projectiles";
 
@@ -21,13 +22,18 @@ function nearest({ state }: Battle, from: Point, range: number): EnemyState | nu
   return best;
 }
 function rollDamage({ state, random }: Battle, weaponId: WeaponId, tier: Tier, bonusCrit = 0) {
-  const { stats } = state.player;
+  const { player } = state;
+  const { stats } = player;
+  const dmgPct = stats.damagePct + ((player.overclockTicks ?? 0) > 0 ? NODE_OVERCLOCK_DMG_PCT : 0);
   const crit = random() * 100 < Math.min(75, stats.critChance + bonusCrit);
   const base = WEAPONS[weaponId].damage[tier - 1]!;
-  return { crit, damage: Math.round(base * (1 + stats.damagePct / 100) * (crit ? 1.7 : 1)) };
+  return { crit, damage: Math.round(base * (1 + dmgPct / 100) * (crit ? 1.7 : 1)) };
 }
-const cooldown = ({ state }: Battle, sec: number) =>
-  Math.round(Math.max(0.12, sec / (1 + state.player.stats.attackSpeedPct / 100)) * 60);
+const cooldown = ({ state }: Battle, sec: number) => {
+  const { player } = state;
+  const spdPct = player.stats.attackSpeedPct + ((player.overclockTicks ?? 0) > 0 ? NODE_OVERCLOCK_SPD_PCT : 0);
+  return Math.round(Math.max(0.12, sec / (1 + spdPct / 100)) * 60);
+};
 
 export function fireWeapons(battle: Battle, events: GameEvent[]) {
   const { state } = battle;

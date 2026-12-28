@@ -3,6 +3,7 @@ import type {
   BossId, EnemyId, GameEvent, GameState, InputFrame, WaveClearReason,
 } from "../../contract/types";
 import { ARENA_HEIGHT, ARENA_WIDTH } from "../../contract/types";
+import { stepDataNode } from "./dataNode";
 import { addEnemy, cleanTelegraphs, isBoss, stepEnemies } from "./enemies";
 import { addPickup, clampToArena, dist, DT, farPoint, farthestPoint, type Point } from "./geometry";
 import { hurtPlayer, moveProjectiles, stepStress } from "./projectiles";
@@ -39,6 +40,14 @@ export interface Battle {
   bossReturnTicks: number;
   /** 还有几 tick 把 Boss 放到地图另一头，用来看屏幕外箭头；null = 不放 */
   bossAwayTicks: number | null;
+  /** KOTH 预览场景：占满或超时后 3 秒自动刷下一个数据节点 */
+  nodeLoop: boolean;
+  nodeRespawnTicks: number;
+  nodeSpawnedThisWave: boolean;
+  /** 是否开启 Gemini 双子三态循环（v0.2.0 第 1 批） */
+  geminiCycle: boolean;
+  /** 指定场景下覆盖 Boss 初始血量（例如 gemini-cycle 使用 3200） */
+  bossHpOverride: number | null;
 }
 
 export const xpNeed = (level: number) =>
@@ -95,6 +104,9 @@ export function beginSweep({ state }: Battle, reason: WaveClearReason): GameEven
   state.turrets = [];
   state.spawnMarkers = [];
   state.telegraphs = [];
+  state.dataNode = null;
+  state.player.overclockTicks = 0;
+  state.player.overclockTotal = 0;
   for (const pickup of state.pickups) pickup.attracted = true;
   return [
     { type: "wave_cleared", wave: state.wave.wave, reason },
@@ -108,7 +120,15 @@ export function stepPlaying(battle: Battle, input: InputFrame): GameEvent[] {
   state.tick++;
   state.stats.ticksPlayed++;
   state.wave.ticksLeft--;
+  if ((state.player.overclockTicks ?? 0) > 0) {
+    state.player.overclockTicks = state.player.overclockTicks! - 1;
+    if (state.player.overclockTicks <= 0) {
+      state.player.overclockTicks = 0;
+      state.player.overclockTotal = 0;
+    }
+  }
   movePlayer(state, input, events);
+  stepDataNode(battle, events);
   stepMarkers(battle, events);
   if (battle.bossAwayTicks !== null) stepBossAway(battle, battle.bossAwayTicks - 1);
   stepEnemies(battle, events);

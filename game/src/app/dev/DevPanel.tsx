@@ -31,7 +31,22 @@ export function DevPanel({ snapshot, settings, actions, eventLog }: GameUiProps 
         <button onClick={() => actions.cue("click")}>点击声</button>
         <button onClick={() => actions.cue("denied")}>被拒声</button>
       </div>
-      {hud.bosses.map((b) => <div key={b.id}>{b.name} {b.index + 1} 号：{b.hp}/{b.maxHp}</div>)}
+      {hud.dataNode && (
+        <div>
+          节点：{hud.dataNode.state === "warning" ? "预告" : `占点 ${Math.round(hud.dataNode.progress * 100)}%`}
+          {hud.dataNode.playerInside ? "（圈内）" : hud.dataNode.decaying ? "（衰减）" : ""}｜{hud.dataNode.secondsLeft}s
+        </div>
+      )}
+      {(hud.overclockSecondsLeft ?? 0) > 0 && (
+        <div>算力超频：+25% 伤/速｜剩余 {hud.overclockSecondsLeft}s</div>
+      )}
+      {hud.bosses.map((b) => (
+        <div key={b.id}>
+          {b.name} {b.index + 1} 号：{b.hp}/{b.maxHp}
+          {b.bossPhase === "god" && `｜⚡无敌 ${b.bossPhaseSecondsLeft}s`}
+          {b.bossPhase === "burnout" && `｜💦易伤×${b.damageTakenMul} ${b.bossPhaseSecondsLeft}s`}
+        </div>
+      ))}
       {result && (
         <div data-testid="dev-result">
           {result.outcome}｜{result.killedBy ? `死于 ${result.killedBy.name}` : `过波方式 ${result.clearReason}`}

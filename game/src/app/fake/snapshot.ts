@@ -3,6 +3,7 @@ import type {
 } from "../../contract/types";
 import { TICKS_PER_SECOND } from "../../contract/types";
 import { ENEMIES, ITEMS, rerollPrice, UPGRADES, WEAPONS } from "./catalog";
+import { NODE_OVERCLOCK_DMG_PCT, NODE_OVERCLOCK_SPD_PCT } from "./dataNode";
 import { isBoss } from "./enemies";
 import { cardPrice, directMergeSlot, mergeTargets, shopBlock } from "./shop";
 
@@ -69,7 +70,10 @@ function resultView(state: GameState, outcome: ResultView["outcome"]): ResultVie
 }
 
 export function buildSnapshot(state: GameState): UiSnapshot {
-  const { player, phase } = state;
+  const { player, phase, dataNode } = state;
+  const overclockTicks = player.overclockTicks ?? 0;
+  const overclockTotal = player.overclockTotal ?? 0;
+  const roundTenth = (ticks: number) => Math.ceil((ticks / TICKS_PER_SECOND) * 10) / 10;
   return {
     runId: state.runId,
     phase,
@@ -84,16 +88,38 @@ export function buildSnapshot(state: GameState): UiSnapshot {
       lastWave: state.config?.lastWave ?? 5,
       secondsLeft: Math.ceil(state.wave.ticksLeft / TICKS_PER_SECOND),
       dashCooldownRatio: player.dashCooldownTicks / DASH_COOLDOWN_TICKS,
+      dataNode: dataNode
+        ? {
+            id: dataNode.id,
+            state: dataNode.state,
+            progress: dataNode.progress,
+            playerInside: dataNode.playerInside,
+            decaying: dataNode.decaying,
+            secondsLeft: Math.ceil(dataNode.ttlTicks / TICKS_PER_SECOND),
+          }
+        : null,
+      nodesCaptured: state.stats.nodesCaptured ?? 0,
+      overclockSecondsLeft: overclockTicks > 0 ? roundTenth(overclockTicks) : 0,
+      overclockDurationSec: overclockTicks > 0 ? overclockTotal / TICKS_PER_SECOND : 0,
       bosses: state.enemies.filter((e) => isBoss(e.enemyId))
         .sort((a, b) => a.bossIndex - b.bossIndex)
-        .map(({ id, enemyId, bossIndex, hp, maxHp }) => ({
-          id, enemyId: enemyId as BossId, index: bossIndex, name: ENEMIES[enemyId].name, hp, maxHp,
+        .map(({ id, enemyId, bossIndex, hp, maxHp, bossPhase, bossPhaseTicks, invulnerable, damageTakenMul }) => ({
+          id,
+          enemyId: enemyId as BossId,
+          index: bossIndex,
+          name: ENEMIES[enemyId].name,
+          hp,
+          maxHp,
+          bossPhase: bossPhase ?? "normal",
+          bossPhaseSecondsLeft: (bossPhaseTicks ?? 0) > 0 ? roundTenth(bossPhaseTicks!) : 0,
+          invulnerable: invulnerable ?? false,
+          damageTakenMul: damageTakenMul ?? 1,
         })),
     },
     stats: {
       maxHp: player.stats.maxHp,
-      damagePct: player.stats.damagePct,
-      attackSpeedPct: player.stats.attackSpeedPct,
+      damagePct: player.stats.damagePct + (overclockTicks > 0 ? NODE_OVERCLOCK_DMG_PCT : 0),
+      attackSpeedPct: player.stats.attackSpeedPct + (overclockTicks > 0 ? NODE_OVERCLOCK_SPD_PCT : 0),
       critChance: Math.min(75, player.stats.critChance),
       moveSpeed: Math.round(220 * (1 + player.stats.moveSpeedPct / 100)),
       pickupRadius: player.stats.pickupRadius,

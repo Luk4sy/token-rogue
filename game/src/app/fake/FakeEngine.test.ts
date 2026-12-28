@@ -38,7 +38,8 @@ test("预览里的道具价格与正式内容表一致", () => {
 test("每个场景直达对应阶段，事件里的阶段首尾相接，状态是纯 JSON", () => {
   const expected: Record<Scene, GamePhase> = {
     battle: "playing", mobs: "playing", weapons: "playing", "weapons-red": "playing", bullets: "playing",
-    grok: "playing", gemini: "playing", "boss-away": "playing", stress: "playing", sweep: "playing", levelup: "levelup",
+    grok: "playing", gemini: "playing", "gemini-cycle": "playing", "boss-away": "playing", koth: "playing",
+    stress: "playing", sweep: "playing", levelup: "levelup",
     shop: "shop", "shop-full": "shop", "shop-poor": "shop", victory: "victory",
     "victory-timeout": "victory", gameover: "gameover", "gameover-boss": "gameover",
   };
@@ -532,4 +533,206 @@ test("大地图：开火倒计时不足 18 时离框退回 18，回到框内再�
   turret.x = player.x + 400;
   for (let i = 0; i < 17; i++) expect(step()).toBe(false);
   expect(step()).toBe(true);
+});
+
+test("v3 KOTH 场景：预告 → 激活 → 占点里程碑 → 出圈宽限与慢衰减 → 占满 4 项奖励与 6s 超频", () => {
+  const s = open("koth");
+  expect(has(s.events, { type: "node_warned" })).toBe(true);
+  expect(s.engine.getState().dataNode).toMatchObject({ state: "warning", radius: 115, progress: 0 });
+  expect(s.engine.getState().player.hp).toBe(50);
+
+  // 1.5s（90 tick）后激活
+  s.run(90);
+  expect(has(s.events, { type: "node_spawned" })).toBe(true);
+  const activeNode = s.engine.getState().dataNode!;
+  expect(activeNode).toMatchObject({ state: "active", progress: 0, playerInside: false, ttlTicks: 1320 });
+  expect(s.engine.getUiSnapshot().hud.dataNode).toMatchObject({ state: "active", progress: 0, secondsLeft: 22 });
+
+  // 走入圈内占到 50%（150 tick），确认触发 25 / 50 里程碑
+  const toNode: InputFrame = { ...idle, pointer: { x: activeNode.x, y: activeNode.y } };
+  while ((s.engine.getState().dataNode?.progressTicks ?? 0) < 150) s.run(1, toNode);
+  expect(has(s.events, { type: "node_progress", milestone: 25 })).toBe(true);
+  expect(has(s.events, { type: "node_progress", milestone: 50 })).toBe(true);
+  expect(s.engine.getState().dataNode!.playerInside).toBe(true);
+
+  // 立刻离开圈外：先触发 node_left，1.0s（60 tick）宽限期内进度冻结不衰减
+  const state = s.engine.getState() as GameState;
+  state.player.x = state.player.prevX = activeNode.x + 220;
+  const beforeLeave = state.dataNode!.progressTicks;
+  s.run(1, idle);
+  expect(has(s.events, { type: "node_left" })).toBe(true);
+  s.run(59, idle);
+  expect(s.engine.getState().dataNode!.progressTicks).toBe(beforeLeave);
+  expect(s.engine.getState().dataNode!.decaying).toBe(false);
+
+  // 再离圈 40 tick：按 25% 速率衰减 10 tick 进度
+  s.run(40, idle);
+  expect(s.engine.getState().dataNode!.decaying).toBe(true);
+  expect(s.engine.getState().dataNode!.progressTicks).toBeCloseTo(beforeLeave - 10, 5);
+
+  // 回到圈内占满：触发 75 里程碑 + node_captured + 回血 + 6s 超频 + 8 金币 3 经验豆
+  state.player.x = state.player.prevX = activeNode.x;
+  state.player.y = state.player.prevY = activeNode.y;
+  const hpBefore = state.player.hp;
+  const dmgBefore = s.engine.getUiSnapshot().stats.damagePct;
+  const spdBefore = s.engine.getUiSnapshot().stats.attackSpeedPct;
+  const pickupsBefore = state.pickups.length;
+  for (let i = 0; i < 200 && s.engine.getState().dataNode !== null; i++) s.run(1, idle);
+
+  const captured = s.events.find((e) => e.type === "node_captured");
+  expect(captured).toBeDefined();
+  expect(captured!.type === "node_captured" && captured!.gold).toBe(25);
+  expect(captured!.type === "node_captured" && captured!.heal).toBeGreaterThan(0);
+  expect(captured!.type === "node_captured" && captured!.overclockSec).toBe(6);
+  expect(has(s.events, { type: "node_progress", milestone: 75 })).toBe(true);
+  expect(s.engine.getState().dataNode).toBeNull();
+  expect(s.engine.getState().player.hp).toBeGreaterThan(hpBefore);
+  expect(s.engine.getState().player.overclockTicks).toBe(360);
+  expect(s.engine.getUiSnapshot().hud.overclockSecondsLeft).toBe(6);
+  expect(s.engine.getUiSnapshot().hud.nodesCaptured).toBe(1);
+  expect(s.engine.getUiSnapshot().stats.damagePct).toBe(dmgBefore + 25);
+  expect(s.engine.getUiSnapshot().stats.attackSpeedPct).toBe(spdBefore + 25);
+  expect(state.pickups.length).toBeGreaterThanOrEqual(pickupsBefore);
+
+  // 超频 360 tick 后归零，且 koth 场景 3 秒后自动刷新下一个节点
+  s.run(360, idle);
+  expect(s.engine.getState().player.overclockTicks).toBe(0);
+  expect(s.engine.getUiSnapshot().hud.overclockSecondsLeft).toBe(0);
+  expect(s.engine.getState().dataNode).not.toBeNull();
+});
+
+test("v3 KOTH 节点超时未占满发出 node_expired 并清除", () => {
+  const s = open("koth");
+  // 站原地不动（节点在 +280px 处），1.5s 预告 + 22s 激活后应超时消失
+  s.run(90 + 1320, idle);
+  expect(has(s.events, { type: "node_expired" })).toBe(true);
+  expect(s.engine.getState().dataNode).toBeNull();
+});
+
+test("v3 双子三态循环：normal 聚能 → god 无敌限频免疫/7星弹 → burnout 歇菜停火易伤×1.5 → normal", () => {
+  const s = open("gemini-cycle");
+  const phasesSeen = new Set<string>();
+  let sawCharging = false;
+  let godImmuneEvents = 0;
+  let godHitEvents = 0;
+  let godHpDropped = false;
+  let maxGodStarVolley = 0;
+  let burnoutFired = false;
+  let burnoutVulnerableHits = 0;
+
+  for (let i = 0; i < 1200; i++) {
+    const beforeLen = s.events.length;
+    const beforeProj = s.engine.getState().projectiles.filter((p) => p.kind === "enemy_star").length;
+    const beforeHp = new Map(
+      s.engine.getState().enemies.filter((e) => e.enemyId === "gemini_twin").map((e) => [e.id, e.hp]),
+    );
+    s.run(1, idle);
+    const now = s.events.slice(beforeLen);
+    const twins = s.engine.getState().enemies.filter((e) => e.enemyId === "gemini_twin");
+    if (twins.length === 0) continue;
+    const phase = twins[0]!.bossPhase!;
+    phasesSeen.add(phase);
+    if (twins[0]!.phaseCharging) sawCharging = true;
+
+    // 两只存活双子形态与计时完全同步
+    if (twins.length === 2) {
+      expect(twins[1]!.bossPhase).toBe(twins[0]!.bossPhase);
+      expect(twins[1]!.bossPhaseTicks).toBe(twins[0]!.bossPhaseTicks);
+    }
+
+    // 每次切态只发一条 boss_phase_changed
+    expect(now.filter((e) => e.type === "boss_phase_changed").length).toBeLessThanOrEqual(1);
+
+    if (phase === "god") {
+      expect(twins[0]!.invulnerable).toBe(true);
+      expect(twins[0]!.damageTakenMul).toBe(0);
+      expect(s.engine.getUiSnapshot().hud.bosses[0]).toMatchObject({ bossPhase: "god", invulnerable: true, damageTakenMul: 0 });
+      for (const t of twins) {
+        const prev = beforeHp.get(t.id);
+        if (prev !== undefined && t.hp < prev) godHpDropped = true;
+      }
+      godImmuneEvents += now.filter((e) => e.type === "enemy_immune" && e.enemyId === "gemini_twin").length;
+      godHitEvents += now.filter((e) => e.type === "enemy_hit" && e.enemyId === "gemini_twin").length;
+      const afterProj = s.engine.getState().projectiles.filter((p) => p.kind === "enemy_star").length;
+      if (now.some((e) => e.type === "enemy_fired" && e.enemyId === "gemini_twin")) {
+        maxGodStarVolley = Math.max(maxGodStarVolley, afterProj - beforeProj);
+      }
+    }
+
+    if (phase === "burnout") {
+      expect(twins[0]!.invulnerable).toBe(false);
+      expect(twins[0]!.damageTakenMul).toBe(1.5);
+      if (now.some((e) => e.type === "enemy_fired" && e.enemyId === "gemini_twin")) burnoutFired = true;
+      burnoutVulnerableHits += now.filter((e) => e.type === "enemy_hit" && e.enemyId === "gemini_twin" && e.vulnerable).length;
+    }
+  }
+
+  expect([...phasesSeen].sort()).toEqual(["burnout", "god", "normal"]);
+  expect(sawCharging).toBe(true);
+  expect(godHpDropped).toBe(false);
+  expect(godHitEvents).toBe(0);
+  // 限频：6 秒 god 期双子合计最多约 2 * 3 * 6 = 36 次免疫提示（绝不每发都刷屏）
+  expect(godImmuneEvents).toBeGreaterThan(0);
+  expect(godImmuneEvents).toBeLessThanOrEqual(40);
+  expect(maxGodStarVolley).toBe(7);
+  expect(burnoutFired).toBe(false);
+  expect(burnoutVulnerableHits).toBeGreaterThan(0);
+  expect(has(s.events, { type: "boss_phase_changed", from: "normal", to: "god" })).toBe(true);
+  expect(has(s.events, { type: "boss_phase_changed", from: "god", to: "burnout" })).toBe(true);
+  expect(has(s.events, { type: "boss_phase_changed", from: "burnout", to: "normal" })).toBe(true);
+});
+
+test("v3 双子 god 结束时：aim 中立刻取消换位并清预警，dash 中等冲完再切 burnout", () => {
+  // 场景 1：aim 中 god 到期 → 立刻取消换位与预警并切 burnout
+  {
+    const s = open("gemini-cycle");
+    s.run(60, idle); // 等双子落地
+    const state = s.engine.getState() as GameState;
+    const twins = state.enemies.filter((e) => e.enemyId === "gemini_twin");
+    expect(twins.length).toBe(2);
+    for (const t of twins) {
+      t.bossPhase = "god";
+      t.bossPhaseTicks = 1;
+      t.bossPhaseTotal = 360;
+      t.invulnerable = true;
+      t.damageTakenMul = 0;
+      t.action = "aim";
+      t.actionTicks = 30;
+    }
+    state.telegraphs.push({
+      id: 9999, ownerId: twins[0]!.id, kind: "gemini_swap",
+      x1: twins[0]!.x, y1: twins[0]!.y, x2: twins[1]!.x, y2: twins[1]!.y,
+      width: 52, ticksLeft: 30, ticksTotal: 54,
+    });
+    s.run(1, idle);
+    expect(twins[0]!.bossPhase).toBe("burnout");
+    expect(twins[0]!.action).toBe("move");
+    expect(state.telegraphs.filter((t) => t.kind === "gemini_swap")).toHaveLength(0);
+  }
+
+  // 场景 2：dash 中 god 到期 → 等 dash 走完后立刻切 burnout
+  {
+    const s = open("gemini-cycle");
+    s.run(60, idle);
+    const state = s.engine.getState() as GameState;
+    const twins = state.enemies.filter((e) => e.enemyId === "gemini_twin");
+    for (const t of twins) {
+      t.bossPhase = "god";
+      t.bossPhaseTicks = 1;
+      t.bossPhaseTotal = 360;
+      t.invulnerable = true;
+      t.damageTakenMul = 0;
+      t.action = "dash";
+      t.actionTicks = 2;
+      t.dirX = 1;
+      t.dirY = 0;
+      t.dashSpeed = 100;
+    }
+    s.run(1, idle);
+    expect(twins[0]!.bossPhase).toBe("god"); // 冲刺还剩 1 tick，暂缓切换
+    s.run(1, idle);
+    expect(twins[0]!.action).toBe("move"); // 冲刺结束
+    s.run(1, idle);
+    expect(twins[0]!.bossPhase).toBe("burnout"); // 立刻进入 burnout
+  }
 });
