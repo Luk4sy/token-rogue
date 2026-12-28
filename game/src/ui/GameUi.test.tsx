@@ -1224,3 +1224,79 @@ describe("商店展示、statLines 顺序、操作拒判与键盘合并", () => 
     expect(cue).toHaveBeenLastCalledWith("click");
   });
 });
+
+describe("v3 战斗提示", () => {
+  function mountHud() {
+    vi.useFakeTimers();
+    const { actions } = makeActions();
+    const base = makeSnapshot();
+    const view = (hud: Partial<UiSnapshot["hud"]>, phase: UiSnapshot["phase"] = "playing", runId = 1) => (
+      <GameUi
+        snapshot={{ ...base, phase, runId, hud: { ...base.hud, wave: 5, ...hud } }}
+        settings={defaultSettings}
+        actions={actions}
+      />
+    );
+    const { rerender } = render(view({}));
+    return (...args: Parameters<typeof view>) => rerender(view(...args));
+  }
+
+  const alert = () => screen.queryByTestId("hud-alert-banner");
+  const twin = { id: 3, index: 0, enemyId: "gemini_twin", name: "Gemini", hp: 800, maxHp: 3200 } as const;
+  const node = { id: 1, state: "active", secondsLeft: 22, playerInside: false, progress: 0, decaying: false } as const;
+
+  test("双子共享切态只提示一次，倒计时刷新和一只阵亡不延长横幅", () => {
+    const update = mountHud();
+    update({ bosses: [twin] });
+    expect(alert()).toBeNull();
+    const god = { ...twin, bossPhase: "god", bossPhaseSecondsLeft: 4.2, invulnerable: true } as const;
+    const other = { ...god, id: 4, index: 1 };
+    update({ bosses: [god, other] });
+    expect(alert()?.textContent).toBe("Gemini 成神暴走！注意躲避！");
+    expect(screen.getByTestId("hud-boss-phase-0").textContent).toBe("⚡ 成神无敌 4.2s");
+    act(() => vi.advanceTimersByTime(900));
+    update({ bosses: [{ ...other, bossPhaseSecondsLeft: 3.3 }] });
+    act(() => vi.advanceTimersByTime(299));
+    expect(alert()).toBeTruthy();
+    act(() => vi.advanceTimersByTime(1));
+    expect(alert()).toBeNull();
+    update({ bosses: [{ ...twin, bossPhase: "burnout", damageTakenMul: 1.5, bossPhaseSecondsLeft: 3.8 }] });
+    expect(alert()?.textContent).toBe("Gemini 算力过载歇菜！全火力输出！");
+    expect(screen.getByTestId("hud-boss-phase-0").textContent).toBe("💦 歇菜易伤 ×1.5 · 3.8s");
+    update({ bosses: [{ ...twin, bossPhase: "normal" }] });
+    expect(screen.queryByTestId("hud-boss-phase-0")).toBeNull();
+  });
+
+  test("节点预告、激活、进圈、衰减、占满与超频结束", () => {
+    const update = mountHud();
+    update({ dataNode: { ...node, state: "warning", secondsLeft: 2 } });
+    expect(alert()?.textContent).toContain("定位");
+    update({ dataNode: node });
+    expect(alert()?.textContent).toContain("已激活");
+    update({ dataNode: { ...node, playerInside: true, progress: 0.6 } });
+    expect(screen.getByTestId("hud-data-node-status").textContent).toBe("60%");
+    update({ dataNode: { ...node, decaying: true, progress: 0.5 } });
+    expect(screen.getByTestId("hud-data-node-status").textContent).toBe("衰减 50%");
+    update({ dataNode: null, nodesCaptured: 1, overclockSecondsLeft: 3, overclockDurationSec: 6 });
+    expect(alert()?.textContent).toContain("占领成功");
+    const bar = screen.getByTestId("hud-overclock");
+    expect(bar.textContent).toContain("+25% 伤害/攻速");
+    expect(bar.textContent).toContain("3.0s");
+    expect(bar.querySelector<HTMLElement>(".ui-meter-fill")?.style.width).toBe("50%");
+    update({ nodesCaptured: 1, overclockSecondsLeft: 0 });
+    expect(screen.queryByTestId("hud-overclock")).toBeNull();
+  });
+
+  test("直接激活时提示，暂停恢复、超时消失和换局不误报", () => {
+    const update = mountHud();
+    update({ dataNode: node });
+    expect(alert()?.textContent).toContain("已激活");
+    update({ dataNode: node }, "paused");
+    update({ dataNode: node });
+    expect(alert()).toBeNull();
+    update({ dataNode: null, nodesCaptured: 0 });
+    expect(alert()).toBeNull();
+    update({ nodesCaptured: 1 }, "playing", 2);
+    expect(alert()).toBeNull();
+  });
+});

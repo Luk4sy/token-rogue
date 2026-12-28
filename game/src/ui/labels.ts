@@ -1,5 +1,7 @@
 import type {
   BossId,
+  BossPhase,
+  HudView,
   DeepReadonly,
   RejectReason,
   StatsView,
@@ -45,6 +47,30 @@ export const WAVE_BANNER_TEXT: Record<number, string> = {
   4: "Grok 女王来砸场，看红线躲开",
   5: "黑心双子来了，打倒或撑住",
 };
+
+/** v0.2.0 Gemini 双子切态横幅文案（1.2s 顶部安全区轻量淡出） */
+export const BOSS_PHASE_ALERT_TEXT = {
+  god: "Gemini 成神暴走！注意躲避！",
+  burnout: "Gemini 算力过载歇菜！全火力输出！",
+};
+
+/** v0.2.0 数据节点（KOTH）激活与占满提示文案 */
+export const NODE_ALERT_TEXT = {
+  warning: "数据节点定位中！准备进圈占领",
+  active: "数据节点已激活！进圈占领",
+  captured: "占领成功！算力超频开启",
+} as const;
+
+export function formatPhaseSeconds(seconds?: number): string {
+  return seconds == null ? "" : `${Math.max(0, seconds).toFixed(1)}s`;
+}
+
+export function resolveBossPhase(boss: DeepReadonly<HudView["bosses"][number]>): BossPhase {
+  if (boss.enemyId !== "gemini_twin") return "normal";
+  if (boss.bossPhase) return boss.bossPhase;
+  if (boss.invulnerable) return "god";
+  return (boss.damageTakenMul ?? 1) > 1 ? "burnout" : "normal";
+}
 
 /** Boss 血条配色：双子 0 号金 #fbbf24，1 号紫粉 #e879f9，与画面一致 */
 export function bossBarColor(enemyId: BossId, index: number): string {

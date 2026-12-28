@@ -1,10 +1,29 @@
 import type { FC, MouseEvent } from "react";
-import type { AppSettings, DeepReadonly, GamePhase, HudView, UiActions } from "../contract/types";
-import { bossBarColor } from "./labels";
+import type {
+  AppSettings,
+  DeepReadonly,
+  GamePhase,
+  HudView,
+  UiActions,
+} from "../contract/types";
+import { bossBarColor, formatPhaseSeconds, resolveBossPhase } from "./labels";
 import { UiIcon } from "./UiIcon";
 
 export interface WaveBannerInfo {
   readonly wave: number;
+  readonly text: string;
+}
+
+export type HudAlertTone =
+  | "boss-god"
+  | "boss-burnout"
+  | "node-warn"
+  | "node-active"
+  | "node-captured";
+
+export interface HudAlertInfo {
+  readonly id: number;
+  readonly tone: HudAlertTone;
   readonly text: string;
 }
 
@@ -15,9 +34,62 @@ interface BattleHudProps {
   actions: UiActions;
   inert?: boolean;
   waveBanner?: WaveBannerInfo | null;
+  hudAlert?: HudAlertInfo | null;
 }
 
 const clampPct = (value: number) => Math.max(0, Math.min(100, value));
+
+const ShieldLockIcon: FC = () => (
+  <svg
+    className="ui-boss-phase-icon"
+    viewBox="0 0 16 16"
+    width="12"
+    height="12"
+    fill="none"
+    aria-hidden="true"
+  >
+    <path
+      d="M8 1.5L13.5 3.6V7.6C13.5 11.1 11.2 13.7 8 14.8C4.8 13.7 2.5 11.1 2.5 7.6V3.6L8 1.5Z"
+      fill="rgba(251, 191, 36, 0.24)"
+      stroke="#fde68a"
+      strokeWidth="1.4"
+      strokeLinejoin="round"
+    />
+    <rect x="5.7" y="7.4" width="4.6" height="3.6" rx="0.9" fill="#fef3c7" />
+    <path
+      d="M6.6 7.4V6.2C6.6 5.4 7.2 4.8 8 4.8C8.8 4.8 9.4 5.4 9.4 6.2V7.4"
+      stroke="#fef3c7"
+      strokeWidth="1.3"
+      strokeLinecap="round"
+    />
+  </svg>
+);
+
+const BrokenShieldIcon: FC = () => (
+  <svg
+    className="ui-boss-phase-icon"
+    viewBox="0 0 16 16"
+    width="12"
+    height="12"
+    fill="none"
+    aria-hidden="true"
+  >
+    <path
+      d="M8 1.5L13.5 3.6V7.6C13.5 11.1 11.2 13.7 8 14.8C4.8 13.7 2.5 11.1 2.5 7.6V3.6L8 1.5Z"
+      fill="rgba(56, 189, 248, 0.22)"
+      stroke="#7dd3fc"
+      strokeWidth="1.4"
+      strokeLinejoin="round"
+    />
+    <path
+      d="M9.1 2.8L6.7 6.8L9.2 8.2L6.9 13.2"
+      stroke="#e0f2fe"
+      strokeWidth="1.5"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+    />
+  </svg>
+);
 
 export const BattleHud: FC<BattleHudProps> = ({
   phase,
@@ -26,6 +98,7 @@ export const BattleHud: FC<BattleHudProps> = ({
   actions,
   inert = false,
   waveBanner = null,
+  hudAlert = null,
 }) => {
   const hpPct = hud.maxHp > 0 ? clampPct((hud.hp / hud.maxHp) * 100) : 0;
   const xpPct = hud.xpNeed > 0 ? clampPct((hud.xp / hud.xpNeed) * 100) : 0;
@@ -34,6 +107,17 @@ export const BattleHud: FC<BattleHudProps> = ({
   const lowTime = phase === "playing" && hud.secondsLeft <= 5;
   const isSweep = phase === "wave_sweep";
   const isTwins = hud.bosses.some((boss) => boss.enemyId === "gemini_twin");
+
+  const overclockSec = hud.overclockSecondsLeft ?? 0;
+  const showOverclock = overclockSec > 0;
+  const overclockDuration =
+    hud.overclockDurationSec && hud.overclockDurationSec > 0
+      ? hud.overclockDurationSec
+      : overclockSec;
+  const overclockPct = showOverclock ? clampPct((overclockSec / overclockDuration) * 100) : 0;
+
+  const dataNode = hud.dataNode ?? null;
+  const nodeProgressPct = dataNode ? clampPct(dataNode.progress * 100) : 0;
 
   const blurThen = (fn: () => void) => (e: MouseEvent<HTMLButtonElement>) => {
     e.currentTarget.blur();
@@ -100,6 +184,19 @@ export const BattleHud: FC<BattleHudProps> = ({
               {hud.secondsLeft}s
             </span>
           </div>
+          {hudAlert && (
+            <div
+              key={hudAlert.id}
+              className={`ui-hud-alert is-${hudAlert.tone}`}
+              data-testid="hud-alert-banner"
+              data-alert-tone={hudAlert.tone}
+              role="status"
+            >
+              {hudAlert.tone === "boss-god" && <ShieldLockIcon />}
+              {hudAlert.tone === "boss-burnout" && <BrokenShieldIcon />}
+              <span className="ui-hud-alert-text">{hudAlert.text}</span>
+            </div>
+          )}
           {isSweep && (
             <div className="ui-sweep-banner" data-testid="hud-sweep">
               波次结束 · 全图吸豆中…
@@ -107,39 +204,58 @@ export const BattleHud: FC<BattleHudProps> = ({
           )}
         </div>
 
-        <div className="ui-hud-actions" data-testid="hud-actions">
-          <button
-            type="button"
-            className={`ui-btn ui-btn-sm ${settings.followPointer ? "ui-btn-accent" : "ui-btn-ghost"}`}
-            data-testid="hud-follow"
-            aria-pressed={settings.followPointer}
-            tabIndex={inert ? -1 : undefined}
-            onClick={onToggleFollow}
-          >
-            跟鼠标：{settings.followPointer ? "开" : "关"}
-          </button>
-          <button
-            type="button"
-            className={`ui-btn ui-btn-sm ${settings.muted ? "ui-btn-muted" : "ui-btn-ghost"}`}
-            data-testid="hud-mute"
-            aria-pressed={settings.muted}
-            tabIndex={inert ? -1 : undefined}
-            onClick={onToggleMute}
-          >
-            <UiIcon id={settings.muted ? "sound_off" : "sound_on"} size={18} />
-            <span>{settings.muted ? "静音" : "声音"}</span>
-          </button>
-          <button
-            type="button"
-            className={`ui-btn ui-btn-sm ui-btn-ghost ${isSweep ? "is-blocked" : ""}`}
-            data-testid="hud-pause"
-            aria-disabled={isSweep}
-            tabIndex={inert ? -1 : undefined}
-            onClick={onPause}
-          >
-            <UiIcon id="pause" size={18} />
-            <span>暂停</span>
-          </button>
+        <div className="ui-hud-right">
+          {showOverclock && (
+            <div className="ui-hud-panel ui-overclock-bar" data-testid="hud-overclock">
+              <div className="ui-overclock-head">
+                <span className="ui-overclock-label">算力超频 <span>+25% 伤害/攻速</span></span>
+                <span className="ui-overclock-timer" data-testid="hud-overclock-timer">
+                  {formatPhaseSeconds(overclockSec)}
+                </span>
+              </div>
+              <div className="ui-meter-track ui-overclock-track">
+                <div
+                  className="ui-meter-fill ui-meter-overclock"
+                  style={{ width: `${overclockPct}%` }}
+                />
+              </div>
+            </div>
+          )}
+
+          <div className="ui-hud-actions" data-testid="hud-actions">
+            <button
+              type="button"
+              className={`ui-btn ui-btn-sm ${settings.followPointer ? "ui-btn-accent" : "ui-btn-ghost"}`}
+              data-testid="hud-follow"
+              aria-pressed={settings.followPointer}
+              tabIndex={inert ? -1 : undefined}
+              onClick={onToggleFollow}
+            >
+              跟鼠标：{settings.followPointer ? "开" : "关"}
+            </button>
+            <button
+              type="button"
+              className={`ui-btn ui-btn-sm ${settings.muted ? "ui-btn-muted" : "ui-btn-ghost"}`}
+              data-testid="hud-mute"
+              aria-pressed={settings.muted}
+              tabIndex={inert ? -1 : undefined}
+              onClick={onToggleMute}
+            >
+              <UiIcon id={settings.muted ? "sound_off" : "sound_on"} size={18} />
+              <span>{settings.muted ? "静音" : "声音"}</span>
+            </button>
+            <button
+              type="button"
+              className={`ui-btn ui-btn-sm ui-btn-ghost ${isSweep ? "is-blocked" : ""}`}
+              data-testid="hud-pause"
+              aria-disabled={isSweep}
+              tabIndex={inert ? -1 : undefined}
+              onClick={onPause}
+            >
+              <UiIcon id="pause" size={18} />
+              <span>暂停</span>
+            </button>
+          </div>
         </div>
       </div>
 
@@ -155,7 +271,7 @@ export const BattleHud: FC<BattleHudProps> = ({
           className={`ui-hud-panel ui-dash-box ${dashReady ? "is-ready" : ""}`}
           data-testid="hud-dash"
         >
-          <span className="ui-dash-label">冲刺 [Space]</span>
+          <span className="ui-dash-label">冲刺<span> [Space]</span></span>
           <div className="ui-meter-track ui-meter-track-dash">
             <div className="ui-meter-fill ui-meter-dash" style={{ width: `${dashFillPct}%` }} />
           </div>
@@ -170,21 +286,53 @@ export const BattleHud: FC<BattleHudProps> = ({
             {hud.bosses.map((boss) => {
               const pct = boss.maxHp > 0 ? clampPct((boss.hp / boss.maxHp) * 100) : 0;
               const color = bossBarColor(boss.enemyId, boss.index);
+              const bossPhase = resolveBossPhase(boss);
+              const phaseClass =
+                bossPhase === "god"
+                  ? " is-phase-god"
+                  : bossPhase === "burnout"
+                    ? " is-phase-burnout"
+                    : "";
               return (
                 <div
                   key={boss.id}
-                  className="ui-hud-panel ui-boss-bar"
+                  className={`ui-hud-panel ui-boss-bar${phaseClass}`}
                   style={{
                     borderColor: color,
                     gridColumn: isTwins ? boss.index + 1 : undefined,
                   }}
                   data-testid={`hud-boss-${boss.index}`}
                   data-boss-color={color}
+                  data-boss-phase={bossPhase}
                 >
                   <div className="ui-boss-head">
-                    <span className="ui-boss-name" style={{ color }}>
-                      {boss.name}
-                    </span>
+                    <div className="ui-boss-title-group">
+                      <span className="ui-boss-name" style={{ color }}>
+                        {boss.name}
+                      </span>
+                      {bossPhase === "god" && (
+                        <span
+                          className="ui-boss-phase-badge is-god"
+                          data-testid={`hud-boss-phase-${boss.index}`}
+                        >
+                          <ShieldLockIcon />
+                          <span>⚡ 成神无敌 {formatPhaseSeconds(boss.bossPhaseSecondsLeft)}</span>
+                        </span>
+                      )}
+                      {bossPhase === "burnout" && (
+                        <span
+                          className="ui-boss-phase-badge is-burnout"
+                          data-testid={`hud-boss-phase-${boss.index}`}
+                        >
+                          <BrokenShieldIcon />
+                          <span>
+                            💦 歇菜易伤 {boss.damageTakenMul != null && `×${boss.damageTakenMul}`}
+                            {boss.bossPhaseSecondsLeft != null && " · "}
+                            {formatPhaseSeconds(boss.bossPhaseSecondsLeft)}
+                          </span>
+                        </span>
+                      )}
+                    </div>
                     <span className="ui-boss-hp">
                       {Math.ceil(boss.hp)} / {boss.maxHp}
                     </span>
@@ -198,6 +346,35 @@ export const BattleHud: FC<BattleHudProps> = ({
                 </div>
               );
             })}
+          </div>
+        )}
+
+        {dataNode && (
+          <div
+            className={`ui-hud-panel ui-node-box is-${dataNode.state}${dataNode.playerInside ? " is-inside" : ""}${dataNode.decaying ? " is-decaying" : ""}${hud.bosses.length > 0 ? " has-bosses" : ""}`}
+            data-testid="hud-data-node"
+            data-node-state={dataNode.state}
+          >
+            <span className="ui-node-label">
+              {dataNode.state === "warning" ? "节点定位" : "数据节点"}
+            </span>
+            {dataNode.state === "active" && (
+              <div className="ui-meter-track ui-meter-track-node">
+                <div
+                  className="ui-meter-fill ui-meter-node"
+                  style={{ width: `${nodeProgressPct}%` }}
+                />
+              </div>
+            )}
+            <span className="ui-node-state" data-testid="hud-data-node-status">
+              {dataNode.state === "warning"
+                ? `${dataNode.secondsLeft}s`
+                : dataNode.playerInside
+                  ? `${Math.round(nodeProgressPct)}%`
+                  : dataNode.decaying
+                    ? `衰减 ${Math.round(nodeProgressPct)}%`
+                    : `${dataNode.secondsLeft}s`}
+            </span>
           </div>
         )}
       </div>
