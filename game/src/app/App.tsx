@@ -61,6 +61,11 @@ function Interface({ runtime, showPanel }: { runtime: Runtime; showPanel: boolea
   return (
     <>
       <GameUi {...props} />
+      {meta?.storage === "conflict" && <details className="save-recovery" open>
+        <summary>{meta.interrupted ? "上次写入中断，结果未确认" : "存档冲突，已停止写入"}，查看恢复步骤</summary>
+        <p role="alert">请关闭其他游戏页，重新打开本页后再试。若仍提示冲突，请保留浏览器站点数据，
+          备份此浏览器配置并联系维护者核对存档。不要清档或删除事务标记。</p>
+      </details>}
       {showPanel && <DevPanel {...props} eventLog={runtime.eventLog} />}
     </>
   );

@@ -8,7 +8,7 @@ import { createEventLog } from "./dev/eventLog";
 import { GameDriver } from "./driver";
 import { createFakeEngine } from "./fake/FakeEngine";
 import { previewUpgrades } from "./fake/meta";
-import { createMetaStore, EPOCH_KEY, META_KEY } from "./storage";
+import { createMetaStore, EPOCH_KEY, META_KEY, settlementReward } from "./storage";
 import { createInput } from "./input";
 import type { AppParams } from "./params";
 
@@ -90,15 +90,25 @@ export function createRuntime(params: AppParams, host: HTMLElement, { onReady, o
     pendingCue = 0;
     successCue("shards_earned");
   }
+  let invalidRun: number | undefined;
   const stopSettlement = meta && driver.subscribe(() => {
     const snapshot = driver.getSnapshot();
     const { runId, result } = snapshot;
     if (!result) {
       pendingCue = 0;
+      invalidRun = undefined;
       meta.setSettlement(undefined);
       return;
     }
-    if (meta.getSnapshot().settlement?.runId === runId) return;
+    const prior = meta.getSnapshot().settlement;
+    if (prior?.runId === runId && (prior.status !== "failed" || invalidRun !== runId)) return;
+    // 仅明细校验失败才等同局更正。相同坏快照不重复发布，也不进入存储队列。
+    if (settlementReward(snapshot) === null) {
+      if (invalidRun !== runId) meta.setSettlement({ runId, status: "failed" });
+      invalidRun = runId;
+      return;
+    }
+    invalidRun = undefined;
     meta.setSettlement({ runId, status: "pending" });
     void meta.settle(snapshot).catch(() => false).then(ok => {
       if (signal.aborted || runId !== driver.getSnapshot().runId ||

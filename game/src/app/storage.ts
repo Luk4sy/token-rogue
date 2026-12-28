@@ -49,7 +49,7 @@ function bonuses(save: MetaSave, table: MetaUpgrades): MetaBonuses {
 
 export const EPOCH_KEY = META_KEY + ":epoch";
 type Settlement = Pick<DeepReadonly<UiSnapshot>, "runId" | "phase" | "result">;
-function reward({ runId, phase, result }: Settlement) {
+export function settlementReward({ runId, phase, result }: Settlement) {
   if (!count(runId) || !runId || !result || result.outcome !== phase ||
       (phase !== "victory" && phase !== "gameover") || !count(result.shardsEarned)) return null;
   const b = result.shardBreakdown;
@@ -68,6 +68,7 @@ export function createMetaStore(table: MetaUpgrades, open?: () => Backend) {
   let observed: string | null = null;
   let lastSettled = 0;
   let dirty = false;
+  let interrupted = false;
   let settlement: MetaView["settlement"];
   const listeners = new Set<() => void>();
   if (open) {
@@ -82,9 +83,9 @@ export function createMetaStore(table: MetaUpgrades, open?: () => Backend) {
     } catch { storage = "unavailable"; }
   }
 
-  function snapshot(): DeepReadonly<MetaView> {
+  function snapshot(): DeepReadonly<MetaView> & { interrupted: boolean } {
     return {
-      save, storage, settlement, ...bonuses(save, table),
+      save, storage, settlement, interrupted, ...bonuses(save, table),
       upgrades: META_UPGRADE_IDS.map(id => {
         const rank = save.ranks[id], def = table[id];
         const nextPrice = def.prices[rank] ?? null;
@@ -112,10 +113,10 @@ export function createMetaStore(table: MetaUpgrades, open?: () => Backend) {
   }
 
   type Change = (current: MetaSave) => MetaSave | null;
-  async function transact(change: Change, clear = false): Promise<boolean> {
+  async function transact(change: Change, clear = false, settledId?: number): Promise<boolean> {
     const original = observed;
-    let writtenId: string | null = null;
-    function apply(db?: Backend) {
+
+    function apply(db?: Backend, id?: string) {
       if (db) {
         try { refresh(); }
         catch { db = undefined; }
@@ -134,18 +135,16 @@ export function createMetaStore(table: MetaUpgrades, open?: () => Backend) {
         try {
           if (clear) {
             // 先换代再删除。即使第二步失败，旧标签也不能把旧进度写回来。
-            const nextEpoch = crypto.randomUUID();
+            const nextEpoch = id ?? crypto.randomUUID();
             db.setItem(EPOCH_KEY, nextEpoch);
             epoch = nextEpoch;
             db.removeItem(META_KEY);
             observed = null;
-            writtenId = nextEpoch;
           } else {
-            const writeId = crypto.randomUUID();
+            const writeId = id ?? crypto.randomUUID();
             const raw = JSON.stringify({ ...next, writeId });
             db.setItem(META_KEY, raw);
             observed = raw;
-            writtenId = writeId;
           }
           dirty = false;
           storage = "persistent";
@@ -155,6 +154,7 @@ export function createMetaStore(table: MetaUpgrades, open?: () => Backend) {
           dirty = true;
         }
       } else if (open) dirty = true;
+      if (settledId !== undefined) lastSettled = settledId;
       save = next;
       publish();
       return true;
@@ -164,27 +164,38 @@ export function createMetaStore(table: MetaUpgrades, open?: () => Backend) {
     if (!db) return apply();
     let entered = false;
     try {
-      return await navigator.locks.request(META_KEY, { mode: "exclusive" }, () => {
+      const ok = await navigator.locks.request(META_KEY, { mode: "exclusive" }, () => {
         entered = true;
         if (typeof Storage === "undefined" || !(db instanceof Storage)) return apply(db);
         return withRevision(META_KEY, {
-          clearingInvalid: clear && storage === "invalid",
-          readId() {
-            const raw = db.getItem(META_KEY);
-            if (raw === null) return db.getItem(EPOCH_KEY);
-            try { return JSON.parse(raw)?.writeId ?? null; }
-            catch { return null; }
+          read: () => ({ raw: db.getItem(META_KEY), epoch: db.getItem(EPOCH_KEY) }),
+          valid: raw => decode(raw, table) !== null,
+          plan(id) {
+            refresh();
+            if (storage === "invalid" && !clear) return apply();
+            const next = storage === "conflict" || (clear && original !== observed) ? null : change(save);
+            if (!next) {
+              if (view.storage !== storage || view.save !== save) publish();
+              return false;
+            }
+            return clear ? { raw: null, epoch: id } : { raw: JSON.stringify({ ...next, writeId: id }), epoch };
           },
-          writtenId: () => writtenId,
-          apply: () => apply(db),
+          apply: id => apply(db, id),
           unavailable: () => apply(),
-          conflict() {
+          conflict(uncertain = false) {
+            interrupted ||= uncertain;
             storage = "conflict";
             publish();
             return false;
           },
         });
       });
+      if (ok && !clear && storage === "persistent" && settlement?.status === "session" &&
+          settlement.runId === lastSettled) {
+        settlement = { runId: lastSettled, status: "credited" };
+        publish();
+      }
+      return ok;
     } catch (error) {
       if (entered) throw error;
       // 锁不可用时绝不无锁写入。只在内存推进，下一次取得锁后核对原文再尝试保存。
@@ -210,18 +221,17 @@ export function createMetaStore(table: MetaUpgrades, open?: () => Backend) {
     },
     runBonuses: () => bonuses(save, table),
     async settle(input: Settlement) {
-      const earned = reward(input);
+      const earned = settlementReward(input);
       const { runId, phase } = input;
       if (earned === null || runId <= lastSettled) return false;
       return transact(current => {
         const total = current.totalShardsEarned + earned;
         if (runId <= lastSettled || !count(total) || !count(current.runsPlayed + 1)) return null;
-        lastSettled = runId;
         return {
           ...current, shards: current.shards + earned, totalShardsEarned: total,
           runsPlayed: current.runsPlayed + 1, victories: current.victories + Number(phase === "victory"),
         };
-      });
+      }, false, runId);
     },
     buyMetaUpgrade(id: MetaUpgradeId) {
       const rank = save.ranks[id];

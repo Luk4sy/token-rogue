@@ -155,3 +155,46 @@ test.each(["rejected", "quota", "conflict"] as const)("真引擎产出与到账�
   expect(rt.getMeta()?.save.shards).toBe(failure === "conflict" ? 0 : 10);
   expect(cue).not.toHaveBeenCalled();
 });
+
+test("同局错误明细只报一次，更正后入账并提示一次", async () => {
+  const rt = await mount("?seed=76");
+  const engine = vi.mocked(createEngine).mock.results[0]!.value as ReturnType<typeof createEngine>;
+  const original = engine.getUiSnapshot.bind(engine);
+  let bad = true;
+  vi.spyOn(engine, "getUiSnapshot").mockImplementation(() => {
+    const snap = original();
+    return bad && snap.result ? { ...snap, result: { ...snap.result, shardBreakdown: undefined } } : snap;
+  });
+  rt.startRun();
+  rt.driver.frame(10);
+  activeState().player.hp = 0;
+  rt.driver.frame(30);
+  const failed = rt.getMeta()?.settlement;
+  expect(failed?.status).toBe("failed");
+  rt.driver.frame(130);
+  expect(rt.getMeta()?.settlement).toBe(failed);
+  expect(db.setItem).not.toHaveBeenCalled();
+  bad = false;
+  rt.driver.frame(230);
+  rt.driver.frame(330);
+  await vi.waitFor(() => expect(rt.getMeta()?.settlement?.status).toBe("credited"));
+  rt.driver.frame(430);
+  expect(rt.getMeta()?.save).toMatchObject({ shards: 10, runsPlayed: 1 });
+  expect(db.setItem).toHaveBeenCalledOnce();
+  expect(cue.mock.calls).toEqual([["shards_earned"]]);
+});
+
+test("配额恢复后本局变为已保存，不补发结算音", async () => {
+  const rt = await mount("?seed=76");
+  rt.startRun();
+  rt.driver.frame(10);
+  db.setItem.mockImplementationOnce(() => { throw Error("quota"); });
+  activeState().wave.wave = 4;
+  activeState().player.hp = 0;
+  rt.driver.frame(30);
+  await vi.waitFor(() => expect(rt.getMeta()?.settlement?.status).toBe("session"));
+  expect(await rt.metaActions!.buyMetaUpgrade("meta_hp")).toBe(true);
+  expect(rt.getMeta()?.settlement).toEqual({ runId: 1, status: "credited" });
+  expect(JSON.parse(data.get(META_KEY)!)).toMatchObject({ totalShardsEarned: 40, shards: 15 });
+  expect(cue.mock.calls).toEqual([["meta_buy"]]);
+});
