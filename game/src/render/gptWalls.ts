@@ -93,6 +93,9 @@ export class GptWalls {
   readonly waves = new Graphics();
   readonly shards;
   private pool: Wall[] = [];
+  // 实体 ID 在波内唯一。连续收到死亡和吸豆清场时，同一段只碎一次。
+  private readonly removed = new Set<number>();
+  private readonly breaks = new Map<number, Extract<GameEvent, { type: "obstacle_broken" }>>();
   private flashes = new Map<number, number>();
   private ripples: { x: number; y: number; age: number }[] = [];
   constructor(
@@ -105,6 +108,8 @@ export class GptWalls {
   }
 
   reset() {
+    this.removed.clear();
+    this.breaks.clear();
     this.flashes.clear();
     this.ripples.length = 0;
     this.shards?.reset();
@@ -128,6 +133,27 @@ export class GptWalls {
         break;
       case "obstacle_broken":
         this.flashes.delete(ev.id);
+        if (ev.reason === "boss_dead" || ev.reason === "wave_sweep") {
+          // 清场只落少量翡翠玻璃，不飞金边和条款。
+          for (const side of [-1, 1]) {
+            for (const speed of [65, 145]) {
+              this.shards?.add("glass", {
+                x: ev.x,
+                y: ev.y,
+                vx: side * speed,
+                vy: speed - 120,
+                drag: 4,
+                gravity: 520,
+                spin: side * 7,
+                from: 0.8,
+                to: 0.25,
+                alpha: 0.8,
+                life: 230,
+              });
+            }
+          }
+          break;
+        }
         if (ev.reason !== "destroyed") break;
         for (let i = 0; i < 14; i++) {
           const a = i * 2.4;
@@ -155,7 +181,21 @@ export class GptWalls {
       else this.flashes.set(id, next);
     }
     for (const p of this.ripples) p.age += dt;
-    for (const ev of events) this.react(ev);
+    // 一帧可含多个 tick。先合并移除原因，避免命中、清场和拆毁叠放。
+    this.breaks.clear();
+    for (const ev of events) {
+      if (ev.type !== "obstacle_broken" || this.removed.has(ev.id)) continue;
+      if (!this.breaks.has(ev.id) || ev.reason === "destroyed") this.breaks.set(ev.id, ev);
+    }
+    for (const ev of events) {
+      if (ev.type === "obstacle_broken") continue;
+      if (ev.type === "obstacle_hit" && (this.breaks.has(ev.id) || this.removed.has(ev.id))) continue;
+      this.react(ev);
+    }
+    for (const ev of this.breaks.values()) {
+      this.removed.add(ev.id);
+      this.react(ev);
+    }
     this.waves.clear();
     this.ripples = this.ripples.filter((p) => p.age < 320);
     for (const p of this.ripples) {

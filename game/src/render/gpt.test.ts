@@ -152,7 +152,7 @@ it("半血散页、冲刺水波和拆墙碎片暂停冻结，重开清零，旧�
   expect(bits.active).toHaveLength(0);
   expect(boss.pieces!.active).toHaveLength(0);
   expect(boss.walls.waves.getLocalBounds().width).toBe(0);
-  for (const reason of ["expired", "replaced", "boss_dead", "wave_sweep"] as const) draw([{ ...broken, reason }]);
+  draw([{ ...broken, reason: "expired" }, { ...broken, id: 5, reason: "replaced" }]);
   expect(bits.active).toHaveLength(0);
 });
 
@@ -192,4 +192,56 @@ it("立墙不触发伤害警报，冲锋仍触发", () => {
   expect(nearDanger(frame, 600, 280)).toBe(false);
   state.telegraphs = [{ ...warn, kind: "grok_dash" }];
   expect(nearDanger(frame, 600, 280)).toBe(true);
+});
+
+it.each(["boss_dead", "wave_sweep"] as const)("%s 当帧撤墙和预警，每段仅一组短玻璃碎片，暂停冻结、重开清零", (reason) => {
+  const { boss, state, draw, art } = setup();
+  const bits = boss.walls.shards!;
+  state.obstacles = [wall, { ...wall, id: 5, x1: 850, x2: 850 }];
+  state.telegraphs = [warn];
+  draw();
+  expect(boss.walls.edges.children.filter((c) => c.visible)).toHaveLength(3);
+  state.obstacles = [];
+  state.telegraphs = [];
+  state.enemies = [];
+  state.phase = "wave_sweep";
+  const broken = { type: "obstacle_broken", id: wall.id, reason, x: 600, y: 280 } as const;
+  const events: GameEvent[] = [
+    { type: "obstacle_spawned", obstacle: wall, telegraphId: warn.id },
+    { type: "obstacle_hit", id: wall.id, hp: 300, maxHp: 600, damage: 300, weaponId: "whale_gun", x: 590, y: 280 },
+    broken,
+    { ...broken, id: 5, x: 850 },
+    { ...broken, reason: "wave_sweep" },
+  ];
+  if (reason === "boss_dead") events.unshift({ type: "enemy_killed", id: 2, enemyId: "gpt_boss", x: 750, y: 280 });
+  draw(events);
+  expect(boss.walls.edges.children.every((c) => !c.visible)).toBe(true);
+  expect(boss.walls.floor.children.slice(0, 3).every((c) => !c.visible)).toBe(true);
+  expect(bits.active).toHaveLength(8);
+  expect(bits.active.every((p) => p.sprite.texture === art.textures.glass && p.life <= 250)).toBe(true);
+  expect(new Set(bits.active.map((p) => p.x))).toEqual(new Set([600, 850]));
+  state.phase = "paused";
+  draw([broken]);
+  draw();
+  expect(bits.active).toHaveLength(8);
+  expect(bits.active.every((p) => p.age === 0)).toBe(true);
+  state.phase = "wave_sweep";
+  for (let i = 0; i < 5; i++) draw();
+  expect(bits.active).toHaveLength(0);
+  draw([{ ...broken, id: 6 }]);
+  expect(bits.active).toHaveLength(4);
+  state.runId++;
+  draw([broken, { type: "run_started", runId: state.runId }]);
+  expect(bits.active).toHaveLength(0);
+  draw([broken]);
+  expect(bits.active).toHaveLength(4);
+});
+
+it("同帧拆毁与清场按墙号去重，保留拆毁的完整反馈", () => {
+  const { boss, draw, art } = setup();
+  const broken = { type: "obstacle_broken", id: wall.id, reason: "destroyed", x: 600, y: 280 } as const;
+  draw([{ ...broken, reason: "boss_dead" }, broken, { ...broken, reason: "wave_sweep" }]);
+  const bits = boss.walls.shards!.active;
+  expect(bits).toHaveLength(14);
+  expect(bits.some((p) => p.sprite.texture === art.textures.gold)).toBe(true);
 });
