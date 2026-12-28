@@ -149,5 +149,5 @@ export const ENEMIES: Record<EnemyId, FakeEnemy> = {
   ad_turret: { name: "广告炮台", radius: 18, hp: 42, speed: 46, contact: 8, xp: 4, gold: 5 },
   fat_slime: { name: "胖史莱姆", radius: 24, hp: 92, speed: 64, contact: 13, xp: 6, gold: 8 },
   grok_elite: { name: "暴走女王 Grok", radius: 30, hp: 2400, speed: 82, contact: 12, xp: 20, gold: 80 },
-  gemini_twin: { name: "黑心双子 Gemini", radius: 26, hp: 2000, speed: 78, contact: 12, xp: 0, gold: 50 },
+  gemini_twin: { name: "黑心双子 Gemini", radius: 26, hp: 2400, speed: 78, contact: 12, xp: 0, gold: 50 },
 };

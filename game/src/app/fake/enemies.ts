@@ -36,7 +36,7 @@ export function addEnemy(battle: Battle, enemyId: EnemyId, p: Point): EnemyState
   const { state } = battle;
   const { radius, hp: baseHp } = ENEMIES[enemyId];
   const boss = isBoss(enemyId);
-  const hp = boss ? (battle.bossHpOverride ?? baseHp) : baseHp * battle.hpMul;
+  const hp = boss ? baseHp : baseHp * battle.hpMul;
   const bossIndex = boss ? state.wave.bossesSpawned++ : 0;
   const siblingTwin = enemyId === "gemini_twin"
     ? state.enemies.find((e) => e.enemyId === "gemini_twin")

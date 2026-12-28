@@ -97,7 +97,6 @@ export function createFakeEngine(scene: Scene | null = null, shardRules = previe
     nodeRespawnTicks: 0,
     nodeSpawnedThisWave: false,
     geminiCycle: true,
-    bossHpOverride: null,
     random: () => {
       // mulberry32
       state.rng.spawn = (state.rng.spawn + 0x6d2b79f5) >>> 0;

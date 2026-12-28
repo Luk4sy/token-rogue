@@ -100,7 +100,7 @@ flowchart LR
 
 - **单循环总长**：`3.0 + 6.0 + 5.5 = 14.5s`；每循环等效正常输出时长 `= 3.0×1.0 + 6.0×0 + 5.5×1.5 = 11.25s`（约原站桩等效输出的 `77.6%`）。
 - **各批血量口径**：
-  - 第 1 批（过渡 5 波）：单只血量由 `3800` 调至 **`3200`**，保持现有通关率稳定。
+  - 第 1 批（过渡 5 波）：试玩对照后定为每只 **`2400` HP**，局外成长接入期间沿用此值。
   - 第 2 批（难度拉高 5 波）：单只血量上调至 **`4500`**。
   - 第 3 批（8 波 Wave 6 精英波）：单只血量定为 **`4400`**（每只击杀爆 `55 💰`、共 `110 💰`；本波 `clearOnBossesDead: false`，打死双子后爽收满地金币继续清怪到 `45s` 进 Wave 7 冲红武！）。
 
@@ -256,7 +256,7 @@ shardsEarned = waveReached * 10
 | 岗位 | 具体工作 | 先后与并行关系 |
 | --- | --- | --- |
 | **主程** (`contract/` `app/`) | 契约 `v2 → v3`：① `GameState` 新增 `dataNode: DataNodeState \| null`（`id, x, y, radius, state: "warning" \| "active", progressTicks, progressTotal, graceTicks, ttlTicks`）与 `player.overclockTicks`；② `EnemyState` 新增 `bossPhase: "normal" \| "god" \| "burnout"`、`bossPhaseTicks`、`bossPhaseTotal`；③ `HudView.bosses[]` 新增 `bossPhase`、`bossPhaseSecondsLeft`，新增 `HudView.dataNode` 与 `HudView.overclockSecondsLeft`；④ `GameEvent` 新增 `node_warned / node_spawned / node_captured / node_expired / boss_phase_changed / enemy_immune`；⑤ 同步假引擎新增 `koth` 与 `gemini-god` 预览场景 | **最先开工**（已在 `feat/v02-batch1-koth-gemini` 推进） |
-| **玩法程序** (`engine/` `data/` `sim/`) | 在 `data/` 录入节点参数与双子新形态表（过渡血量 `3200`）；在 `engine/` 实现节点刷出、进出圈宽限/慢衰减、4 项占满奖励、双子三态循环与免疫/易伤结算；补齐 `dataNode.test.ts` 与 `twins.test.ts` 新单测；跑 1000 局验证双子击杀时长与无冲刺通关率 | 契约 `v3` 定稿后**与动作/UI/音效并行** |
+| **玩法程序** (`engine/` `data/` `sim/`) | 在 `data/` 录入节点参数与双子新形态表（过渡血量每只 `2400`）；在 `engine/` 实现节点刷出、进出圈宽限/慢衰减、4 项占满奖励、双子三态循环与免疫/易伤结算；补齐 `dataNode.test.ts` 与 `twins.test.ts` 新单测；跑 1000 局验证双子击杀时长与无冲刺通关率 | 契约 `v3` 定稿后**与动作/UI/音效并行** |
 | **动作** (`render/`) | 绘制数据节点地面虚线环、环形进度弧、占满青转金爆发、屏外青色箭头、主角超频光环；实现双子 `god` 金紫护盾环 + 限频「免疫」飘字、`burnout` 抱袖冒烟眩晕表现与 `1.5×` 易伤打击反馈；验灰度可读性与 `stress` P95 ≤ 17.5ms | 与玩法程序**并行** |
 | **UI** (`ui/`) | Boss 血条左侧新增形态徽章与倒计时（「⚡ 成神无敌 / 💦 歇菜易伤 ×1.5」）；顶部安全区新增 1.2s 切态轻量提示条与节点激活提示；HUD 补 6s 超频 Buff 迷你指示条；复查 1280×720 / 1920×1080 零遮挡 | 与玩法/动作**并行** |
 | **音效** (`audio/`) | 新增 `node_spawned`（雷达提示音）、占点持续微弱递升脉冲、`node_captured`（清脆奖励和弦）、`boss_phase_changed`（成神升调蓄力 / 过载泄气音）、`enemy_immune`（限频金属格挡叮当）、歇菜易伤破甲命中层 | 与玩法/动作**并行** |

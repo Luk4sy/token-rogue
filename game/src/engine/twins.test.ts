@@ -237,7 +237,7 @@ test("离框依旧同步聚能和切态，每次只通知一次，歇菜冻结�
         bossPhaseSecondsLeft: sec,
         damageTakenMul: mul,
         invulnerable: phase === "god",
-        maxHp: 3200,
+        maxHp: 2400,
       });
     if (phase === "burnout") {
       expect(s.enemies[0]!.x).toBeCloseTo(150 + (78 * 0.35) / 60);
@@ -311,7 +311,7 @@ test("单只成神五弹，免疫仍消耗穿透且单只每秒限三次，歇�
   const events = Array.from({ length: 60 }, shoot).flat();
   expect(events.filter((x) => x.type === "enemy_immune")).toHaveLength(3);
   expect(events.some((x) => x.type === "enemy_hit")).toBe(false);
-  expect(e.hp).toBe(3200);
+  expect(e.hp).toBe(2400);
   expect(s.stats.damageByWeapon.whale_gun).toBe(0);
   expect(until(840).some((x) => x.type === "dash_warned")).toBe(false);
   expect(shoot()).toContainEqual(
@@ -321,7 +321,7 @@ test("单只成神五弹，免疫仍消耗穿透且单只每秒限三次，歇�
       vulnerable: true,
     }),
   );
-  expect(e.hp).toBe(3183);
+  expect(e.hp).toBe(2400 - 17);
   expect(s.stats.damageByWeapon.whale_gun).toBe(17);
 });
 test("延迟落地的双子接续首只时钟，首只阵亡后计时不重启", () => {

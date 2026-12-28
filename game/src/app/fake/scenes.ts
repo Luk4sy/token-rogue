@@ -135,11 +135,7 @@ export function setupScene(battle: Battle, scene: Scene): GameEvent[] {
       bossFight("grok_elite", 4);
       break;
     case "gemini":
-      bossFight("gemini_twin", 5);
-      break;
     case "gemini-cycle":
-      // 专注预览双子三态（normal 4s/3s ↔ god 无敌 6s ↔ burnout 易伤×1.5 5.5s），过渡血量 3200
-      battle.bossHpOverride = 3200;
       bossFight("gemini_twin", 5);
       break;
     case "koth":
