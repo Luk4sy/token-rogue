@@ -137,7 +137,8 @@ test("缺明细、错合计、非法项均拒绝，修正同局并发只入账�
   const db = storage(), store = createMetaStore(upgrades, () => db);
   const win = result(168);
   const b = win.result.shardBreakdown;
-  for (const shardBreakdown of [undefined, { ...b, bonus: 1 }, { ...b, waves: 169, kills: -1 },
+  const { gpt: _gpt, ...missing } = b;
+  for (const shardBreakdown of [undefined, missing as typeof b, { ...b, waves: Number.MAX_SAFE_INTEGER + 1 }, { ...b, bonus: 1 }, { ...b, waves: 169, kills: -1 },
     { ...b, waves: 167.5, kills: 0.5 }, { ...b, waves: NaN }]) {
     expect(await store.settle({ ...win, result: { ...win.result, shardBreakdown } })).toBe(false);
   }

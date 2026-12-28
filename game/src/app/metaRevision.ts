@@ -1,5 +1,5 @@
 // Chromium 不同渲染进程的 localStorage 缓存可能晚于 Web Lock 交接更新。
-// IndexedDB 只保存最近一次成功提交的随机标识，不存余额和进度。
+// IndexedDB 只保存事务状态或最近一次成功提交的随机标识，不存余额和进度。
 function connect(name: string): Promise<IDBDatabase> {
   return new Promise((resolve, reject) => {
     const req = indexedDB.open(name, 1);
@@ -37,20 +37,23 @@ export async function withRevision(key: string, guard: RevisionGuard): Promise<b
     let last: string | undefined;
     try {
       last = await revision(db);
-      if (last !== undefined && !clearingInvalid) {
+      if (last === "pending") return conflict();
+      if (!clearingInvalid) {
+        const expected = last || null;
         for (const ms of [0, 5, 20, 75]) {
-          if (readId() === last) break;
+          if (readId() === expected) break;
           await new Promise(resolve => setTimeout(resolve, ms));
         }
-        if (readId() !== last) return conflict();
+        if (readId() !== expected) return conflict();
       }
     } catch { return unavailable(); }
+    // 先持久化写入意图，防止页面在 localStorage 写完、提交标识更新前退出。
+    // 此时即使另一进程还缓存着旧数据和旧标识，也不能继续写入。
+    try { await revision(db, "pending"); }
+    catch { return unavailable(); }
     const ok = apply();
-    const next = writtenId();
-    if (next && next !== last) {
-      try { await revision(db, next); }
-      catch { return conflict(); }
-    }
+    try { await revision(db, writtenId() ?? last ?? ""); }
+    catch { return conflict(); }
     return ok;
   } finally { db.close(); }
 }
