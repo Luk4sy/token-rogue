@@ -117,6 +117,11 @@ export interface MetaSave {
 }
 /** 由 app 单独发布，不属于引擎的 UiSnapshot。 */
 export interface MetaView extends MetaBonuses {
+  /** 本局结晶的入账状态。产出明细仍由 ResultView 给出。 */
+  settlement?: {
+    runId: number;
+    status: "pending" | "credited" | "session" | "failed" | "cleared";
+  };
   save: MetaSave;
   storage: "persistent" | "memory" | "invalid" | "unavailable" | "conflict";
   upgrades: readonly (MetaUpgradeDef & {
