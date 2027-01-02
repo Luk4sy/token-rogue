@@ -8,39 +8,39 @@
 | --- | --- | --- |
 | [玩法规则与数值 Spec](docs/superpowers/specs/2026-12-26-mvp-tech-design.md) | 规则和数值的**唯一基准** | 主策 |
 | [策划案](大肥鱼战斗爽-策划案.md) | 一页看懂范围与方向；与 Spec 冲突时以 Spec 为准 | 主策 |
-| [引擎接口契约](docs/contract/engine-contract.md) | 模块边界、`types.ts`、步长、随机数、事件。**v2 已冻结**，变更办法见其第 6 节 | 主程 |
-| 完整 5 波任务单：[总览](docs/tasks/mvp-overview.md) / [玩法程序](docs/tasks/mvp-gameplay.md) / [美术](docs/tasks/mvp-art.md) / [UI](docs/tasks/mvp-ui.md) / [音效](docs/tasks/mvp-audio.md) | 功能已完成；预览场景和性能口径仍以总览为准 | 主程 |
-| [美术总清单](docs/design/2026-12-27-art-checklist.md) | 机房水族馆风格的 41 项美术：做成什么样、何时触发、怎么验收 | 主策 |
-| [美术 2.0 任务单](docs/tasks/art-v2.md) | **当前阶段**：分 10 批的顺序、技术做法、素材规格、页面背景接法 | 主程 |
+| [引擎接口契约](docs/contract/engine-contract.md) | 模块边界、`types.ts`、步长、随机数、事件。**契约已冻结**，变更办法见其第 6 节 | 主程 |
+| v0.2.0 扩展设计与任务单：[玩法升级](docs/design/2026-12-28-v02-gameplay-upgrade.md) / [拾取与 Boss 技能](docs/design/2026-12-28-v02-pickup-boss-map-plan.md) / [第六批武器](docs/design/2026-12-28-b6-weapons.md) / `docs/tasks/v02-batch*.md` | 8 波、局外成长、拾取 A+D、三 Boss 技能、3000×1900 大地图与武器协同基准 | 主策 / 主程 |
+| [美术总清单](docs/design/2026-12-27-art-checklist.md) | 机房水族馆风格美术验收清单 | 主策 |
 | [版本控制与 CI/CD 规范](docs/workflow/version-control-and-cicd.md) | `main` 保护、PR 合并、分支/提交规范、版本标签与 GitHub Actions 流水线 | 主程 |
-| `docs/tasks/greybox-*.md` | 灰盒阶段的任务单，已完成，只作记录 | 主程 |
+| `docs/tasks/mvp-*.md` / `docs/tasks/art-v2.md` / `docs/tasks/greybox-*.md` | 历史阶段任务单，只作记录 | 主程 |
 
 只供参考、不得当作基准：两份 `大肥鱼战斗爽-*.html`（手感原型与蓝图快照）。`archive/` 是停用的旧方案，不要取用其中内容。
 
-## 岗位与目录归属
+## 岗位与目录归属（一岗一会话一目录）
 
-当前按主人定案的**方案 A** 分工执行。主策和主程是**两个独立会话**，不得由同一会话兼任；写代码的会话不得自审。
+当前已收口至 **HD-2D + Three.js 阶段一基线（`feat/hd2d-stage1`）**，严格恢复**「一岗一会话一目录」**正式仓库协同。主策与主程为独立会话，写代码的会话不得自审。
 
-| 岗位 | 模型 / 会话 | 负责 | 不做 |
+| 岗位 | 模型 / 正式工作区 | 负责目录与范围 | 不做 |
 | --- | --- | --- | --- |
-| **主策** | Antigravity / Gemini（独立会话） | Spec、策划案：规则、数值目标、文案 | 不写代码，不定接口 |
-| **主程** | Antigravity / Gemini（独立会话） | `docs/contract/`、`docs/tasks/`、`docs/workflow/`、`.github/`、`game/src/contract/`、`game/src/app/`（驱动、输入、假引擎、总装）、`game/` 根目录工程配置与 `game/scripts/`、根目录 `开始试玩.command` / `.gitignore` / 本文件；审玩法程序与合并把关 | 不擅自改玩法规则；不审自己写的代码，交 Codex 盲审 |
-| **UI** | Antigravity / Gemini | `game/src/ui/`：HUD、商店、弹窗、布局与交互反馈 | 不改契约，不在界面里算规则 |
-| **音效** | Antigravity / Gemini | `game/src/audio/`、`game/public/audio/`（需要音频文件时）：音效、音乐、混音 | 不改契约 |
-| **玩法程序** | Codex | `game/src/engine/`、`game/src/data/`、`game/sim/`、对应单元测试 | 不改契约、不碰表现层 |
-| **美术** | Codex（分支 `role/art` 或任务分支，只出图） | `concepts/`、`game/public/assets/`：只出图，包括角色、怪物、场景、战斗特效、页面背景图，附锚点和导出脚本 | 不写画面代码 |
-| **动作** | Codex（分支 `role/motion` 或任务分支） | `game/src/render/`：画面代码，包括人物和怪物的动作、战斗特效、场景接入 | 不改契约，不影响判定，不改图，不审自己的代码 |
-| **Codex 盲审** | Codex（另开独立新会话） | 只看 Spec、契约、PR 变更和代码找问题（重点盲审动作、主程代码及关键改动），不看实现者说明 | 不直接改代码 |
+| **主策（`design`）** | Antigravity / Gemini · `workspaces/token-rogue/design` | `docs/`（规则、数值、平衡方案、Spec、策划案） | 不写代码，不定接口 |
+| **主程（`lead`）** | Antigravity / Gemini · `workspaces/token-rogue/lead` | `docs/contract/`、`docs/tasks/`、`docs/workflow/`、`.github/`、`game/src/contract/`、`game/src/app/`（驱动、输入、假引擎、总装）、Three.js 渲染核心底座（`game/src/render/index.ts` 与 `game/src/render/hd/{stage,camera,reef,finish}.ts`）、`game/` 根目录工程配置与 `game/scripts/`、根目录 `开始试玩.command` / `.gitignore` / 本文件；全仓合仓集成与审代码 | 不擅自改玩法规则；**改 `contract/` 或 `app/` 后按规矩交 Codex 独立盲审** |
+| **UI（`ui`）** | Antigravity / Gemini · `workspaces/token-rogue/ui` | **只改 `game/src/ui/` 与界面样式**（HUD、商店、弹窗、布局与交互反馈） | **严禁出图**，不改契约，不在界面里算规则 |
+| **音效（`audio`）** | Antigravity / Gemini · `workspaces/token-rogue/audio` | **只改 `game/src/audio/`**（及需要音频文件时的 `game/public/audio/`）：音效、音乐、混音 | 不改契约 |
+| **美术（`art`）** | Codex · `workspaces/token-rogue/art` | 场景美术资产、贴图规范（`game/public/assets/`）与 `concepts/`（角色/怪物/场景/页面背景与图集规范） | 不写渲染或玩法代码 |
+| **动作（`motion`）** | Codex · `workspaces/token-rogue/motion` | 角色 / 怪物 / Boss 动作与战斗动画层（`game/src/render/hd/{actor,mobs,combat,effects,indicators}.ts`、对应精灵表与 `hd.test.ts`） | 不改契约，不影响判定，不擅改 Three.js 场景底座，不审自己代码 |
+| **玩法程序（`gameplay`）** | Codex · `workspaces/token-rogue/gameplay` | **只改 `game/src/engine/`、`game/src/data/`**（及 `game/sim/` 与对应单元测试） | 不改契约、不碰表现层 |
+| **Codex 盲审** | Codex（另开独立新会话） | 只看 Spec、契约、PR 变更和代码找问题（重点盲审主程 `contract/` 与 `app/`、动作及关键合仓改动），不看实现者说明 | 不直接改代码 |
 
-`game/` 脚手架由 Codex 一次性搭好，包括各目录的占位入口；那次提交之后，各目录归上表的负责人。
+**硬性协同纪律**：所有新功能开发一律回到各自正式岗位 worktree 的分支进行（如 `role/<岗位>-hd2d`），**禁止再在 `/Users/lukaspeng/TokenRogue-Backups/` 等仓外目录层层叠补丁**。
 
 **美术、动作、UI、音效的交界**
 
 | 内容 | 归谁 |
 | --- | --- |
-| 画布里的一切：伤害飘字、判定点、红叉与冲锋预警、闪白、粒子、震屏、鼠标坐标换算 | 动作写代码，美术出图 |
-| 画布外的一切：血条、经验条、Boss 血条、金币、倒计时、按钮、弹窗、开场与结算页 | UI |
-| 界面里要用的图片素材 | 美术出图放 `game/public/assets/`，UI 只引用；页面背景见[任务单](docs/tasks/art-v2.md#页面背景怎么接) |
+| Three.js 玻璃海台底座、相机与 `Raycaster` 指针映射、渲染器入口 | 主程（`render/hd/{stage,camera,reef,finish}.ts`） |
+| 画布里的一切角色/怪物/Boss 动作、精灵表驱动、伤害飘字、判定点、预警、闪白、粒子 | 动作写动画与战斗表现层，美术出图与贴图规范 |
+| 画布外的一切：血条、经验条、Boss 血条、金币、倒计时、按钮、弹窗、开场与结算页 | UI（严禁出图） |
+| 界面里要用的图片素材 | 美术出图放 `game/public/assets/`，UI 只引用 |
 | 武器和道具的图标、名称、描述 | 来自快照（数据表归玩法程序，文案归主策），UI 只显示 |
 | 按钮点击声、操作被拒声 | UI 决定何时发，音效决定怎么响 |
 | 战斗、购买、合并、升级的声音 | 音效按引擎事件触发，UI 和动作不插手 |
