@@ -106,3 +106,11 @@ test("线框画面渲染 v3 数据节点与双子无敌/歇菜标签及免疫提
   expect(texts.some((t) => t.includes("GOD 无敌"))).toBe(true);
   expect(texts.some((t) => t === "免疫")).toBe(true);
 });
+
+test("v7 右下角重开，镜头贴地图边并正确还原指针世界坐标", async () => {
+  const { renderer, show } = await open(1200, 846);
+  show(2948, 1852, "playing", [{ type: "run_started", runId: 2 }]);
+  expect(renderer.toArena(610, 444)).toEqual({ x: 2400, y: 1520 });
+  expect(renderer.toArena(1210, 824)).toEqual({ x: 3000, y: 1900 });
+  expect(renderer.toArena(1211, 824)).toBeNull();
+});

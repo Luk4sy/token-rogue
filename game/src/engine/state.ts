@@ -1,7 +1,10 @@
+import { resetSlots } from "./formation";
 import {
   ARENA_WIDTH,
   ARENA_HEIGHT,
   TICKS_PER_SECOND as Hz,
+  type BossId,
+  type BossCatchUp,
   type GameContent,
   type GameEvent,
   type GameState,
@@ -18,10 +21,23 @@ export interface Frame {
   s: GameState;
   c: GameContent;
   events: GameEvent[];
+  // 当帧落地的伤害区域，和碰撞、弹丸一起择最高伤。
+  impacts?: {
+    id: number;
+    ownerId: number;
+    enemyId: BossId;
+    x: number;
+    y: number;
+    radius: number;
+    damage: number;
+  }[];
 }
 export const ticks = (sec: number) => Math.round(sec * Hz);
 export const speed = (c: GameContent, stats: StatBlock) =>
   c.hero.baseMoveSpeed * (1 + stats.moveSpeedPct / 100);
+export function pursuit(c: GameContent, stats: StatBlock, boost: BossCatchUp) {
+  return Math.max(boost.speed, speed(c, stats) * (boost.speedPlayerMul ?? 0));
+}
 export function xpNeed(c: GameContent, lv: number) {
   const { base, linear, power, powerMul } = c.rules.xpCurve;
   return Math.round(base + (lv - 1) * linear + (lv - 1) ** power * powerMul);
@@ -57,12 +73,14 @@ function waveState(wave?: WaveDef): WaveRuntime {
     bossesSpawned: 0,
     clearReason: null,
     sweepTicksLeft: 0,
+    combatDropCooldownTicks: 0,
   };
 }
 
 export function nextWave(f: Frame) {
   const { s, c, events } = f;
   s.dataNode = null;
+  resetPower(s, c);
   s.wave = waveState(c.waves[s.wave.wave]!);
   const x = ARENA_WIDTH / 2,
     y = ARENA_HEIGHT / 2;
@@ -84,9 +102,7 @@ export function nextWave(f: Frame) {
     dashDirY: 0,
     dashCooldownTicks: 0,
   });
-  s.weapons.forEach((w, i) => {
-    if (w) w.cooldownTicks = ticks(c.rules.slotFireStaggerSec * i);
-  });
+  resetSlots(s, c);
   // 敌人和弹丸已在过波时清空，掉落已全部结算。
   change(f, "playing");
   events.push({ type: "wave_started", wave: s.wave.wave });
@@ -121,10 +137,10 @@ export function fresh(
     (w, i) =>
       (weapons[i] = {
         ...w,
-        cooldownTicks: ticks(c.rules.slotFireStaggerSec * i),
+        cooldownTicks: 0,
       }),
   );
-  return {
+  const state: GameState = {
     runId,
     config: runConfig,
     tick: 0,
@@ -179,6 +195,9 @@ export function fresh(
     projectiles: [],
     turrets: [],
     pickups: [],
+    combatDrops: [],
+    starMines: [],
+    beams: [],
     spawnMarkers: [],
     telegraphs: [],
     obstacles: [],
@@ -187,6 +206,8 @@ export function fresh(
     dataNode: null,
     stats: {
       nodesCaptured: 0,
+      empTriggered: 0,
+      combatDropsCollected: 0,
       wallsDestroyed: 0,
       ticksPlayed: 0,
       kills: 0,
@@ -205,6 +226,54 @@ export function fresh(
       killedBy: null,
     },
   };
+  state.nextVolleyId = 1;
+  resetSlots(state, c);
+  resetPower(state, c);
+  return state;
+}
+
+export function pickupRadius(s: GameState, c: GameContent) {
+  return Math.min(
+    c.rules.pickupRadiusCap ?? Infinity,
+    s.player.stats.pickupRadius,
+  );
+}
+export function empChargeEfficiencyPct(s: GameState, c: GameContent) {
+  const r = c.rules.emp;
+  return r
+    ? Math.min(r.magnetMaxStacks, s.items.big_magnet) * r.magnetEfficiencyPct
+    : 0;
+}
+export function syncPower(s: GameState, c: GameContent) {
+  const p = s.player,
+    r = c.rules.emp;
+  if (!r) return;
+  const efficiency = empChargeEfficiencyPct(s, c);
+  p.empMax = Math.max(
+    r.minChargeThreshold,
+    Math.floor(r.chargeThreshold / (1 + efficiency / 100)),
+  );
+  p.empRadius =
+    r.baseRadius +
+    Math.min(
+      r.maxRadiusBonus,
+      Math.floor(
+        Math.max(0, pickupRadius(s, c) - c.hero.baseStats.pickupRadius) *
+          r.pickupRadiusScale,
+      ),
+    );
+  p.empWaveCap = r.waveCap;
+  p.empCooldownTotal = ticks(r.cooldownSec);
+}
+function resetPower(s: GameState, c: GameContent) {
+  Object.assign(s.player, {
+    empCharge: 0,
+    empCooldownTicks: 0,
+    empWaveTriggers: 0,
+    shieldTicks: 0,
+    shieldTotal: 0,
+  });
+  syncPower(s, c);
 }
 
 export function combatStats(s: GameState, c: GameContent) {

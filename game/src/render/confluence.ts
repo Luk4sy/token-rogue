@@ -1,3 +1,4 @@
+import { TIER_COLORS } from "./visualModel";
 import { Container, type Sprite } from "pixi.js";
 import type { DeepReadonly, GameEvent, RenderFrame, SlotIndex } from "../contract/types";
 import type { PartAtlas } from "./partAtlas";
@@ -64,7 +65,7 @@ export class Confluence {
         this.tier = this.pending.tier;
         this.age = 0;
         this.met = false;
-        this.glow.tint = this.whales.data.tiers![this.tier - 1]!.tint;
+        this.glow.tint = TIER_COLORS[this.tier - 1]!;
       }
       this.pending = null;
     }

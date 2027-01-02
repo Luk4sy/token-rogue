@@ -432,3 +432,21 @@ it("仅凭快照恢复聚能、成神与半血歇菜，暂停冻结，重开清�
   expect(phase.visible).toBe(false);
   expect(a.figure.blades[0]!.node.alpha).toBe(1);
 });
+
+it("成神期金扇与紫环按两只存活区分，单只回退扇形，歇菜不再预射", () => {
+  const { twins, gold, pink, show, kill } = world();
+  const fan = vi.spyOn(twins.seats[0].phase, "volley");
+  const ring = vi.spyOn(twins.seats[1].phase, "volley");
+  gold.bossPhase = pink.bossPhase = "god";
+  gold.shotCooldownTicks = pink.shotCooldownTicks = 6;
+  pink.ringRotationStep = 2;
+  show();
+  expect(fan).toHaveBeenCalledWith(gold, true, expect.any(Number), false);
+  expect(ring).toHaveBeenCalledWith(pink, true, expect.any(Number), false);
+  kill(gold);
+  expect(ring).toHaveBeenLastCalledWith(pink, false, expect.any(Number), false);
+  pink.bossPhase = "burnout";
+  ring.mockClear();
+  show();
+  expect(ring).not.toHaveBeenCalled();
+});

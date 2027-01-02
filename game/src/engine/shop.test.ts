@@ -220,8 +220,12 @@ test("18 快照复用、历史独立和三种 Block", () => {
   ok(game, start);
   game.step(idle);
   const first = game.getUiSnapshot();
-  game.step({ ...idle, moveX: 1 });
+  game.step(idle);
   expect(game.getUiSnapshot()).toBe(first);
+  game.step({ ...idle, moveX: 1 });
+  expect(game.getUiSnapshot().hud.minimap!.player.x).toBeGreaterThan(
+    first.hud.minimap!.player.x,
+  );
   const { g, s } = store();
   const old = g.getUiSnapshot(),
     copy = structuredClone(old);
@@ -259,23 +263,24 @@ test("21 十六种武器卡和六种道具的数值行", () => {
     const i = tier - 1;
     const expected: Record<WeaponId, string[]> = {
       whale_gun: [
-        "伤害 " + [18, 30, 48, 78][i],
+        "伤害 " + ["18", "16 × 2", "18 × 3", "17 × 5"][i],
         "冷却 " + [0.78, 0.68, 0.56, 0.44][i] + "s",
         "最多命中 " + [1, 2, 3, 5][i] + " 个",
       ],
       think_ray: [
-        "伤害 " + [28, 46, 74, 120][i],
+        "伤害 " + [28, 48, 78, 120][i],
         "冷却 " + [1.15, 1, 0.85, 0.68][i] + "s",
         "额外暴击 +" + [15, 22, 30, 40][i] + "%",
+        ...(tier === 2 ? ["分叉 1 × 15%"] : tier === 3 ? ["分叉 2 × 25%"] : []),
         ...(tier === 4 ? ["爆破 50%，半径 70"] : []),
       ],
       boom_whale: [
-        "伤害 " + [20, 34, 54, 86][i] + " ×2（去回）",
+        "每程伤害 " + [20, 18, 21, 27][i] + " × " + tier,
         "冷却 " + [1.25, 1.12, 0.96, 0.8][i] + "s",
         "命中 不限",
       ],
       mini_turret: [
-        "伤害 " + [12, 20, 32, 52][i],
+        "伤害 " + ["12", "21", "17 × 2", "19 × 3"][i],
         "射击间隔 " + [0.65, 0.55, 0.45, 0.35][i] + "s",
         "放置间隔 " + [4.2, 3.8, 3.4, 3][i] + "s",
         "存在 " + [8, 9, 10, 12][i] + "s",
@@ -285,6 +290,10 @@ test("21 十六种武器卡和六种道具的数值行", () => {
       const { g, stock } = store();
       stock(id, tier);
       expect(rows(g, 0)).toEqual(expected[id]);
+      const card = g.getUiSnapshot().shop!.cards[0];
+      expect(card.form!.description).toContain("s");
+      expect(card.form!.description).not.toContain("×0");
+      expect(!!card.nextForm).toBe(tier < 4);
       ok(g, item);
       expect(rows(g, 0)).toEqual(expected[id]);
     }
@@ -295,7 +304,7 @@ test("21 十六种武器卡和六种道具的数值行", () => {
     infer_spd: ["攻速 +16%"],
     crit_hit: ["暴击率 +12%"],
     light_shoes: ["移速 +14%"],
-    big_magnet: ["吸豆范围 +45", "金币掉落 +15%"],
+    big_magnet: ["吸豆范围 +45", "金币掉落 +15%", "充能效率 +15%"],
   };
   for (const id of Object.keys(expected) as ItemId[]) {
     const { g, stock, s } = store();
@@ -310,4 +319,41 @@ test("21 十六种武器卡和六种道具的数值行", () => {
   const { g } = store(c);
   expect(rows(g, 0)[0]).toBe("伤害 123");
   expect(rows(g, 2)).toEqual(["伤害 +27%"]);
+});
+
+test("四武器各阶卡槽共用形态规则，满阶无预览，商品和槽位不共享对象", () => {
+  for (const [id] of catalog)
+    for (const tier of [1, 2, 3, 4] as const) {
+      const { s, g, stock } = store();
+      stock(id, tier);
+      s.weapons[0] = weapon(id, tier);
+      const v = g.getUiSnapshot(),
+        slot = v.slots[0]!,
+        card = v.shop!.cards[0];
+      expect(card.form).toEqual(slot.form);
+      expect(card.form).not.toBe(slot.form);
+      expect(card.form!.description).toContain(
+        gameContent.weapons[id].tiers[tier - 1]!.cooldownSec + "s",
+      );
+      expect(card.nextForm).toEqual(slot.nextForm);
+      expect(!!card.nextForm).toBe(tier < 4);
+      expect(v.shop!.cards[2].form).toBeUndefined();
+    }
+  const { s, g } = store();
+  s.weapons = [
+    weapon("whale_gun", 2),
+    weapon(),
+    weapon(),
+    weapon(),
+    weapon(),
+    weapon(),
+  ];
+  ok(g, all);
+  expect(
+    g
+      .getUiSnapshot()
+      .slots.filter((w) => w)
+      .map((w) => w!.tier),
+  ).toEqual([3, 2, 1]);
+  expect(g.getUiSnapshot().slots[0]!.form!.projectileCount).toBe(3);
 });

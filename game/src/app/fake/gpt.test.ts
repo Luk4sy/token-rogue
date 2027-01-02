@@ -56,6 +56,8 @@ test.each([["gpt", 1, 60, 2, 3], ["gpt-rage", 2, 51, 3, 5]] as const)(
       expect(canPlace(w, walls.slice(0, i))).toBe(true);
     });
     run(72);
+    expect(state.enemies[0]).toMatchObject({ action: "aim", actionTicks: 57, bossSkill: "gpt_audit_beam" });
+    run(57 + 66);
     expect(state.enemies[0]).toMatchObject({ action: "move", actionTicks: 192 });
     run(192);
     expect(events.filter(e => e.type === "gpt_wall_warned").map(e => e.formation)).toEqual(["shield", "intercept"]);
@@ -81,6 +83,7 @@ test("墙距与留边取等，交叉拒绝，节点距中心线至少 160", () =
 
 test("落地防夹、滑动与冲刺穿过后推出，不伤玩家", () => {
   const { state, events } = preview();
+  Object.assign(state.player, { x: 900, y: 570, prevX: 900, prevY: 570 });
   state.telegraphs = [{ ...wall, kind: "gpt_wall", width: 28 }];
   const p = state.player;
   landWalls(state, 2, 5, events);
@@ -100,6 +103,7 @@ test("落地防夹、滑动与冲刺穿过后推出，不伤玩家", () => {
 
 test("炮弹格挡，敌弹穿透，回旋鱼每航段一次，打碎独立掉落", () => {
   const { state, events, battle } = preview();
+  Object.assign(state.player, { x: 900, y: 570 });
   state.obstacles = [{ ...wall }];
   for (const kind of ["whale", "turret_shot", "boomerang", "enemy_orb"] as const) {
     addShot(battle, kind, state.player, 0).damage = 200;
@@ -205,6 +209,7 @@ test.each([1, 600])("GPT 与玩家同 tick 致死，剩余 %i tick 时保底胜�
 
 test.each([false, true])("正对墙杂兵绕端点追击，横墙 %s", horizontal => {
   const { state, battle, run } = preview("gpt");
+  Object.assign(state.player, { x: 900, y: 570 });
   state.enemies = [];
   const barrier = horizontal ? { ...wall, x1: 820, x2: 980, y1: 670, y2: 670 } : { ...wall, x1: 1000, x2: 1000 };
   state.obstacles = [barrier];
@@ -220,6 +225,7 @@ test.each([false, true])("正对墙杂兵绕端点追击，横墙 %s", horizonta
 test.each([890, 910].flatMap(prevX => [-1e-7, 0, 1e-7].map(offset => ({ prevX, offset }))))(
   "冲刺从 $prevX 收招距中心线有向偏移 $offset，穿越事件与落侧一致", ({ prevX, offset }) => {
     const { state, events } = preview();
+    Object.assign(state.player, { x: 900, y: 570 });
     state.obstacles = [{ ...wall }];
     const dir = Math.sign(900 - prevX);
     Object.assign(state.player, { prevX, x: 900 + dir * offset, dashTicks: 0 });
@@ -231,6 +237,8 @@ test.each([890, 910].flatMap(prevX => [-1e-7, 0, 1e-7].map(offset => ({ prevX, o
 
 test("12 个候选均不合法时不回填中心，下一 tick 重新采样", () => {
   const { state, battle, events } = preview(null);
+  // 西北角附近无异区可达锚点，强制走 12 次回退。
+  Object.assign(state.player, { x: 52, y: 68 });
   Object.assign(battle, { mode: "normal", random: () => 0 });
   Object.assign(state.wave, { wave: 8, ticksLeft: 500 });
   state.obstacles = [{ ...wall, x1: 220, x2: 220, y1: 220, y2: 380 }];
@@ -239,7 +247,7 @@ test("12 个候选均不合法时不回填中心，下一 tick 重新采样", ()
   expect(events).toEqual([]);
   battle.random = () => 0.5;
   stepDataNode(battle, events);
-  expect(state.dataNode).toMatchObject({ x: 900, y: 580 });
+  expect(state.dataNode).toMatchObject({ x: 1500, y: 960 });
 });
 
 test("未击杀 GPT 时致死弹仍正常归因", () => {

@@ -1,8 +1,10 @@
 import type { EnemyState, GameEvent, GameState, ObstacleState, WallFormation } from "../../contract/types";
-import { addMarker, type Battle } from "./battle";
-import { clampToArena, direction, dist, DT, inSight } from "./geometry";
+import type { Battle } from "./battle";
+import { pursuitSpeed } from "./arena";
+import { ENEMIES } from "./catalog";
+import { clamp, clampToArena, direction, dist, DT, inSight, walkableSight, type Point } from "./geometry";
 import { addShot } from "./projectiles";
-import { canPlace, landWalls, removeWall, type Segment } from "./walls";
+import { canPlace, landWalls, removeWall, wallDistance, type Segment } from "./walls";
 
 const WALL_CHARGE_TICKS = 54;
 const AUDIT_WARN_TICKS = 57;
@@ -24,12 +26,14 @@ export function detonateWall(battle: Battle, wall: ObstacleState, events: GameEv
   const midY = (wall.y1 + wall.y2) / 2;
   const nAngle = Math.atan2(ux, -uy);
   for (const side of [0, Math.PI]) {
-    for (const offset of [-50, 0, 50]) {
+    for (const offset of [-len / 4, 0, len / 4]) {
       const origin = { x: midX + ux * offset, y: midY + uy * offset };
       const shot = addShot(battle, "enemy_orb", origin, nAngle + side, 1, 195);
       Object.assign(shot, { sourceEnemy: "gpt_boss", radius: 8, damage: 14 });
     }
   }
+  events.push({ type: "boss_skill_triggered", ownerId: wall.ownerId, enemyId: "gpt_boss", skill: "gpt_wall_pulse",
+    x: midX, y: midY, count: 6 });
   removeWall(state, wall, "detonated", events);
 }
 
@@ -57,11 +61,43 @@ function chargeOldestWalls(state: GameState, e: EnemyState, events: GameEvent[])
 
 function summonEscorts(battle: Battle, e: EnemyState, events: GameEvent[]) {
   const { state } = battle;
-  const list = ["ad_turret", "fat_slime"] as const;
+  if (!inSight(state.player, e)) return;
+  e.summonCooldownTicks = SUMMON_INTERVAL_TICKS;
+  const life = 48;
+  if (state.wave.ticksLeft <= life && battle.mode === "normal") return;
+  const angle = Math.atan2(state.player.y - e.y, state.player.x - e.x);
+  const { minX, maxX, minY, maxY } = walkableSight(state.player);
+  const reach = 180;
+  function pick(side: number, radius: number) {
+    const legal = (p: Point) =>
+      dist(p, state.player) >= reach &&
+      state.enemies.every(m => dist(p, m) >= radius + m.radius) &&
+      state.spawnMarkers.every(m => dist(p, m) >= radius + ENEMIES[m.enemyId].radius) &&
+      !state.obstacles?.some(w => wallDistance(p, w) < radius + w.radius);
+    const flank = (turn: number) => {
+      const a = angle + side * turn * Math.PI / 4;
+      return {
+        x: clamp(e.x - Math.sin(a) * side * reach, minX, maxX),
+        y: clamp(e.y + Math.cos(a) * side * reach, minY, maxY),
+      };
+    };
+    for (const turn of [0, 1, -1, 2, -2, 3, -3, 4]) {
+      const p = flank(turn);
+      if (legal(p)) return p;
+    }
+    // 稳定排序保留同距时左上、左下、右上、右下的优先级。
+    const target = flank(0);
+    const corners = [minX, maxX].flatMap(x => [minY, maxY].map(y => ({ x, y })));
+    return corners.sort((a, b) => dist(a, target) - dist(b, target)).find(legal);
+  }
   let count = 0;
-  for (const mobId of list) {
+  for (const mobId of ["ad_turret", "fat_slime"] as const) {
     if (state.enemies.length + state.spawnMarkers.length >= 60) break;
-    events.push(addMarker(battle, mobId));
+    const pos = pick(mobId === "ad_turret" ? -1 : 1, ENEMIES[mobId].radius);
+    if (!pos) continue;
+    const id = state.nextEntityId++;
+    state.spawnMarkers.push({ id, enemyId: mobId, ...pos, ticksLeft: life, ticksTotal: life, summonerId: e.id });
+    events.push({ type: "spawn_warned", markerId: id, enemyId: mobId, ...pos });
     count++;
   }
   if (count > 0) {
@@ -80,7 +116,8 @@ function summonEscorts(battle: Battle, e: EnemyState, events: GameEvent[]) {
 function startAuditBeamWarn(state: GameState, e: EnemyState, events: GameEvent[]) {
   const p = state.player;
   const aim = Math.atan2(p.y - e.y, p.x - e.x);
-  const startAngle = aim - AUDIT_SWEEP_RAD / 2;
+  const sweep = (e.wallCycleCount ?? 0) % 2 ? AUDIT_SWEEP_RAD : -AUDIT_SWEEP_RAD;
+  const startAngle = aim - sweep / 2;
   const id = state.nextEntityId++;
   state.telegraphs.push({
     id,
@@ -91,7 +128,7 @@ function startAuditBeamWarn(state: GameState, e: EnemyState, events: GameEvent[]
     x2: e.x + Math.cos(startAngle) * AUDIT_LENGTH,
     y2: e.y + Math.sin(startAngle) * AUDIT_LENGTH,
     width: AUDIT_WIDTH,
-    sweepAngleRad: AUDIT_SWEEP_RAD,
+    sweepAngleRad: sweep,
     ticksLeft: AUDIT_WARN_TICKS,
     ticksTotal: AUDIT_WARN_TICKS,
   });
@@ -116,7 +153,7 @@ function warn(state: GameState, e: EnemyState, events: GameEvent[]) {
   const shield = formation === "shield";
   const vClamp = formation === "v_clamp";
   const center = shield ? e : p;
-  const dir = shield ? direction(e, p) : { x: p.facingX, y: p.facingY };
+  const dir = shield ? direction(e, p) : vClamp ? direction(p, e) : { x: p.facingX, y: p.facingY };
   const count = e.gptPhase === 2 ? 3 : 2;
   const ticksTotal = e.gptPhase === 2 ? 51 : 60;
   const occupied: Segment[] = [...(state.obstacles ?? [])];
@@ -124,13 +161,13 @@ function warn(state: GameState, e: EnemyState, events: GameEvent[]) {
   for (let i = 0; i < count; i++) {
     const offset = i === 2 ? -1 : i;
     for (let attempt = 0; attempt < 8; attempt++) {
-      const angle = Math.atan2(dir.y, dir.x) + (attempt * Math.PI) / 4;
+      const angle = Math.atan2(dir.y, dir.x) + (attempt % 2 ? 1 : -1) * Math.ceil(attempt / 2) * Math.PI / 4;
       const dx = Math.cos(angle), dy = Math.sin(angle);
-      const forward = shield ? 90 - Math.abs(offset) * 30 : vClamp ? 130 + Math.abs(offset) * 20 : 150 + (i % 2) * 48;
-      const lateral = vClamp ? offset * 170 : offset * 272;
+      const forward = shield ? 90 - Math.abs(offset) * 30 : vClamp ? 150 - Math.abs(offset) * 95 : 150 + (i % 2) * 48;
+      const lateral = vClamp ? offset * 269 : offset * 272;
       const x = center.x + dx * forward - dy * lateral;
       const y = center.y + dy * forward + dx * lateral;
-      const tilt = angle + (vClamp ? offset * 0.58 : shield ? offset * 0.24 : 0);
+      const tilt = angle + (vClamp ? offset * Math.PI / 4 : shield ? offset * 0.24 : 0);
       const u = -80 * Math.sin(tilt), v = 80 * Math.cos(tilt);
       const segment = { x1: x - u, y1: y - v, x2: x + u, y2: y + v };
       if (!canPlace(segment, occupied)) continue;
@@ -152,7 +189,7 @@ function warn(state: GameState, e: EnemyState, events: GameEvent[]) {
 export function updateGptPhase(battle: Battle, e: EnemyState, events: GameEvent[]) {
   if (e.gptPhase !== 1 || e.hp <= 0 || e.hp * 2 > e.maxHp) return;
   e.gptPhase = 2;
-  e.summonCooldownTicks = SUMMON_INTERVAL_TICKS;
+  e.summonCooldownTicks = 0;
   events.push({ type: "gpt_phase_changed", id: e.id, from: 1, to: 2, x: e.x, y: e.y });
   summonEscorts(battle, e, events);
 }
@@ -167,20 +204,23 @@ function nextFormation(current: WallFormation | undefined, rage: boolean): WallF
 export function stepGpt(battle: Battle, e: EnemyState, events: GameEvent[]) {
   const { state } = battle;
   const p = state.player, dir = direction(e, p), d = dist(e, p);
+  if (e.gptPhase === 2) {
+    e.summonCooldownTicks = Math.max(0, (e.summonCooldownTicks ?? 0) - 1);
+    if (!e.summonCooldownTicks) summonEscorts(battle, e, events);
+  }
   updateGptPhase(battle, e, events);
   const rage = e.gptPhase === 2;
-  if (rage && (e.summonCooldownTicks ?? 0) > 0) {
-    e.summonCooldownTicks = e.summonCooldownTicks! - 1;
-    if (e.summonCooldownTicks <= 0) {
-      e.summonCooldownTicks = SUMMON_INTERVAL_TICKS;
-      summonEscorts(battle, e, events);
-    }
-  }
   if (e.action === "aim") {
     if (--e.actionTicks === 0) {
       if (e.bossSkill === "gpt_audit_beam") {
         const tele = state.telegraphs.find((t) => t.kind === "gpt_audit_beam" && t.ownerId === e.id);
         state.telegraphs = state.telegraphs.filter((t) => t !== tele);
+        if (!inSight(p, e)) {
+          e.action = "move";
+          e.actionTicks = 192;
+          e.bossSkill = null;
+          return;
+        }
         const startAngle = tele ? Math.atan2(tele.y2 - tele.y1, tele.x2 - tele.x1) : Math.atan2(p.y - e.y, p.x - e.x) - AUDIT_SWEEP_RAD / 2;
         const sweep = tele?.sweepAngleRad ?? AUDIT_SWEEP_RAD;
         (state.beams ??= []).push({
@@ -222,7 +262,7 @@ export function stepGpt(battle: Battle, e: EnemyState, events: GameEvent[]) {
     return;
   }
   const speed = e.action === "rest" ? (e.bossSkill === "gpt_audit_beam" ? 0 : -100 / 1.2)
-    : d > 420 ? 200 : d > 380 ? 76 : d < 280 ? -76 : 0;
+    : pursuitSpeed(d, p, d > 380 ? 76 : d < 280 ? -76 : 0);
   e.x += dir.x * speed * DT;
   e.y += dir.y * speed * DT;
   clampToArena(e);
@@ -230,7 +270,7 @@ export function stepGpt(battle: Battle, e: EnemyState, events: GameEvent[]) {
     if (--e.actionTicks === 0) {
       const cycles = e.wallCycleCount ?? 0;
       const beamDue = e.bossSkill === "gpt_wall" && inSight(p, e) &&
-        ((rage && cycles >= 2) || (!rage && cycles >= 2 && cycles % 2 === 0));
+        cycles > 0 && (rage || cycles % 2 === 0);
       if (beamDue) {
         startAuditBeamWarn(state, e, events);
       } else {
@@ -252,5 +292,6 @@ export function stepGpt(battle: Battle, e: EnemyState, events: GameEvent[]) {
     events.push({ type: "enemy_fired", id: e.id, enemyId: e.enemyId, x: e.x, y: e.y });
     e.shotCooldownTicks = 108;
   }
-  if (--e.actionTicks === 0) warn(state, e, events);
+  if (e.actionTicks > 1) e.actionTicks--;
+  else if (inSight(p, e)) warn(state, e, events);
 }

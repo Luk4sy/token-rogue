@@ -36,12 +36,12 @@ test.runIf(waveCount >= 2)("第 2 批起：阵亡写明被谁击倒，撑满时�
   expect(alive.result).toMatchObject({ outcome: "victory", killedBy: null, clearReason: "timeout" });
 });
 
-test("双子落地时，两只实体和 HUD 均为 2400 / 2400", () => {
+test("双子落地时，两只实体和 HUD 均为 3600 / 3600", () => {
   const engine = createEngine(singleWaveContent(gameContent, twinWave));
   expect(engine.dispatch({ type: "start_run", config: { ...full, seed: 76, lastWave: 1 } }).ok).toBe(true);
   for (let i = 0; i < 240; i++) engine.step(idle);
   const twins = engine.getState().enemies.filter(e => e.enemyId === "gemini_twin");
-  const expected = [[0, 2400, 2400], [1, 2400, 2400]];
+  const expected = [[0, 3600, 3600], [1, 3600, 3600]];
   expect(twins.map(e => [e.bossIndex, e.hp, e.maxHp])).toEqual(expected);
   expect(engine.getUiSnapshot().hud.bosses.map(b => [b.index, b.hp, b.maxHp])).toEqual(expected);
 });

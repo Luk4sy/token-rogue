@@ -13,10 +13,10 @@ export interface Rect {
   maxY: number;
 }
 /** 整张地图的逻辑尺寸，比屏幕大；pointer 与所有实体坐标都用这个坐标系，和镜头无关 */
-export const ARENA_WIDTH = 1800;
-export const ARENA_HEIGHT = 1140;
+export const ARENA_WIDTH = 3000;
+export const ARENA_HEIGHT = 1900;
 /** 玩家圆心可到达的范围 */
-export const WALKABLE: Readonly<Rect> = { minX: 52, minY: 68, maxX: 1748, maxY: 1092 };
+export const WALKABLE: Readonly<Rect> = { minX: 52, minY: 68, maxX: ARENA_WIDTH - 52, maxY: ARENA_HEIGHT - 48 };
 /** 镜头一次看到的大小，固定不缩放；画面按它（不是按地图）等比适配窗口。只归画面，引擎不用 */
 export const VIEW_WIDTH = 1200;
 export const VIEW_HEIGHT = 760;
@@ -134,7 +134,44 @@ export interface MetaView extends MetaBonuses {
 
 // ───────────── 内容表（data/ 产出，注入引擎）─────────────
 
+/** v8 形态文案由内容表提供，UI 不按等级推断攻击方式。 */
+export interface WeaponFormView {
+  label: string;
+  description: string;
+  /** 一轮真实弹数，瞬时射线为 0，炮台指每次开火。 */
+  projectileCount: number;
+}
+export interface VolleyPattern {
+  branch?: { count: number; radius: number; damageRatio: number };
+  sideAimDeg?: number;
+  focusMargin?: number;
+  lateralAmplitude?: number;
+  alternateBarrels?: boolean;
+  form: WeaponFormView;
+  /** 各弹相对瞄准方向的角度（度，顺时针为正）与法向偏移（世界 px）。 */
+  lanes: readonly { angleDeg: number; offset: number }[];
+}
+export interface WeaponCoordination {
+  orbitRadius: number;
+  orbitDegPerTick: number;
+  /** 草案字段保留兼容，v8 不使用固定间隔、固定记忆或按槽转角。 */
+  staggerTicks?: number;
+  reservationTicks?: number;
+  boomSlotStepDeg?: number;
+  initialDelayPerSlot?: number;
+  recoilPx?: number;
+  estimateGraceTicks?: number;
+  /** v8 塔选址占位半径，缺省 14 px。 */
+  turretRadius?: number;
+  turretMinDistance?: number;
+  turretRetryTicks?: number;
+  turretRings: readonly number[];
+  turretCandidates: number;
+  turretClearance: number;
+}
 export interface WeaponTierBase {
+  /** v8 正式接入后四武器四阶均填写，damage 是每弹基础伤害。 */
+  pattern?: VolleyPattern;
   damage: number;
   cooldownSec: number;
   /** 未打折原价 */
@@ -232,7 +269,7 @@ export interface EnemyShotDef {
 export interface BossCatchUp {
   distance: number;
   speed: number;
-  /** 第 5 批大地图扩容预留：实际追击速度取 max(speed, playerMoveSpeed * speedPlayerMul) */
+  /** v7 追击：实际追击速度取 max(speed, playerMoveSpeed * speedPlayerMul) */
   speedPlayerMul?: number;
 }
 /** Gemini 黑心双子「常规 ↔ 成神暴走无敌 ↔ 歇菜虚弱易伤」三态配置（v3 新增，先设为可选待 data/ 录入） */
@@ -467,7 +504,7 @@ export interface DataNodeRulesDef {
   graceSec: number;
   /** 宽限结束后的衰减速率（占点速率的比例，设计案 0.25） */
   decayRate: number;
-  /** 节点圆心安全区（设计案 x 220..1580, y 220..940） */
+  /** 节点圆心安全区，v7 由 WALKABLE 四边内缩 arenaMap.nodeInset 推导 */
   safeZone: Rect;
   /** 刷点候选采样数，设计案 12 */
   spawnCandidates: number;
@@ -542,7 +579,7 @@ export interface CombatDropRulesDef {
   weights: Record<CombatDropKind, number>;
   /** 血量比例低于此值时提高冷却液权重（0.5） */
   lowHpRatio: number;
-  /** 残血时的冷却液权重（55） */
+  /** 残血时的冷却液百分比（55），剩余概率按盾和电容权重分配 */
   lowHpHealWeight: number;
   /** 冷却液保底回血量（12） */
   healMin: number;
@@ -619,7 +656,28 @@ export interface HeroDef {
   shopPriceMul: number;
   startingWeapons: readonly { weaponId: WeaponId; tier: Tier }[];
 }
+/** v7 中枢优先（含边界），其余按世界中线分翼，等号归东、南。 */
+export type MapZoneId = "hub" | "nw" | "ne" | "sw" | "se";
+export interface MapPoint { x: number; y: number }
+export interface MapPoi extends MapPoint {
+  /** 稳定唯一键，后续事件按键绑定；分区按坐标推导。 */
+  id: string;
+  name: string;
+}
+export interface ArenaMapDef {
+  hub: Rect;
+  pois: readonly MapPoi[];
+  nodeInset: number;
+  poiMinDist: number;
+  poiMaxDist: number;
+  spawnLead: number;
+  recycleDistance: number;
+  recycleTicks: number;
+}
 export interface GameContent {
+  weaponCoordination?: WeaponCoordination;
+  /** v7 玩法表提供；缺省兼容旧内容。 */
+  arenaMap?: ArenaMapDef;
   /** v4 过渡期成对提供。缺表时正式入口关闭局外成长。 */
   metaUpgrades?: MetaUpgrades;
   shardRules?: ShardRules;
@@ -681,7 +739,50 @@ export type CommandResult =
 
 // ───────────── 运行状态（纯 JSON）─────────────
 
+/** v8。局内唯一轮号；同轮的 shotIndex 从 0 开始。 */
+export interface ShotRef {
+  slot: SlotIndex;
+  volleyId: number;
+  shotIndex: number;
+  turretId?: EntityId;
+}
+export interface WeaponMount extends MapPoint {
+  slot: SlotIndex;
+  weaponId: WeaponId;
+  tier: Tier;
+  recoilPx?: number;
+}
+export type VolleyShot = MapPoint & {
+  /** 分叉从主靶处起；每条射线必填世界终点。弹丸填各自锁定目标，部署无靶。 */
+  targetId?: EntityId | null;
+  targetX?: number;
+  targetY?: number;
+  /** 相对主轴的名义角，弧线鱼的横移按其符号决定。 */
+  nominalDeg?: number;
+  shotIndex: number;
+  /** 世界坐标下初速度，px/s。瞬时射线与部署为零。 */
+  vx: number;
+  vy: number;
+} & (
+  | { kind: "projectile"; projectileId: EntityId }
+  | { kind: "ray" }
+  | { kind: "deploy"; turretId: EntityId }
+);
+export interface WeaponVolley {
+  /** 放置与炮台开火均填实际塔号。 */
+  turretId?: EntityId;
+  volleyId: number;
+  tick: number;
+  slot: SlotIndex;
+  weaponId: WeaponId;
+  tier: Tier;
+  targetId: EntityId | null;
+  shots: readonly VolleyShot[];
+}
 export interface WeaponInstance {
+  /** v8 跨帧分散索敌与无靶恢复。 */
+  lastTargetId?: EntityId;
+  lastFiredTick?: number;
   weaponId: WeaponId;
   tier: Tier;
   cooldownTicks: number;
@@ -758,6 +859,8 @@ export type BossSkillId =
   | "gpt_audit_beam"
   | "gpt_summon";
 export interface EnemyState extends BodyState {
+  /** v7 仅已落地非 Boss 的连续远离时间，缺省为 0。 */
+  farTicks?: number;
   flank?: { x: number; y: number; ticks: number };
   turretMode?: "chase" | "hold" | "back";
   slam?: { radius: number; aimTicks: number };
@@ -816,6 +919,10 @@ export interface EnemyState extends BodyState {
 }
 export type ProjectileKind = "whale" | "boomerang" | "turret_shot" | "enemy_orb" | "enemy_star";
 export interface ProjectileState extends BodyState {
+  /** 首次碰撞即撤销。 */
+  estimate?: { targetId: EntityId; damage: number; expiresTick: number };
+  curve?: { x: number; y: number; nominalDeg: number; amplitude: number; totalTicks: number };
+  shot?: ShotRef;
   /** GPT 甩锅弹沿用 enemy_orb，按来源区分伤害归属和表现。 */
   sourceEnemy?: EnemyId;
   kind: ProjectileKind;
@@ -835,6 +942,7 @@ export interface ProjectileState extends BodyState {
   returning: boolean;
 }
 export interface TurretState extends BodyState {
+  barrelIndex?: number;
   slot: SlotIndex;
   tier: Tier;
   ticksLeft: number;
@@ -858,6 +966,8 @@ export interface CombatDropState extends BodyState {
   ticksTotal: number;
 }
 export interface SpawnMarkerState {
+  /** v6 GPT 护卫预警归属，便于 HUD 区分常规刷怪和召唤。 */
+  summonerId?: EntityId;
   id: EntityId;
   enemyId: EnemyId;
   x: number;
@@ -1012,6 +1122,9 @@ export interface RngState {
   shop: number;
 }
 export interface GameState {
+  /** v8 已装备槽的世界挂点，发射瞬间各弹原点以 volley.shots 为准。 */
+  weaponMounts?: WeaponMount[];
+  nextVolleyId?: number;
   /** 每次 start_run 加一；title 时为 0 */
   runId: number;
   /** null 只出现在尚未开局时 */
@@ -1077,7 +1190,7 @@ export type GameEvent =
   | {
       type: "combat_drop_collected";
       id: EntityId;
-      kind: CombatDropKind;
+      kind: "drop_heal" | "drop_shield";
       x: number;
       y: number;
       /** 冷却液实际回血（满血为 0） */
@@ -1086,11 +1199,18 @@ export type GameEvent =
       empChargeGained?: number;
       /** 防火墙获得的护盾时长（秒） */
       shieldSec?: number;
+    }
+  | {
+      type: "combat_drop_collected";
+      id: EntityId;
+      kind: "drop_bomb";
+      x: number;
+      y: number;
       /** 过载电容爆破半径、基础伤害、清除敌弹数与命中敌人数 */
-      bombRadius?: number;
-      bombDamage?: number;
-      clearedBullets?: number;
-      hitCount?: number;
+      bombRadius: number;
+      bombDamage: number;
+      clearedBullets: number;
+      hitCount: number;
     }
   | {
       type: "combat_drop_expired";
@@ -1128,7 +1248,7 @@ export type GameEvent =
   | { type: "gpt_phase_changed"; id: EntityId; from: 1; to: 2; x: number; y: number }
   | { type: "gpt_wall_warned"; ownerId: EntityId; formation: WallFormation; ticksTotal: number; telegraphIds: readonly EntityId[] }
   | { type: "obstacle_spawned"; obstacle: DeepReadonly<ObstacleState>; telegraphId: EntityId }
-  | { type: "obstacle_hit"; id: EntityId; x: number; y: number; damage: number; hp: number; maxHp: number; weaponId: WeaponId }
+  | { type: "obstacle_hit"; shot?: ShotRef; id: EntityId; x: number; y: number; damage: number; hp: number; maxHp: number; weaponId: WeaponId }
   | { type: "obstacle_broken"; id: EntityId; x: number; y: number; reason: ObstacleBreakReason }
   | { type: "obstacle_crossed"; id: EntityId; x: number; y: number }
   | { type: "run_started"; runId: number }
@@ -1140,6 +1260,7 @@ export type GameEvent =
   | { type: "enemy_spawned"; id: EntityId; enemyId: EnemyId; x: number; y: number }
   | {
       type: "weapon_fired";
+      volley?: WeaponVolley;
       weaponId: WeaponId;
       tier: Tier;
       slot: SlotIndex;
@@ -1149,9 +1270,9 @@ export type GameEvent =
       targetX: number;
       targetY: number;
     }
-  | { type: "turret_fired"; turretId: EntityId; x: number; y: number }
+  | { type: "turret_fired"; volley?: WeaponVolley; turretId: EntityId; x: number; y: number }
   | {
-      type: "enemy_hit";
+      type: "enemy_hit"; shot?: ShotRef;
       id: EntityId;
       enemyId: EnemyId;
       x: number;
@@ -1165,7 +1286,7 @@ export type GameEvent =
       vulnerable?: boolean;
     }
   | {
-      type: "enemy_immune";
+      type: "enemy_immune"; shot?: ShotRef;
       id: EntityId;
       enemyId: EnemyId;
       x: number;
@@ -1236,7 +1357,7 @@ export type GameEvent =
       y: number;
     }
   | { type: "enemy_killed"; id: EntityId; enemyId: EnemyId; x: number; y: number }
-  | { type: "explosion"; x: number; y: number; radius: number }
+  | { type: "explosion"; shot?: ShotRef; x: number; y: number; radius: number }
   | { type: "enemy_fired"; id: EntityId; enemyId: EnemyId; x: number; y: number }
   | { type: "dash_warned"; telegraphId: EntityId; ownerId: EntityId; enemyId: BossId }
   | { type: "boss_dashed"; id: EntityId; enemyId: BossId }
@@ -1280,7 +1401,20 @@ export interface HudDataNodeView {
   /** 向上取整的当前阶段剩余秒数（warning 为距激活，active 为距超时消失） */
   secondsLeft: number;
 }
+/** v7 小地图，坐标均为世界像素。不得引用可变实体或下发整张内容表。 */
+export interface MinimapView {
+  width: number;
+  height: number;
+  hub: Rect;
+  zone: MapZoneId;
+  player: MapPoint;
+  bosses: (MapPoint & { id: EntityId; enemyId: BossId; bossIndex: number })[];
+  node: (MapPoint & { id: EntityId; state: DataNodePhase }) | null;
+  drops: (MapPoint & { id: EntityId; kind: CombatDropKind })[];
+}
 export interface HudView {
+  /** v7 旧快照缺失时隐藏。 */
+  minimap?: MinimapView;
   hp: number;
   maxHp: number;
   level: number;
@@ -1343,8 +1477,13 @@ export interface StatsView {
   /** 实际 px/s，已取整 */
   moveSpeed: number;
   pickupRadius: number;
+  /** v6 当前磁铁总充能效率加成（百分点，0..60），缺省隐藏。 */
+  empChargeEfficiencyPct?: number;
 }
 export interface SlotView {
+  form?: WeaponFormView;
+  /** 满阶、道具或旧快照无此字段。 */
+  nextForm?: WeaponFormView;
   slot: SlotIndex;
   weaponId: WeaponId;
   name: string;
@@ -1362,6 +1501,9 @@ export interface StatLineView {
   value: string;
 }
 export interface CardView {
+  form?: WeaponFormView;
+  /** 满阶、道具或旧快照无此字段。 */
+  nextForm?: WeaponFormView;
   index: CardIndex;
   kind: "weapon" | "item";
   id: WeaponId | ItemId;
@@ -1481,7 +1623,7 @@ export interface StageRenderer {
   destroy(): void;
 }
 /** render/index.ts 必须导出名为 createRenderer 的此类型函数 */
-export type CreateRenderer = () => StageRenderer;
+export type CreateRenderer = (arenaMap?: ArenaMapDef) => StageRenderer;
 
 export type UiCue = "click" | "denied" | "meta_buy" | "meta_refund" | "shards_earned";
 export interface SoundPlayer {

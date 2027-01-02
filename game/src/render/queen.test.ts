@@ -353,3 +353,28 @@ describe("判定圈", () => {
     expect(overlap([-10, -10, 10, 10], 0, 0, [-10, -10, 10, 10], 21, 0)).toBe(false);
   });
 });
+
+it("狂暴独立于半血，折返后举斧重砸，落地只触发一次砸地反馈", () => {
+  const { e, queen, boss, show, run, act } = world({ hp: 55 });
+  e.grokEnraged = true;
+  e.bossSkill = "grok_dash2";
+  act("aim", 180, 39);
+  run(300);
+  expect(queen.rage.getLocalBounds().width).toBeGreaterThan(0);
+  expect(queen.rig.half).toBe(false);
+  act("dash");
+  show();
+  e.bossSkill = "grok_slam";
+  act("aim", 180, 48);
+  run(200);
+  expect(queen.rig.edge.y).toBeLessThan(e.y - 80);
+  const slam = vi.spyOn(boss, "slam");
+  e.bossSkill = null;
+  act("rest");
+  show(STEP, [{ type: "boss_skill_triggered", skill: "grok_slam", enemyId: "grok_elite",
+    ownerId: e.id, x: e.x, y: e.y, count: 8, radius: 135 }]);
+  expect(queen.slammed).toBe(true);
+  show();
+  expect(queen.slammed).toBe(false);
+  expect(slam).toHaveBeenCalledTimes(1);
+});

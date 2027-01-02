@@ -159,6 +159,7 @@ export class Gpt {
   private choose(e: Boss, total: number) {
     const rage = e.gptPhase === 2;
     const phase = (pose: string) => (rage ? pose + "_2" : pose);
+    if (e.bossSkill === "gpt_audit_beam") return phase("aim");
     if (this.panic > 0) return "half";
     if (this.entry > 0 && !rage) return "enter";
     if (e.action === "aim") return phase(e.actionTicks > total * 0.52 ? "charge" : "aim");

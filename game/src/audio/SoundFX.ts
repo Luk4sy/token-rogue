@@ -1,3 +1,5 @@
+import { createVolleyTracker, volleyDelay, volleyTone, VolleyWindow } from "./volleys";
+import { combatTones, type CombatCue } from "./combatTones";
 import type {
   BossId,
   BossPhase,
@@ -148,6 +150,8 @@ export function createWebAudioSoundPlayer(): SoundPlayer {
 
   let pickupStep = 0;
   let lastPickupTime = -Infinity;
+  const collectVolleys = createVolleyTracker();
+  const volleyWindow = new VolleyWindow();
   let lastFireTime = -Infinity;
   let lastTurretTime = -Infinity;
   let lastHitTime = -Infinity;
@@ -158,8 +162,10 @@ export function createWebAudioSoundPlayer(): SoundPlayer {
   let lastSpiritTime = -Infinity;
   let lastDashWarnTime = -Infinity;
   // 假场景同波可重生。按实体保留击杀记录，旧通知不能重新激活已死亡的 GPT。
+  const combatTimes = new Map<CombatCue | BossId | `warn_${BossId}`, number>();
+  const deadBossIds = new Set<number>();
+  const spawnedBossIds = new Set<number>();
   const gptTimes = new Map<GptCue, number>();
-  const killedGptIds = new Set<number>();
   let gptId: number | null = null;
   let gptRaged = false;
   let lastImmuneTime = -Infinity;
@@ -275,7 +281,7 @@ export function createWebAudioSoundPlayer(): SoundPlayer {
     return true;
   }
 
-  function playTone(spec: ToneSpec) {
+  function playTone(spec: ToneSpec, scheduledStart?: number) {
     if (destroyed || !unlocked || muted) return;
     if (!ctx || !runBus || !uiBus) return;
 
@@ -285,7 +291,7 @@ export function createWebAudioSoundPlayer(): SoundPlayer {
 
     const channel = spec.channel ?? "run";
     const targetBus = channel === "run" ? runBus : uiBus;
-    const start = now + Math.max(0, spec.delay ?? 0);
+    const start = scheduledStart ?? (now + Math.max(0, spec.delay ?? 0));
     const dur = Math.max(0.02, spec.duration);
     const attack = Math.min(spec.attack ?? 0.006, dur * 0.4);
     const freqStart = Math.max(30, spec.freqStart);
@@ -337,6 +343,7 @@ export function createWebAudioSoundPlayer(): SoundPlayer {
 
   /** 重开、切波或暂停时停止未开始的旧单局声部并快速淡出正在播放的旧单局声部，保留 UI 按钮声与静音设置 */
   function stopRunVoices() {
+    volleyWindow.clear();
     if (!ctx || !sfxBus) {
       activeVoices = activeVoices.filter((voice) => voice.channel !== "run");
       return;
@@ -428,23 +435,20 @@ export function createWebAudioSoundPlayer(): SoundPlayer {
         const startHz = 360 - (tier - 1) * 18;
         const endHz = 740 + (tier - 1) * 32;
         playTone({ freqStart: startHz, freqEnd: endHz, duration: 0.085, type: "sine", volume: 0.082, delay });
-        if (tier === 4 && allowSpirit && ctx) {
-          const now = ctx.currentTime;
-          if (now - lastSpiritTime >= SPIRIT_GAP_SEC && now - lastDashWarnTime >= SPIRIT_WARN_SUPPRESS_SEC) {
-            lastSpiritTime = now;
-            playTone({
-              freqStart: 195,
-              freqEnd: 310,
-              duration: 0.24,
-              type: "sine",
-              volume: 0.055,
-              delay: delay + 0.02,
-              attack: 0.025,
-            });
-          }
-        }
+        if (tier === 4 && allowSpirit) playSpirit(delay);
       }
     }
+  }
+
+  function playSpirit(delay: number) {
+    if (!ctx) return;
+    const now = ctx.currentTime;
+    if (now - lastSpiritTime < SPIRIT_GAP_SEC || now - lastDashWarnTime < SPIRIT_WARN_SUPPRESS_SEC) return;
+    lastSpiritTime = now;
+    playTone({
+      freqStart: 195, freqEnd: 310, duration: 0.24, type: "sine",
+      volume: 0.055, delay: delay + 0.02, attack: 0.025,
+    });
   }
 
   function playTurretFire() {
@@ -1199,6 +1203,8 @@ export function createWebAudioSoundPlayer(): SoundPlayer {
 
   function resetCombatCueTimers() {
     gptTimes.clear();
+    combatTimes.clear();
+    lastDashWarnTime = -Infinity;
     lastHitTime = -Infinity;
     lastImmuneTime = -Infinity;
     lastVulnerableHitTime = -Infinity;
@@ -1214,9 +1220,9 @@ export function createWebAudioSoundPlayer(): SoundPlayer {
     lastExplosionTime = -Infinity;
     lastAdFireTime = -Infinity;
     lastTwinFireTime = -Infinity;
-    lastDashWarnTime = -Infinity;
     resetCombatCueTimers();
-    killedGptIds.clear();
+    deadBossIds.clear();
+    spawnedBossIds.clear();
     gptId = null;
     gptRaged = false;
     lastBossSpawnTime = { grok_elite: -Infinity, gemini_twin: -Infinity, gpt_boss: -Infinity };
@@ -1248,6 +1254,8 @@ export function createWebAudioSoundPlayer(): SoundPlayer {
 
     handle(events: readonly GameEvent[]) {
       if (destroyed || events.length === 0) return;
+
+      const { weapons, towers } = collectVolleys(events);
 
       // 找到最后一次 run_started：清旧局残留声部与计时，只消费其后的新局事件（绝不改 muted）
       let lastRunStartIndex = -1;
@@ -1310,8 +1318,20 @@ export function createWebAudioSoundPlayer(): SoundPlayer {
       let gptKillIndex = -1;
       for (let i = 0; i < activeEvents.length; i++) {
         const e = activeEvents[i]!;
+        if (e.type === "enemy_killed" && isBossId(e.enemyId) && e.enemyId !== "gpt_boss") deadBossIds.add(e.id);
+        if (e.type === "enemy_spawned" && isBossId(e.enemyId) && !deadBossIds.has(e.id) && !spawnedBossIds.has(e.id)) {
+          spawnedBossIds.add(e.id);
+          // 同波重生只开放对应 Boss 的音效，不能冲掉道具或其他 Boss 的节流。
+          const prefix = e.enemyId === "grok_elite" ? "grok_" : e.enemyId === "gemini_twin" ? "twin_" : "gpt_";
+          for (const key of combatTimes.keys()) {
+            if (key.startsWith(prefix) || key.startsWith(`warn_${prefix}`)) combatTimes.delete(key);
+          }
+          if (e.enemyId === "gemini_twin") combatTimes.delete("star_mine_detonated");
+          combatTimes.delete(e.enemyId);
+          combatTimes.delete(`warn_${e.enemyId}`);
+        }
         if (e.type === "enemy_spawned" && e.enemyId === "gpt_boss") {
-          if (killedGptIds.has(e.id) || gptId === e.id) continue;
+          if (deadBossIds.has(e.id) || gptId === e.id) continue;
           if (gptId !== null) {
             gptTimes.clear();
             gptRaged = false;
@@ -1319,9 +1339,9 @@ export function createWebAudioSoundPlayer(): SoundPlayer {
           }
           gptId = e.id;
         } else if (e.type === "enemy_killed" && e.enemyId === "gpt_boss") {
-          if (killedGptIds.has(e.id) || (gptId !== null && e.id !== gptId)) continue;
+          if (deadBossIds.has(e.id) || (gptId !== null && e.id !== gptId)) continue;
           gptId = e.id;
-          killedGptIds.add(e.id);
+          deadBossIds.add(e.id);
           gptKillIndex = i;
         }
       }
@@ -1346,6 +1366,7 @@ export function createWebAudioSoundPlayer(): SoundPlayer {
       let wallCrossed = false;
       let wallDestroyed = false;
       let sweep = false;
+      const combatCues = new Set<CombatCue>();
       const dashWarns = new Set<BossId>();
       const bossDashes = new Set<BossId>();
       let bossPhaseTo: BossPhase | null = null;
@@ -1377,13 +1398,45 @@ export function createWebAudioSoundPlayer(): SoundPlayer {
         const beforeWaveClear = lastWaveClearedIndex !== -1 && i < lastWaveClearedIndex;
         const beforePause = lastPauseIndex !== -1 && i < lastPauseIndex;
         if (beforePause) continue;
-        if (event.type === "phase_changed" && event.to === "wave_sweep") sweep = true;
+        // 按事件顺序截断拾取反馈，清场后不再接收电容或 EMP。
+        if (event.type === "wave_cleared" || (event.type === "phase_changed" && event.to === "wave_sweep")) sweep = true;
         switch (event.type) {
+          case "emp_triggered":
+          case "shield_blocked":
+          case "combat_drop_spawned":
+            if (!sweep) combatCues.add(event.type);
+            break;
+          case "combat_drop_collected":
+            if (!sweep) combatCues.add(event.kind);
+            break;
+          case "grok_enraged":
+            if (!deadBossIds.has(event.id)) combatCues.add(event.type);
+            break;
+          case "star_mine_detonated":
+            if (!deadBossIds.has(event.ownerId)) combatCues.add(event.type);
+            break;
+          case "obstacle_charge_started":
+            if (gptId === null || event.ownerId === gptId) combatCues.add("warn_gpt_wall_pulse");
+            break;
+          case "boss_skill_warned":
+          case "boss_skill_triggered": {
+            if (deadBossIds.has(event.ownerId)) break;
+            if (event.enemyId === "gpt_boss" && gptId !== null && event.ownerId !== gptId) break;
+            const warn = event.type === "boss_skill_warned";
+            const skill = event.skill;
+            // 换位与连冲兼容专用事件，筑墙继续使用带阵型信息的专用事件。
+            if (skill === "twin_swap" || skill === "grok_dash" || skill === "grok_dash2") {
+              if (!beforeWaveClear) (warn ? dashWarns : bossDashes).add(event.enemyId);
+            } else if (skill !== "gpt_wall") {
+              combatCues.add(warn ? `warn_${skill}` : skill);
+            }
+            break;
+          }
           case "weapon_fired":
-            fires.push(event);
+            if (!event.volley) fires.push(event);
             break;
           case "turret_fired":
-            hasTurretFire = true;
+            if (!event.volley) hasTurretFire = true;
             break;
           case "explosion":
             hasExplosion = true;
@@ -1405,6 +1458,7 @@ export function createWebAudioSoundPlayer(): SoundPlayer {
             break;
           case "obstacle_broken":
             if (event.reason === "destroyed") wallDestroyed = true;
+            if (event.reason === "detonated") combatCues.add("gpt_wall_pulse");
             break;
           case "enemy_spawned":
             if (!beforeWaveClear && event.enemyId === "gpt_boss" && event.id === gptId) bossSpawns.add(event.enemyId);
@@ -1417,11 +1471,11 @@ export function createWebAudioSoundPlayer(): SoundPlayer {
             if (!beforeWaveClear && isBossId(event.enemyId)) bossSpawns.add(event.enemyId);
             break;
           case "dash_warned":
-            if (event.enemyId === "gpt_boss") break;
+            if (event.enemyId === "gpt_boss" || deadBossIds.has(event.ownerId)) break;
             if (!beforeWaveClear) dashWarns.add(event.enemyId);
             break;
           case "boss_dashed":
-            if (event.enemyId === "gpt_boss") break;
+            if (event.enemyId === "gpt_boss" || deadBossIds.has(event.id)) break;
             if (!beforeWaveClear) bossDashes.add(event.enemyId);
             break;
           case "boss_phase_changed":
@@ -1507,7 +1561,7 @@ export function createWebAudioSoundPlayer(): SoundPlayer {
       }
 
       // 1. 最高优先级：Boss 预警与冲锋突进（警报 > 受伤/阵亡 > Boss 出场/击杀 > 其他）
-      const gptActive = (gptId === null || !killedGptIds.has(gptId)) &&
+      const gptActive = (gptId === null || !deadBossIds.has(gptId)) &&
         !hasWaveCleared && !hasVictory && !sweep && !hasPlayerDied;
       function allowGpt(key: GptCue, gap: number) {
         if (now - (gptTimes.get(key) ?? -Infinity) < gap) return false;
@@ -1518,9 +1572,36 @@ export function createWebAudioSoundPlayer(): SoundPlayer {
         lastDashWarnTime = now;
         playWallWarning(wallWarning.formation === "intercept");
       }
-      if (dashWarns.size > 0) lastDashWarnTime = now;
-      for (const bossId of dashWarns) playDashWarned(bossId);
-      for (const bossId of bossDashes) playBossDashed(bossId);
+      function allowCombat(key: CombatCue | BossId | `warn_${BossId}`) {
+        if (now - (combatTimes.get(key) ?? -Infinity) < 0.12) return false;
+        combatTimes.set(key, now);
+        return true;
+      }
+      for (const bossId of dashWarns) {
+        if (!allowCombat(`warn_${bossId}`)) continue;
+        lastDashWarnTime = now;
+        playDashWarned(bossId);
+      }
+      for (const bossId of bossDashes) {
+        if (!allowCombat(bossId)) continue;
+        playBossDashed(bossId);
+      }
+
+      // 同帧多落点、多墙和星雷共享一次音型，跨帧按类别限频，预警与落点分别计时。
+      if (!hasVictory && !hasPlayerDied) {
+        for (const key of combatCues) {
+          // 末击可能直接结束本波。只保留清场前已触发的两种范围攻击，墙体自爆仍静默。
+          if (sweep && key !== "drop_bomb" && key !== "emp_triggered") continue;
+          if (key.includes("gpt_") && !gptActive) continue;
+          if (!allowCombat(key)) continue;
+          const alarm = key.startsWith("warn_");
+          if (alarm) lastDashWarnTime = now;
+          const priority = alarm ? PRIORITY_ALARM : key === "shield_blocked" ? PRIORITY_DAMAGE
+            : key.startsWith("drop_") || key === "combat_drop_spawned" || key === "emp_triggered"
+              ? PRIORITY_EVENT : PRIORITY_BOSS;
+          for (const tone of combatTones[key]) playTone({ ...tone, priority });
+        }
+      }
 
       // 2. 次高优先级：玩家阵亡 / 受伤
       // 相邻帧受伤也要让出提示声，尚未起音的过期尾音直接断开。
@@ -1619,8 +1700,30 @@ export function createWebAudioSoundPlayer(): SoundPlayer {
         playEnemyFire("ad_turret");
       }
 
+      // 先保留暴击重音，再排武器和塔。已消费的轮次超限即丢弃，不占后续异种武器的位置。
+      if (weapons.length || towers.length) {
+        pruneVoices(now);
+        const critReserve = critHits.length && now - lastHitTime >= HIT_MIN_GAP_SEC ? 2 : 0;
+        const budget = Math.max(0, MAX_COMBAT_VOICES - activeVoices.length - critReserve);
+        const total = weapons.length + towers.length;
+        const gain = 1 / Math.sqrt(Math.max(1, Math.min(budget, total) + activeVoices.length));
+        const firstTick = Math.min(weapons[0]?.tick ?? Infinity, towers[0]?.tick ?? Infinity);
+        let spiritDelay: number | undefined;
+        let count = 0;
+        for (let i = 0; i < total && count < budget; i++) {
+          const tower = i >= weapons.length;
+          const v = tower ? towers[i - weapons.length]! : weapons[i]!;
+          const delay = volleyDelay(v.tick, firstTick, count);
+          const start = now + delay;
+          if (!volleyWindow.reserve(v.weaponId, now, start)) continue;
+          playTone(volleyTone(v, tower, gain), start);
+          count++;
+          if (v.weaponId === "whale_gun" && v.tier === 4) spiritDelay ??= delay;
+        }
+        if (spiritDelay !== undefined && count < budget) playSpirit(spiritDelay);
+      }
+
       if (fires.length > 0 && now - lastFireTime >= FIRE_MIN_GAP_SEC) {
-        lastFireTime = now;
         // 优先挑选不同种类的武器各发一声，避免多种武器同帧齐射时永远只响第一种
         const chosen: Extract<GameEvent, { type: "weapon_fired" }>[] = [];
         const seenKinds = new Set<WeaponId>();
@@ -1639,10 +1742,16 @@ export function createWebAudioSoundPlayer(): SoundPlayer {
             }
           }
         }
-        chosen.forEach((f, i) => playWeaponFire(f.weaponId, f.tier, i * 0.022, dashWarns.size === 0));
+        chosen.forEach((f, i) => {
+          const delay = i * 0.022;
+          if (!volleyWindow.reserve(f.weaponId, now, now + delay)) return;
+          lastFireTime = now;
+          playWeaponFire(f.weaponId, f.tier, delay, dashWarns.size === 0);
+        });
       }
 
-      if (hasTurretFire && now - lastTurretTime >= TURRET_MIN_GAP_SEC) {
+      if (hasTurretFire && now - lastTurretTime >= TURRET_MIN_GAP_SEC &&
+          volleyWindow.reserve("mini_turret", now, now)) {
         lastTurretTime = now;
         playTurretFire();
       }

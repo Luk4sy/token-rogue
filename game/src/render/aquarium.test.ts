@@ -4,12 +4,13 @@ import { Texture } from "pixi.js";
 import { describe, expect, it } from "vitest";
 import { ARENA_HEIGHT, ARENA_WIDTH, VIEW_HEIGHT, VIEW_WIDTH, WALKABLE, type RenderFrame } from "../contract/types";
 import { Aquarium, ORB_RADIUS, orbScale, type Layout } from "./aquarium";
+import { fitRoom } from "./mapLayout";
 import { Camera } from "./camera";
 
-const layout = JSON.parse(readFileSync("public/assets/aquarium/big/layout.json", "utf8")) as Layout;
+const { layout } = fitRoom(JSON.parse(readFileSync("public/assets/aquarium/big/layout.json", "utf8")) as Layout);
 const names = ["floor", "ripple", ...layout.marks.map(([n]) => n), ...layout.walls.map(([n]) => n)];
 const textures = Object.fromEntries(names.map((n) => [n, Texture.WHITE]));
-const RIPPLES = 13;
+const RIPPLES = 32;
 
 const draw = (layer: Aquarium, camera = new Camera(), phase: RenderFrame["state"]["phase"] = "playing", runId = 1, restart = false) => {
   layer.update({ state: { phase, runId }, events: restart ? [{ type: "run_started", runId }] : [], deltaMs: 16 }, camera);
@@ -32,8 +33,8 @@ describe("机房水族馆", () => {
     // 前两个是垫底的墙色和地板。
     const fixed = layer.children.slice(2, 2 + layout.marks.length).concat(layer.children.slice(2 + layout.marks.length + RIPPLES));
     expect(fixed).toHaveLength(layout.marks.length + layout.walls.length);
-    for (let x = 600; x <= 1200; x += 50)
-      for (let y = 380; y <= 760; y += 38) {
+    for (let x = 600; x <= 2400; x += 50)
+      for (let y = 380; y <= 1520; y += 38) {
         const camera = new Camera();
         camera.aim({ x, y });
         draw(layer, camera);
@@ -68,7 +69,7 @@ describe("机房水族馆", () => {
     const layer = new Aquarium({ layout: null, textures: {} });
     draw(layer);
     const [wall, floor] = layer.children;
-    expect(floor!.getBounds().rectangle).toMatchObject({ x: 52, y: 68, width: 1696, height: 1024 });
+    expect(floor!.getBounds().rectangle).toMatchObject({ x: 52, y: 68, width: 2896, height: 1784 });
     expect(wall!.tint).not.toBe(floor!.tint);
     layer.destroy({ children: true });
   });

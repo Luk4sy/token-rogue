@@ -4,14 +4,18 @@ import { type Container, MeshPlane, Sprite, Texture } from "pixi.js";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { WALKABLE, type RenderFrame } from "../contract/types";
 import { Ambient, type AmbientGroup, LAMP_SHADE, loadAmbient, STREAM_SEC, STREAM_SWAY } from "./ambient";
+import { fitRoom } from "./mapLayout";
 import type { Layout } from "./aquarium";
 import * as assets from "./assets";
 import { Camera } from "./camera";
 import { type AtlasData, PartAtlas } from "./partAtlas";
 
 const read = (name: string) => JSON.parse(readFileSync(`public/assets/aquarium/big/${name}.json`, "utf8"));
-const layout = read("layout") as Layout;
+const raw = read("layout") as Layout;
 const data = read("ambient") as AtlasData & { groups: AmbientGroup[] };
+const { layout, groups } = fitRoom(raw, data.groups);
+data.groups = groups;
+const lamps = layout.lights.filter(([type]) => type !== "tank").length;
 const textures = Object.fromEntries(layout.walls.map(([n]) => [n, Texture.WHITE]));
 const make = (walls: Record<string, Texture | null> = textures, groups = data.groups) =>
   new Ambient({ atlas: new PartAtlas(data, Texture.WHITE.source), groups }, { layout, textures: walls });
@@ -38,7 +42,7 @@ const look = (c: Container): number[] => [
 afterEach(() => vi.restoreAllMocks());
 
 describe("水族馆微动", () => {
-  it("24 组和墙按下标对上，每组先铺空缸再画动物；灯只取长条和机柜", () => {
+  it("各组和墙按下标对上，每组先铺空缸再画动物；灯只取长条和机柜", () => {
     expect(data.groups.map((g) => g.wall)).toEqual(layout.walls.map(([n]) => n));
     const a = make();
     tick(a);
@@ -52,12 +56,12 @@ describe("水族馆微动", () => {
       expect(under.alpha).toBe(1);
       expect(under.scale.x < 0).toBe(back[5]);
     });
-    expect(lampsOf(a)).toHaveLength(35);
+    expect(lampsOf(a)).toHaveLength(lamps);
   });
 
   it("鱼和水母偏移不超过素材给的范围，也不进可走行区", () => {
     const a = make();
-    const cameras = [at(0, 0), at(1800, 0), at(0, 1140), at(1800, 1140), at(900, 0), at(900, 1140), at(0, 570), at(1800, 570)];
+    const cameras = [at(0, 0), at(3000, 0), at(0, 1900), at(3000, 1900), at(1500, 0), at(1500, 1900), at(0, 950), at(3000, 950)];
     for (let n = 0; n < 1200; n++) {
       tick(a, { camera: cameras[n % 8]!, ms: 50 });
       groupsOf(a).forEach((view, i) => {
@@ -136,7 +140,7 @@ describe("水族馆微动", () => {
     const before = look(far);
     for (let i = 0; i < 30; i++) tick(a);
     expect(look(far)).toEqual(before);
-    for (const camera of [NW, at(1800, 1140), at(900, 570)]) {
+    for (const camera of [NW, at(3000, 1900), at(1500, 950)]) {
       tick(a, { camera });
       groupsOf(a).forEach((view, i) => {
         const [, x, y, w, h] = layout.walls[i]!;
@@ -185,7 +189,7 @@ describe("水族馆微动", () => {
     expect(tank.visible).toBe(true);
     expect(tank.children.map((c) => c.alpha)).toEqual([1, 0, 0, 0, 0]);
     expect(corner.children[1]!.alpha).toBeCloseTo(0.71);
-    const jelly = groupsOf(a)[14]!.children[1]!;
+    const jelly = groupsOf(a)[layout.walls.findIndex(([n]) => n === "left0")]!.children[1]!;
     expect(jelly.alpha).toBeGreaterThan(0.3);
     expect(jelly.alpha).toBeLessThan(0.6);
     expect(lampsOf(a).every((s) => !s.visible)).toBe(true);
@@ -210,9 +214,9 @@ describe("水族馆微动", () => {
   });
 
   it("某块墙没读到、摆位表对不上时，这一组不画，其余照旧", () => {
-    expect(make({ ...textures, top0: null }).view.children).toHaveLength(GROUPS - 2 + 35);
+    expect(make({ ...textures, top0: null }).view.children).toHaveLength(GROUPS - layout.walls.filter(([n]) => n === "top0").length + lamps);
     const swapped = [data.groups[4]!, ...data.groups.slice(1)];
-    expect(make(textures, swapped).view.children).toHaveLength(GROUPS - 1 + 35);
+    expect(make(textures, swapped).view.children).toHaveLength(GROUPS - 1 + lamps);
   });
 
   it.each(["ambient.json", "ambient.png"])("缺 %s 时返回空并报出文件名", async (missing) => {

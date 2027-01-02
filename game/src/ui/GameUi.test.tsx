@@ -261,6 +261,8 @@ describe("GameUi 各阶段、HUD、Boss 血条与每波横幅", () => {
     const bar1 = screen.getByTestId("hud-boss-1");
     expect(bar0.getAttribute("data-boss-color")).toBe("#fbbf24");
     expect(bar1.getAttribute("data-boss-color")).toBe("#e879f9");
+    expect(within(bar0).getByText("金")).toBeTruthy();
+    expect(within(bar1).getByText("紫")).toBeTruthy();
     expect(bar0.style.gridColumn).toBe("1");
     expect(bar1.style.gridColumn).toBe("2");
 
@@ -278,6 +280,7 @@ describe("GameUi 各阶段、HUD、Boss 血条与每波横幅", () => {
     expect(screen.queryByTestId("hud-boss-0")).toBeNull();
     const remaining1 = screen.getByTestId("hud-boss-1");
     expect(remaining1.getAttribute("data-boss-color")).toBe("#e879f9");
+    expect(within(remaining1).getByText("紫")).toBeTruthy();
     expect(remaining1.style.gridColumn).toBe("2");
 
     // 若 1 号死、只剩 0 号：仍为金色且停留在第 1 列
@@ -1247,6 +1250,24 @@ describe("v3 战斗提示", () => {
   const twin = { id: 3, index: 0, enemyId: "gemini_twin", name: "Gemini", hp: 800, maxHp: 3200 } as const;
   const node = { id: 1, state: "active", secondsLeft: 22, playerInside: false, progress: 0, decaying: false } as const;
 
+  test("双子同名且双徽标同屏时，保留各自标识、姓名、血量和两条提示", () => {
+    const update = mountHud();
+    const gold = {
+      ...twin, name: "黑心双子 Gemini", hp: 3600, maxHp: 3600,
+      bossPhase: "god", bossPhaseSecondsLeft: 2, activeSkill: "twin_meteor",
+    } as const;
+    const purple = { ...gold, id: 4, index: 1, hp: 2840 };
+    update({ bosses: [gold, purple], dataNode: node });
+    for (const boss of [gold, purple]) {
+      const bar = within(screen.getByTestId(`hud-boss-${boss.index}`));
+      expect(bar.getByText(boss.index === 0 ? "金" : "紫")).toBeTruthy();
+      expect(bar.getByText(boss.name)).toBeTruthy();
+      expect(bar.getByText(`${boss.hp} / ${boss.maxHp}`)).toBeTruthy();
+      expect(bar.getByText("陨星点名")).toBeTruthy();
+      expect(bar.getByText(/成神无敌 2.0s/)).toBeTruthy();
+    }
+  });
+
   test("双子共享切态只提示一次，倒计时刷新和一只阵亡不延长横幅", () => {
     const update = mountHud();
     update({ bosses: [twin] });
@@ -1711,5 +1732,356 @@ describe("v5 八波进度与合规总裁", () => {
     expect(screen.getByTestId("result-walls").textContent).toBe("7 段");
     expect(screen.getByRole("region", { name: "本局结晶明细" }).textContent).toContain(killed ? "GPT +60" : "GPT +0");
     if (mode === "timeout") expect(screen.getByTestId("result-title").textContent).toBe("生存通关！");
+  });
+});
+
+describe("v6 拾取和技能提示", () => {
+  const emp = {
+    charge: 7, max: 14, ratio: 0.5, cooldownSecondsLeft: 0, cooldownDurationSec: 4.5,
+    waveTriggers: 2, waveCap: 6, capped: false, radius: 217,
+  };
+
+  test("充能、冷却、满载互斥，护盾随快照刷新，旧快照隐藏", () => {
+    const { actions } = makeActions();
+    const view = (fields: Partial<UiSnapshot["hud"]>) => (
+      <GameUi actions={actions} settings={defaultSettings}
+        snapshot={makeSnapshot({ hud: { ...makeSnapshot().hud, ...fields } })} />
+    );
+    const { rerender } = render(view({ emp, shieldSecondsLeft: 3, shieldDurationSec: 6 }));
+    const meter = () => screen.getByTestId("hud-emp");
+    expect(meter().textContent).toContain("7/14");
+    expect(meter().querySelector<HTMLElement>(".ui-meter-fill")?.style.width).toBe("50%");
+    expect(screen.getByTestId("hud-shield").textContent).toContain("3.0s");
+    const cooling = { ...emp, cooldownSecondsLeft: 2.7 };
+    rerender(view({ emp: cooling, shieldSecondsLeft: 0 }));
+    expect(meter().textContent).toContain("冷却 2.7s");
+    expect(screen.queryByTestId("hud-shield")).toBeNull();
+    rerender(view({ emp: { ...cooling, capped: true }, shieldSecondsLeft: 6 }));
+    expect(meter().textContent).toContain("本波已满载");
+    expect(meter().textContent).not.toContain("冷却");
+    expect(screen.getByTestId("hud-shield").textContent).toContain("6.0s");
+    rerender(view({}));
+    expect(screen.queryByTestId("hud-shield")).toBeNull();
+    expect(screen.queryByTestId("hud-emp")).toBeNull();
+  });
+
+  test.each([
+    ["grok_elite", "grok_slam", "重砸"],
+    ["grok_elite", "grok_dash2", "折返"],
+    ["grok_elite", "grok_wave", "飞斧"],
+    ["gemini_twin", "twin_swap", "星雷"],
+    ["gemini_twin", "twin_meteor", "陨星"],
+    ["gpt_boss", "gpt_wall_pulse", "条款引爆"],
+    ["gpt_boss", "gpt_audit_beam", "审查扫射"],
+    ["gpt_boss", "gpt_summon", "护卫召唤"],
+  ] as const)("%s 的 %s 横幅只提示一次，血条随技能清除", (enemyId, activeSkill, label) => {
+    vi.useFakeTimers();
+    const { actions } = makeActions();
+    const view = (active: boolean) => {
+      const boss = { id: 9, index: 0, name: "首领", hp: 42, maxHp: 100, enemyId,
+        grokEnraged: enemyId === "grok_elite", activeSkill: active ? activeSkill : null };
+      return <GameUi actions={actions} settings={defaultSettings}
+        snapshot={makeSnapshot({ hud: { ...makeSnapshot().hud, bosses: [boss] } })} />;
+    };
+    const { rerender } = render(view(false));
+    const bar = screen.getByTestId("hud-boss-0");
+    if (enemyId === "grok_elite") {
+      expect(bar.textContent).toContain("狂暴");
+      expect(screen.getByTestId("hud-alert-banner").textContent).toContain("狂暴");
+    }
+    rerender(view(true));
+    expect(screen.getByTestId("hud-alert-banner").textContent).toContain(label);
+    act(() => vi.advanceTimersByTime(1200));
+    rerender(view(true));
+    expect(screen.queryByTestId("hud-alert-banner")).toBeNull();
+    expect(bar.textContent).toContain(label);
+    rerender(view(false));
+    expect(bar.textContent).not.toContain(label);
+  });
+
+  test.each([
+    [undefined, null],
+    [0, "0%"],
+    [30, "+30%"],
+    [60, "+60%"],
+  ] as const)("属性栏按快照展示充能效率 %s，磁铁仍显示单件加成", (efficiency, expected) => {
+    const { actions } = makeActions();
+    const hud = { ...makeSnapshot().hud, emp };
+    const stats = { ...makeSnapshot().stats, empChargeEfficiencyPct: efficiency };
+    const cards = makeShopCards();
+    cards[2] = {
+      ...cards[2], id: "big_magnet", name: "大号磁铁",
+      statLines: [{ label: "充能效率", value: "+15%" }],
+    };
+    const shop = { cards, rerollPrice: 8, rerollBlock: null, canMergeAll: false, isFinalShop: false };
+    const { rerender } = render(<GameUi actions={actions} settings={defaultSettings}
+      snapshot={makeSnapshot({ phase: "shop", hud, stats, shop })} />);
+    const checkStats = () => {
+      const panel = within(screen.getByLabelText("当前属性"));
+      const label = panel.queryByText("充能效率");
+      if (expected === null) expect(label).toBeNull();
+      else expect(label?.parentElement?.textContent).toBe(`充能效率${expected}`);
+    };
+    checkStats();
+    expect(within(screen.getByTestId("shop-card-2")).getByRole("listitem").textContent)
+      .toBe("充能效率+15%");
+    rerender(<GameUi actions={actions} settings={defaultSettings}
+      snapshot={makeSnapshot({ phase: "levelup", hud, stats, upgrade: makeUpgrade() })} />);
+    checkStats();
+  });
+
+  test("磁铁数值行保留快照顺序，升级和商店均提示半径联动", () => {
+    const { actions } = makeActions();
+    const hud = { ...makeSnapshot().hud, emp };
+    const cards = makeShopCards();
+    cards[2] = { ...cards[2], id: "big_magnet", name: "大号磁铁", description: "吸豆更远",
+      statLines: [{ label: "吸豆范围", value: "+45" }, { label: "充能效率", value: "+17%" }] };
+    const shop = { cards, rerollPrice: 8, rerollBlock: null, canMergeAll: false, isFinalShop: false };
+    const { rerender } = render(<GameUi actions={actions} settings={defaultSettings}
+      snapshot={makeSnapshot({ phase: "shop", hud, shop })} />);
+    const card = screen.getByTestId("shop-card-2");
+    expect(card.textContent).toContain("扩大脉冲半径，提高充能效率");
+    expect(within(card).getAllByRole("listitem").map(el => el.textContent))
+      .toEqual(["吸豆范围+45", "充能效率+17%"]);
+    expect(screen.getByTestId("shop-stat-6").textContent).toContain("217 px");
+    rerender(<GameUi actions={actions} settings={defaultSettings}
+      snapshot={makeSnapshot({ phase: "levelup", hud, upgrade: makeUpgrade() })} />);
+    expect(screen.getByTestId("levelup-option-2").textContent).toContain("脉冲半径");
+    expect(screen.getByTestId("levelup-stat-6").textContent).toContain("217 px");
+  });
+});
+
+describe("v7 五区小地图", () => {
+  type MapView = NonNullable<UiSnapshot["hud"]["minimap"]>;
+  const map: MapView = {
+    width: 3000, height: 1900, zone: "hub",
+    hub: { minX: 1100, maxX: 1900, minY: 650, maxY: 1250 },
+    player: { x: 1500, y: 950 }, bosses: [], node: null, drops: [],
+  };
+  const settings = { ...defaultSettings, muted: true };
+  const view = (minimap?: MapView, phase: UiSnapshot["phase"] = "playing", runId = 1) => (
+    <GameUi settings={settings} actions={makeActions().actions}
+      snapshot={makeSnapshot({ phase, runId, hud: { ...makeSnapshot().hud, minimap } })} />
+  );
+  const radar = () => screen.getByTestId("hud-minimap");
+  const position = (el: Element) => ["cx", "cy"].map(key => Number(el.getAttribute(key)));
+
+  test("旧快照隐藏，空数组只标玩家，投影随世界尺寸和中枢边界变化", () => {
+    const { rerender } = render(view());
+    expect(screen.queryByTestId("hud-minimap")).toBeNull();
+    rerender(view(map));
+    expect(radar().getAttribute("viewBox")).toBe("0 0 156 100");
+    expect(radar().querySelectorAll("circle")).toHaveLength(1);
+    expect(position(screen.getByTestId("minimap-player"))).toEqual([78, 50]);
+    rerender(view({ ...map, width: 2000, height: 1000,
+      player: { x: 500, y: 750 }, zone: "sw",
+      hub: { minX: 500, maxX: 1500, minY: 200, maxY: 800 } }));
+    expect(position(screen.getByTestId("minimap-player"))).toEqual([39, 75]);
+    expect(radar().getAttribute("aria-label")).toContain("西南主控终端");
+    expect(radar().querySelector("g path")?.getAttribute("d")).toBe("M78 0V20 M78 100V80 M0 50H39 M156 50H117");
+    rerender(view());
+    expect(screen.queryByTestId("hud-minimap")).toBeNull();
+  });
+
+  test.each([
+    [0, 0, 3.5, 3.5], [3000, 0, 152.5, 3.5],
+    [0, 1900, 3.5, 96.5], [3000, 1900, 152.5, 96.5],
+  ])("四角按玩家半径内收 (%i, %i)", (x, y, cx, cy) => {
+    render(view({ ...map, player: { x, y } }));
+    expect(position(screen.getByTestId("minimap-player"))).toEqual([cx, cy]);
+  });
+
+  test("双子按 bossIndex 配色，相遇时内点外圈，单只存活不换色", () => {
+    const twin = { id: 1, enemyId: "gemini_twin", bossIndex: 1, x: 1500, y: 950 } as const;
+    const { rerender } = render(view({ ...map, bosses: [twin, { ...twin, id: 2, bossIndex: 0 }] }));
+    const twins = radar().querySelectorAll("[data-boss]");
+    expect(twins[0]?.getAttribute("fill")).toBe("#e879f9");
+    expect(twins[1]?.getAttribute("stroke")).toBe("#fbbf24");
+    expect(radar().lastElementChild).toBe(screen.getByTestId("minimap-player"));
+    rerender(view({ ...map, bosses: [{ ...twin, x: 3000, y: 0 }] }));
+    const survivor = radar().querySelectorAll("[data-boss]");
+    expect(survivor).toHaveLength(1);
+    expect(survivor[0]?.getAttribute("fill")).toBe("#e879f9");
+    expect(position(survivor[0]!)).toEqual([151, 5]);
+  });
+
+  test.each([["grok_elite", "#f48ca8"], ["gpt_boss", "#10b981"]] as const)(
+    "%s 使用独立标色，离场后清除",
+    (enemyId, color) => {
+      const boss = { id: 9, enemyId, bossIndex: 0, x: 750, y: 1425 };
+      const { rerender } = render(view({ ...map, bosses: [boss] }));
+      const dot = radar().querySelector("[data-boss]")!;
+      expect(position(dot)).toEqual([39, 75]);
+      expect(dot.getAttribute("fill")).toBe(color);
+      rerender(view(map));
+      expect(radar().querySelector("[data-boss]")).toBeNull();
+    },
+  );
+
+  test("节点激活、掉落过期、暂停和重开均以当前快照为准", () => {
+    const node = { id: 4, state: "warning", x: 0, y: 1900 } as const;
+    const drops: MapView["drops"] = [
+      { id: 1, kind: "drop_heal", x: 3000, y: 1900 },
+      { id: 2, kind: "drop_shield", x: 750, y: 950 },
+      { id: 3, kind: "drop_bomb", x: 1500, y: 475 },
+    ];
+    const { rerender } = render(view({ ...map, node, drops }));
+    const dots = radar().querySelectorAll("[data-drop]");
+    expect(Array.from(dots, position)).toEqual([[153.5, 97.5], [39, 50], [78, 25]]);
+    expect(new Set(Array.from(dots, dot => dot.getAttribute("fill"))).size).toBe(3);
+    expect(radar().querySelector('[data-state="warning"]')?.getAttribute("transform")).toBe("translate(6 94)");
+    const active = { ...map, node: { ...node, state: "active" as const }, drops: drops.slice(1) };
+    rerender(view(active));
+    expect(radar().querySelector('[data-drop="drop_heal"]')).toBeNull();
+    rerender(view(active, "paused"));
+    expect(screen.getByTestId("hud-root").hasAttribute("inert")).toBe(true);
+    expect(radar().querySelector('[data-state="active"]')).toBeTruthy();
+    rerender(view(map, "playing", 2));
+    expect(radar().querySelectorAll("[data-drop], [data-state]")).toHaveLength(0);
+  });
+});
+
+describe("v8 商店形态预览", () => {
+  const current = { label: "双管交替", projectileCount: 1, description: "每弹 21 × 1，射击 0.55s，部署 3.8s，每弹至多命中 1 次" };
+  const upgraded = { label: "双管并射", projectileCount: 2, description: "每弹 17 × 2，射击 0.45s，部署 3.4s，每弹至多命中 1 次" };
+  const ray = { label: "范围爆破", projectileCount: 0, description: "主束 120，每 0.68s，周围其他敌人受 50% 爆破伤害" };
+  function shopView() {
+    const cards = makeShopCards();
+    cards[0] = { ...cards[0], form: current, nextForm: upgraded };
+    cards[1] = { ...cards[1], form: ray };
+    const slots = makeSlots();
+    slots[4] = { ...slots[4]!, form: current, nextForm: upgraded };
+    slots[2] = { ...slots[4], slot: 2, tier: 4, name: "深度思考射线", weaponId: "think_ray", form: ray };
+    slots[3] = { ...slots[0]!, slot: 3, tier: 3, mergeWith: [] };
+    slots[5] = { ...slots[0]!, slot: 5, tier: 2, mergeWith: [] };
+    const shop = { cards, rerollPrice: 8, rerollBlock: null, canMergeAll: true, isFinalShop: false };
+    const { actions, dispatch } = makeActions();
+    const view = () => <GameUi actions={actions} settings={defaultSettings}
+      snapshot={makeSnapshot({ phase: "shop", shop: { ...shop }, slots: [...slots] })} />;
+    const { rerender } = render(view());
+    return { cards, slots, dispatch, update: () => rerender(view()) };
+  }
+
+  test("六槽与满槽直购展示两阶完整说明，购买后只按新快照更新", () => {
+    const { cards, slots, dispatch, update } = shopView();
+    const card = screen.getByTestId("shop-card-0");
+    const slot = screen.getByTestId("shop-slot-select-4");
+    for (const el of [card, slot]) {
+      expect(within(el).getByText(current.description)).toBeTruthy();
+      expect(within(el).getByText(upgraded.description)).toBeTruthy();
+      expect(within(el).getByText("合并后")).toBeTruthy();
+      expect(el.textContent).not.toContain("发/轮");
+    }
+    expect(slot.getAttribute("aria-describedby")).toBe("slot-forms-4");
+    expect(card.textContent).toContain("与槽 5 合并升阶");
+    fireEvent.click(screen.getByTestId("shop-buy-0"));
+    expect(dispatch).toHaveBeenCalledWith({ type: "buy_card", index: 0 });
+    expect(slot.textContent).toContain(current.label);
+    cards[0] = { ...cards[0], sold: true, buyBlock: "already_sold", mergeIntoSlot: null };
+    slots[4] = { ...slots[4]!, tier: 3, form: upgraded, nextForm: undefined };
+    update();
+    expect(slot.textContent).toContain(upgraded.label);
+    expect(slot.textContent).not.toContain(current.label);
+    expect(card.textContent).not.toContain("合并后");
+  });
+
+  test("四阶白蓝紫橙，最高阶不预览，射线不展示零发", () => {
+    shopView();
+    for (const [index, label] of ["白 Lv.1", "白 Lv.1", "橙 Lv.4", "紫 Lv.3", "蓝 Lv.2", "蓝 Lv.2"].entries()) {
+      expect(screen.getByTestId(`shop-slot-${index}`).textContent).toContain(label);
+    }
+    for (const el of [screen.getByTestId("shop-card-1"), screen.getByTestId("shop-slot-2")]) {
+      expect(el.textContent).toContain(ray.description);
+      expect(el.textContent).toContain("最高品阶");
+      expect(el.textContent).not.toMatch(/0 发|合并后|红 Lv/);
+    }
+  });
+
+  test("射线说明已含形态时不重复倍率，分项保留快照次序", () => {
+    const { cards, update } = shopView();
+    const form = { label: "分叉 2×25%", description: "主束78 · 0.85s/轮 · 分叉 2×25%（半径70）", projectileCount: 0 };
+    cards[1] = { ...cards[1], tier: 3, form, nextForm: ray,
+      statLines: [{ label: "主束", value: "78" }, { label: "额外暴击", value: "+30%" }] };
+    update();
+    const card = screen.getByTestId("shop-card-1");
+    expect(card.textContent?.match(/2×25%/g)).toHaveLength(1);
+    expect(within(card).getByText(ray.description)).toBeTruthy();
+    fireEvent.click(within(card).getByText("分项数值"));
+    expect(within(card).getAllByRole("listitem").map(el => el.textContent)).toEqual(["主束78", "额外暴击+30%"]);
+  });
+
+  test("手动合并后焦点保留在低槽，新形态与下一阶随快照更新", () => {
+    const { slots, update, dispatch } = shopView();
+    const single = { label: "直射", description: "18×1 · 0.78s/轮 · 每粒至多命中1次", projectileCount: 1 };
+    const pair = { label: "平行双发", description: "16×2 · 0.68s/轮 · 每粒至多命中2次", projectileCount: 2 };
+    for (const index of [0, 1]) slots[index] = { ...slots[index]!, form: single, nextForm: pair };
+    update();
+    const low = screen.getByTestId("shop-slot-select-0");
+    const high = screen.getByTestId("shop-slot-select-1");
+    fireEvent.click(low);
+    high.focus();
+    fireEvent.click(high);
+    expect(dispatch).toHaveBeenCalledWith({ type: "merge_weapons", slotA: 0, slotB: 1 });
+    slots[0] = { ...slots[0]!, tier: 2, form: pair, nextForm: undefined, mergeWith: [] };
+    slots[1] = null;
+    update();
+    expect(document.activeElement).toBe(low);
+    expect(low.textContent).toContain(pair.description);
+    expect(low.textContent).not.toContain(single.description);
+    expect(screen.getByTestId("shop-slot-1").textContent).toContain("空槽位");
+  });
+
+  test("空说明回退显示弹数，缺失形态保留旧描述与原始数值行", () => {
+    const { cards, slots, update } = shopView();
+    cards[0] = { ...cards[0], form: undefined, nextForm: undefined };
+    slots[4] = { ...slots[4]!, form: { ...upgraded, description: "" }, nextForm: undefined };
+    update();
+    const card = screen.getByTestId("shop-card-0");
+    expect(card.textContent).toContain(cards[0].description);
+    expect(within(card).getAllByRole("listitem").map(el => el.textContent))
+      .toEqual(cards[0].statLines.map(line => line.label + line.value));
+    expect(screen.getByTestId("shop-slot-4").textContent).toContain("2 发/轮");
+    expect(screen.getByTestId("shop-slot-select-0").hasAttribute("aria-describedby")).toBe(false);
+  });
+});
+
+describe("战斗武器栏", () => {
+  const { actions } = makeActions();
+  const view = (slots: UiSnapshot["slots"]) => (
+    <GameUi snapshot={makeSnapshot({ slots })} actions={actions} settings={defaultSettings} />
+  );
+  const gun = makeSlots()[0]!;
+  const single = { label: "单发", projectileCount: 1, description: "每粒命中一次" };
+  const pair = { label: "平行双发", projectileCount: 2, description: "两粒水弹" };
+
+  test("一蓝五白按槽展示，升阶及空槽以新快照为准", () => {
+    const slots = ([0, 1, 2, 3, 4, 5] as const).map(slot => ({
+      ...gun, slot, tier: slot === 0 ? 2 as const : 1 as const,
+      form: slot === 0 ? pair : single, nextForm: slot === 0 ? undefined : pair,
+    }));
+    const { rerender } = render(view(slots));
+    const rack = screen.getByRole("list", { name: "当前武器" });
+    expect(within(rack).getAllByText("单发")).toHaveLength(5);
+    expect(within(rack).getByText("平行双发")).toBeTruthy();
+    expect(rack.textContent).not.toContain("两粒水弹");
+    expect(within(rack).getByLabelText("槽 6，小鲸鱼水炮，白 Lv.1，单发，合并后平行双发")).toBeTruthy();
+    rerender(view([null, { ...gun, slot: 1, tier: 4, form: { ...pair, label: "五发齐射" }, nextForm: pair }]));
+    expect(within(rack).getAllByRole("listitem")).toHaveLength(1);
+    expect(within(rack).getByLabelText("槽 2，小鲸鱼水炮，橙 Lv.4，五发齐射")).toBeTruthy();
+    expect(within(rack).queryByText("平行双发")).toBeNull();
+  });
+
+  test("混装按形态原文显示，射线不写零发，部分或全部缺字段时回退", () => {
+    const slots = makeSlots();
+    slots[0] = { ...gun, weaponId: "think_ray", name: "深度思考射线",
+      form: { label: "分叉 1×15%", description: "主束伤害", projectileCount: 0 }, tier: 2 };
+    const { rerender } = render(view(slots));
+    const rack = screen.getByTestId("hud-weapons");
+    expect(rack.textContent).toContain("分叉 1×15%");
+    expect(rack.textContent).not.toMatch(/0\s*发|主束伤害/);
+    expect(rack.textContent).toContain("迷你分身炮台");
+    rerender(view(makeSlots()));
+    expect(screen.queryByTestId("hud-weapons")).toBeNull();
+    expect(screen.getByTestId("hud-pause")).toBeTruthy();
   });
 });

@@ -70,8 +70,8 @@ describe("createPixiStage 初始化与错误传播", () => {
     expect(middle()).toEqual(moved);
     show(52, 68, [{ type: "run_started", runId: 1 }]);
     expect(stage.toArena(0, 44)).toEqual({ x: 0, y: 0 });
-    show(1748, 1092, [{ type: "wave_started", wave: 2 }]);
-    expect(stage.toArena(1200, 804)).toEqual({ x: 1800, y: 1140 });
+    show(2948, 1852, [{ type: "wave_started", wave: 2 }]);
+    expect(stage.toArena(1200, 804)).toEqual({ x: 3000, y: 1900 });
     stage.destroy();
   });
 });

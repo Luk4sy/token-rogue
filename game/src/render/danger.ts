@@ -13,6 +13,13 @@ export function nearDanger({ state, alpha }: RenderFrame, x: number, y: number) 
     const dy = e.prevY + (e.y - e.prevY) * alpha - y;
     if (dx * dx + dy * dy <= (40 + r + e.radius) ** 2) return true;
   }
+  for (const b of state.beams ?? []) {
+    const c = Math.cos(b.angle), s = Math.sin(b.angle);
+    const d = Math.max(0, Math.min(b.length, (x-b.x)*c + (y-b.y)*s));
+    if (Math.hypot(x-b.x-d*c, y-b.y-d*s) <= 20 + r + b.width/2) return true;
+  }
+  for (const mine of state.starMines ?? [])
+    if (Math.hypot(x-mine.x, y-mine.y) <= 20 + r + mine.radius) return true;
   for (const t of state.telegraphs) {
     if (t.kind === "gpt_wall") continue; // 落墙只推开，无伤害。
     const vx = t.x2 - t.x1,
@@ -36,7 +43,7 @@ export class Danger {
     if (frame.state.phase === "paused") return;
     const dt = Math.min(50, Math.max(0, frame.deltaMs));
     this.hold = Math.max(0, this.hold - dt);
-    if (frame.events.some((e) => e.type === "player_hit")) this.hold = 650;
+    if (frame.events.some((e) => e.type === "player_hit" || e.type === "shield_blocked")) this.hold = 650;
     if (nearDanger(frame, x, y)) this.hold = Math.max(150, this.hold);
     this.amount = Math.max(0, Math.min(1, this.amount + (this.hold > 0 ? dt / 80 : -dt / 250)));
   }

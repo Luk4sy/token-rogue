@@ -166,7 +166,7 @@ export class BossArrows {
   }
 
   /** box 给出这只 Boss 画出来的身体外框，不算武器和翅膀。 */
-  update({ state, alpha }: DeepReadonly<RenderFrame>, camera: Camera, box: (e: State["enemies"][number]) => Box) {
+  update({ state, alpha }: DeepReadonly<RenderFrame>, camera: Camera, box: (e: State["enemies"][number]) => Box, node?: Container) {
     const found: { mark: Mark; tint: number }[] = [];
     for (const e of state.enemies) {
       if (!isBossEnemy(e.enemyId)) continue;
@@ -174,6 +174,18 @@ export class BossArrows {
       if (mark) found.push({ mark, tint: e.enemyId === "gpt_boss" ? EMERALD : e.enemyId === "gemini_twin" ? getTwinColor(e.bossIndex) : GROK });
     }
     if (found.length > 1) spread(found[0]!.mark, found[1]!.mark);
+    // 节点和双子都在同一角时，保留双子的边缘间距，节点沿原边就近让位。
+    if (node?.visible && found.length) {
+      const vertical = node.x === ARROW.inset || node.x === VIEW_WIDTH - ARROW.inset;
+      const axis = vertical ? "y" : "x";
+      const max = (vertical ? VIEW_HEIGHT : VIEW_WIDTH) - ARROW.inset;
+      const start = node[axis];
+      const free = () => found.every(({ mark }) => Math.hypot(mark.x - node.x, mark.y - node.y) >= 36);
+      for (let d = 36; !free() && d <= 144; d += 36) {
+        node[axis] = Math.min(max, start + d);
+        if (!free()) node[axis] = Math.max(ARROW.inset, start - d);
+      }
+    }
     this.arrows.forEach((arrow, i) => {
       const item = found[i];
       arrow.visible = !!item;

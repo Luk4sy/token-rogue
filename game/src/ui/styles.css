@@ -1133,6 +1133,7 @@
 }
 
 .ui-boss-head {
+  min-height: 15px;
   display: flex;
   align-items: center;
   justify-content: space-between;
@@ -1150,6 +1151,18 @@
   gap: 5px;
   min-width: 0;
   overflow: hidden;
+}
+
+.ui-boss-identity {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  min-width: 0;
+}
+
+.ui-twin-label {
+  border-right: 1px solid currentColor;
+  padding-right: 4px;
 }
 
 .ui-boss-name {
@@ -2044,6 +2057,11 @@
     font-size: 11px;
   }
 
+  /* 给冲刺冷却和节点定位预留固定宽度，节点出现时不移动首领栏。 */
+  .ui-hud-bottom:has(.ui-boss-list) {
+    grid-template-columns: 212px minmax(0, 1fr) 84px;
+  }
+
   .ui-boss-list {
     justify-self: end;
     width: 100%;
@@ -2129,6 +2147,10 @@
     .ui-dash-box {
       padding-inline: 4px;
       gap: 3px;
+    }
+
+    .ui-hud-bottom:has(.ui-boss-list) {
+      grid-template-columns: 98px minmax(0, 1fr) 84px;
     }
 
     .ui-dash-state {
@@ -2454,4 +2476,342 @@
   .ui-hud-vitals .ui-meter-val { margin-left: auto; }
   .ui-hud-vitals .ui-gold-badge { grid-column: 2; grid-row: 1 / 3; }
   .ui-hud-vitals .ui-meter-track { width: 22px; }
+}
+
+/* 生命与充能共用原有 36px 顶栏，技能标记随 Boss 名称排在血条内。 */
+.ui-hud-vitals:has(.ui-pickup-status) {
+  display: grid;
+  grid-template-columns: repeat(5, auto);
+  grid-template-rows: 18px 16px;
+  padding-block: 0;
+  row-gap: 0;
+}
+
+.ui-pickup-status {
+  grid-column: 1 / -1;
+  display: flex;
+  gap: 6px;
+  font-size: 11px;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.ui-emp, .ui-shield {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  color: #e0f2fe;
+  line-height: 12px;
+}
+
+.ui-emp { flex: 1; }
+.ui-emp-track { flex: 1; min-width: 28px; height: 5px; }
+.ui-emp-track .ui-meter-fill { background: linear-gradient(90deg, #38bdf8, #e0f2fe); }
+.ui-emp-track .is-cooling { background: #94a3b8; }
+
+.ui-shield {
+  border: 1px solid #38bdf8;
+  border-radius: 5px;
+  padding-inline: 4px;
+  background: linear-gradient(#075985, #075985) no-repeat #082f49;
+}
+
+.ui-hud-alert.is-boss-skill, .ui-boss-skill {
+  color: #ffedd5;
+  border: 1px solid #fb923c;
+  background: #431407;
+}
+
+.ui-boss-skill {
+  flex: none;
+  padding-inline: 4px;
+  border-radius: 5px;
+  font-size: 10px;
+  font-weight: 800;
+  line-height: 13px;
+}
+
+.ui-pickup-hint {
+  display: block;
+  color: #7dd3fc;
+  font-size: 12px;
+  line-height: 1.4;
+}
+
+@media (max-width: 930px) {
+  .ui-pickup-status, .ui-emp { gap: 3px; font-size: 10px; }
+  .ui-boss-skill { padding-inline: 2px; }
+}
+
+@media (max-width: 780px) {
+  .ui-hud-vitals:has(.ui-pickup-status) { grid-template-columns: auto auto auto; }
+  .ui-hud-vitals:has(.ui-pickup-status) .ui-gold-badge { grid-row: 1; }
+  .ui-pickup-status { display: contents; }
+  .ui-shield { grid-column: 3; grid-row: 1; justify-self: end; }
+  .ui-emp { grid-column: 2 / 4; grid-row: 2; }
+}
+
+@media (max-width: 700px) {
+  .ui-hud-actions .ui-btn { padding-inline: 3px; }
+  .ui-hud-vitals:has(.ui-pickup-status) .ui-meter-track-hp,
+  .ui-hud-vitals:has(.ui-pickup-status) .ui-meter-track-xp { width: 12px; }
+}
+
+/* 上下 HUD 分别留 44 / 42 px，按 1200×760 画布算右侧留白。
+   优先完全放在画布外。仅随窗口尺寸排版，跨区时不移动。 */
+.ui-minimap {
+  --view-width: min(100vw, (100vh - 86px) * 1200 / 760);
+  --gutter: calc((100vw - var(--view-width)) / 2);
+  position: absolute;
+  top: 48px;
+  right: 8px;
+  width: min(156px, var(--gutter) - 16px);
+  height: auto;
+  pointer-events: none;
+}
+
+/* 右侧放不下 96px 雷达和两侧各 8px 间距时，收进箭头带内侧。
+   缩放整个 SVG，保留 156×100 投影和各标记的相对位置。 */
+@media (width < calc((100vh - 86px) * 1200 / 760 + 224px)) {
+  .ui-minimap {
+    --edge: calc(var(--view-width) * 50 / 1200);
+    width: clamp(92px, var(--view-width) * .15, 156px);
+    right: calc(var(--gutter) + var(--edge));
+    top: calc(max(44px, (100vh - var(--view-width) * 760 / 1200) / 2) + var(--edge));
+  }
+
+  .ui-minimap > rect { fill-opacity: .16; }
+  .ui-minimap > g { stroke-opacity: .3; }
+  .ui-minimap [data-drop] { stroke: currentColor; stroke-width: .5; }
+}
+
+.ui-minimap-node {
+  animation: ui-node-pulse 1.4s ease-in-out infinite alternate;
+}
+
+@keyframes ui-node-pulse {
+  from { opacity: .62; }
+  to { opacity: 1; }
+}
+
+.ui-hud[inert] .ui-minimap-node { animation-play-state: paused; }
+
+@media (prefers-reduced-motion: reduce) {
+  .ui-minimap-node { animation: none; }
+}
+
+/* 双子和总裁各用两行，技能与阶段独占右侧，始终留在 42px 底栏内。 */
+.ui-boss-list:is(.is-twins, :has([data-gpt-phase])) {
+  .ui-boss-bar {
+    height: 36px;
+    padding-block: 0;
+    gap: 1px;
+  }
+
+  .ui-boss-head {
+    display: grid;
+    grid-template-columns: auto 1fr auto;
+    grid-template-rows: 14px 14px;
+    row-gap: 0;
+    justify-items: start;
+  }
+
+  .ui-boss-title-group { display: contents; }
+  .ui-boss-identity { grid-area: 1 / 1 / 2 / 3; }
+  .ui-boss-hp { grid-area: 2 / 1; }
+  .ui-boss-skill { grid-area: 1 / 3; justify-self: end; }
+  .ui-boss-phase-badge { grid-area: 2 / 2 / 3 / 4; justify-self: end; }
+  .ui-boss-skill, .ui-boss-phase-badge { height: 14px; line-height: 1; }
+  .ui-boss-skill { display: inline-flex; align-items: center; }
+  .ui-boss-track { height: 5px; }
+  .ui-wall-hint { grid-area: 1 / 2; justify-self: center; }
+}
+
+.ui-boss-list:has([data-gpt-phase]) .ui-boss-identity { grid-column: 1; }
+
+/* 商店的当前形态与同阶合并预览。数值文案按快照换行，不截断。 */
+.ui-weapon-form,
+.ui-slot-forms {
+  display: grid;
+  gap: 3px;
+  width: 100%;
+  font-size: 12px;
+  line-height: 1.35;
+  font-variant-numeric: tabular-nums;
+  overflow-wrap: anywhere;
+}
+
+.ui-form-heading {
+  display: flex;
+  align-items: baseline;
+  flex-wrap: wrap;
+  gap: 2px 6px;
+  color: #e0f2fe;
+}
+
+.ui-form-count {
+  margin-left: auto;
+  color: #bae6fd;
+  white-space: nowrap;
+}
+
+.ui-form-detail { color: #b4cfe4; }
+.ui-form-caption { color: #5eead4; }
+.ui-weapon-form.is-preview {
+  border-top: 1px solid rgba(94, 234, 212, .28);
+  padding-top: 4px;
+}
+
+.ui-card > .ui-weapon-form { font-size: 13px; }
+.ui-slot-forms { gap: 5px; }
+.ui-shop:has(.ui-weapon-form) {
+  .ui-shop-inner { gap: 10px; }
+  .ui-card { padding: 10px 12px; gap: 7px; }
+  .ui-card-stats { gap: 4px; }
+  .ui-card-stat-line { padding: 4px 8px; font-size: 13px; }
+  .ui-statline-label { flex-shrink: 0; }
+  .ui-statline-val { text-align: right; overflow-wrap: anywhere; }
+  .ui-stat-row { padding-block: 5px; }
+  .ui-shop-slots-section { padding: 8px 10px; }
+  .ui-slot { padding: 7px 8px; }
+  .ui-slot-select { gap: 4px; }
+  .ui-slot-actions .ui-btn { white-space: nowrap; }
+}
+
+@media (max-width: 1100px) {
+  .ui-shop:has(.ui-weapon-form) {
+    .ui-card-head { flex-wrap: wrap; gap: 4px; }
+    .ui-card-name { font-size: 15px; }
+    .ui-card-title-wrap { gap: 4px; }
+    .ui-card { padding: 9px; }
+    .ui-slots-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+    .ui-slots-bar-left { flex-wrap: wrap; gap: 4px; flex: 1; }
+    .ui-slots-tip { flex-basis: 100%; }
+    .ui-shop-title-group { flex-wrap: wrap; }
+    .ui-shop-notice:not(.is-visible) { display: none; }
+  }
+}
+
+.ui-form-stats {
+  color: #bae6fd;
+  font-size: 12px;
+}
+
+.ui-form-stats summary {
+  width: fit-content;
+  padding: 3px 0;
+  cursor: pointer;
+  font-weight: 700;
+}
+
+.ui-form-stats summary:focus-visible {
+  outline: 2px solid #67e8f9;
+  outline-offset: 2px;
+}
+
+.ui-card:has(.ui-form-stats[open]) > .ui-weapon-form:not(.is-preview) .ui-form-detail {
+  display: none;
+}
+
+.ui-form-heading:empty { display: none; }
+
+.ui-form-stats[open] .ui-card-stats { gap: 2px; }
+.ui-form-stats[open] .ui-card-stat-line { padding-block: 2px; font-size: 12px; }
+.ui-shop:has(.ui-form-stats[open]) .ui-card { gap: 5px; }
+
+.ui-card-max-tier { color: #ffb454; font-size: 12px; font-weight: 700; }
+
+/* 宽屏优先利用画布左侧留白。 */
+.ui-hud-weapons {
+  position: absolute;
+  left: 8px;
+  top: 48px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  display: grid;
+  gap: 2px 4px;
+  pointer-events: none;
+  color: #f1f5f9;
+  font-size: 12px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  text-shadow: 0 1px 2px #020617;
+}
+
+.ui-hud-weapons li {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  min-height: 18px;
+  padding: 1px 5px;
+  border-radius: 4px;
+  background: rgba(3, 17, 33, .8);
+  white-space: nowrap;
+}
+
+.ui-hud-weapons li > span:first-child { color: #b4cfe4; }
+.ui-hud-weapons .ui-icon + .ui-hud-weapon-name { display: none; }
+
+/* 图集不可用时保留武器名开头，读屏仍可获得全名。 */
+.ui-hud-weapon-name {
+  max-width: 2em;
+  overflow: hidden;
+  flex-shrink: 0;
+}
+
+@media (width < calc((100vh - 86px) * 1200 / 760 + 300px)) {
+  .ui-hud-weapons li { gap: 2px; padding-inline: 3px; }
+}
+
+/* 左侧放不下整栏时，共用画布外 44px 顶部保留区。状态占 28px，
+   武器占 16px，避免压住任意落点的红叉以及屏外方向箭头。 */
+@media (width < calc((100vh - 86px) * 1200 / 760 + 276px)) {
+  .ui-hud:has(.ui-hud-weapons) {
+    padding-top: 0;
+
+    .ui-hud-vitals, .ui-hud-wave, .ui-overclock-bar, .ui-hud-actions .ui-btn {
+      height: 28px;
+      padding-block: 0;
+    }
+
+    .ui-hud-actions .ui-btn { min-width: 32px; }
+    .ui-hud-vitals:has(.ui-pickup-status) { grid-template-rows: 13px 13px; }
+    .ui-hud-vitals .ui-icon { zoom: .72; }
+    .ui-hud-center { gap: 0; }
+    .ui-hud-center:has(.ui-hud-alert, .ui-sweep-banner) .ui-hud-wave,
+    .ui-hud-alert, .ui-sweep-banner {
+      height: 14px;
+      padding-block: 0;
+      line-height: 1;
+    }
+
+    .ui-wave-timer { font-size: 13px; }
+    .ui-overclock-label span { margin-top: 0; }
+    .ui-overclock-track { height: 4px; }
+  }
+
+  .ui-hud-weapons {
+    top: 28px;
+    right: 8px;
+    display: flex;
+    justify-content: center;
+    gap: 2px;
+    font-size: 11px;
+    line-height: 1;
+  }
+
+  .ui-hud-weapons li {
+    min-height: 16px;
+    min-width: 0;
+    padding-block: 0;
+  }
+
+  .ui-hud-weapons li > span:last-child {
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+
+  .ui-hud-weapons .ui-icon { zoom: .88; }
 }

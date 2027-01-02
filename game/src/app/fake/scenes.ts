@@ -98,6 +98,44 @@ export function setupScene(battle: Battle, scene: Scene): GameEvent[] {
   };
 
   switch (scene) {
+    case "volley-blue":
+    case "volley-six":
+    case "volley-orange":
+    case "volley-booms":
+    case "volley-rays":
+    case "volley-towers":
+    case "volley-mixed":
+    case "volley-boss":
+    case "volley-guns-4":
+    case "volley-rays-4":
+    case "volley-booms-4":
+    case "volley-towers-4": {
+      const id = scene.includes("rays") ? "think_ray" : scene.includes("booms") ? "boom_whale"
+        : scene.includes("towers") ? "mini_turret" : "whale_gun";
+      const loadout: SlotSpec[] = scene === "volley-mixed" || scene === "volley-boss"
+        ? [["whale_gun", 2], ["whale_gun", 4], ["boom_whale", 3], ["think_ray", 2], ["think_ray", 4], ["mini_turret", 3]]
+        : scene.endsWith("-4") ? [[id, 1], [id, 2], [id, 3], [id, 4]]
+        : Array.from({ length: 6 }, (_, i) => [id, scene === "volley-orange" ? 4 : scene === "volley-blue" && i === 0 ? 2 : 1]);
+      endless(4, loadout, ["ad_turret"]);
+      if (scene === "volley-blue") {
+        Object.assign(state.player.stats, { damagePct: 56, attackSpeedPct: 40, critChance: 16 });
+      }
+      if (scene === "volley-boss") {
+        battle.maxMobs = 0;
+        battle.bossLoop = "grok_elite";
+        state.wave.bossesExpected = 1;
+        addEnemy(battle, battle.bossLoop, near(220, 0));
+      } else {
+        battle.maxMobs = 12;
+        battle.hpMul = 10;
+        for (let i = 0; i < 12; i++) {
+          const a = 2 * Math.PI * i / 12;
+          const e = addEnemy(battle, "ad_turret", near(240 * Math.cos(a), 200 * Math.sin(a)));
+          e.hp = e.maxHp += i;
+        }
+      }
+      break;
+    }
     case "battle":
       endless(1, [["whale_gun", 1], ["whale_gun", 2], ["whale_gun", 3], ["whale_gun", 4]]);
       battle.hpMul = 10;
@@ -134,6 +172,22 @@ export function setupScene(battle: Battle, scene: Scene): GameEvent[] {
       battle.bossLoop = "gemini_twin";
       events.push(...warnBoss(battle, "gemini_twin"));
       break;
+    case "big-map": {
+      endless(6, []);
+      battle.nodeLoop = true;
+      battle.dropLoop = true;
+      battle.maxMobs = 6;
+      state.wave.bossesExpected = 2;
+      for (const dx of [-950, 950]) {
+        const twin = addEnemy(battle, "gemini_twin", near(dx, -350));
+        events.push({ type: "enemy_spawned", id: twin.id, enemyId: twin.enemyId, x: twin.x, y: twin.y });
+      }
+      spawnNodeWarning(battle, events);
+      addCombatDrop(state, near(-320, 180), "drop_heal", events);
+      addCombatDrop(state, near(380, 240), "drop_shield", events);
+      addCombatDrop(state, near(0, -250), "drop_bomb", events);
+      break;
+    }
     case "pickup-emp":
       // 专注预览拾取 A+D：附近摆满普通豆快速触发 EMP，同时放齐三种限时战斗道具并循环刷新
       endless(3, [["whale_gun", 2], ["think_ray", 1], ["boom_whale", 1]], ["popup_bug", "ad_turret"]);
@@ -199,7 +253,7 @@ export function setupScene(battle: Battle, scene: Scene): GameEvent[] {
         twin.hp = twin.maxHp = 1e6;
       }
       battle.bossAwayTicks = 1;
-      state.player.x = state.player.prevX = 300;
+      state.player.x = state.player.prevX = 1400;
       break;
     case "stress": {
       battle.mode = "stress";
@@ -242,6 +296,12 @@ export function setupScene(battle: Battle, scene: Scene): GameEvent[] {
       shop(2, 94, [["whale_gun", 1], ["whale_gun", 1], ["boom_whale", 2]], [
         weapon("whale_gun", 1), weapon("mini_turret", 2), { kind: "item", itemId: "token_hp", sold: false },
       ]);
+      break;
+    case "shop-blue":
+      shop(4, 240, Array.from({ length: 6 }, (_, i) => ["whale_gun", i ? 1 : 2]), [
+        weapon("whale_gun", 1), weapon("think_ray", 3), weapon("mini_turret", 3),
+      ]);
+      Object.assign(state.player.stats, { damagePct: 56, attackSpeedPct: 40, critChance: 16 });
       break;
     case "shop-full":
       // 三张卡依次是：满槽买不了、满槽直购升阶、可以买

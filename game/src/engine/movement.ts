@@ -1,6 +1,6 @@
 import { gpt } from "./gpt";
 import { mobWalls, playerWalls } from "./obstacle";
-import { spawnBox } from "./sight";
+import { randomSpawnBox } from "./sight";
 import {
   WALKABLE as bounds,
   TICKS_PER_SECOND as Hz,
@@ -9,7 +9,7 @@ import {
   type InputFrame,
   type MobId,
 } from "../contract/types";
-import { random, speed, ticks, weighted, type Frame } from "./state";
+import { pursuit, random, speed, ticks, weighted, type Frame } from "./state";
 import { twins, grok, isBoss, segmentDistance } from "./boss";
 type Point = { x: number; y: number };
 export const dist = (a: Point, b: Point) => Math.hypot(a.x - b.x, a.y - b.y);
@@ -75,7 +75,7 @@ export function spawn({ s, c, events }: Frame) {
     def = c.waves[w.wave - 1]!,
     r = c.rules,
     p = s.player;
-  const area = spawnBox(p);
+  const area = randomSpawnBox(p, c.arenaMap?.spawnLead);
   const roll = () => random(s.rng, "spawn");
   const point = () => ({
     x: area.minX + roll() * (area.maxX - area.minX),
@@ -136,6 +136,7 @@ export function spawn({ s, c, events }: Frame) {
       maxHp: hp,
       radius: enemy.radius,
       bossIndex,
+      ...(!isBoss(enemyId) && c.arenaMap && { farTicks: 0 }),
       bossPhase: "normal",
       bossPhaseTicks: 0,
       bossPhaseTotal: 0,
@@ -358,7 +359,10 @@ export function chase(f: Frame, firstNewId: number) {
     if (!d) continue;
     const def = c.enemies[e.enemyId];
     const boost = "catchUp" in def ? def.catchUp : undefined;
-    const speed = boost && d > boost.distance ? boost.speed : def.moveSpeed;
+    const speed =
+      boost && d > boost.distance
+        ? pursuit(c, s.player.stats, boost)
+        : def.moveSpeed * (e.grokEnraged ? (c.enemies.grok_elite.skills?.enrageSpeedMul ?? 1) : 1);
     const k = Math.min(1, speed / Hz / d);
     e.x += (target.x - e.x) * k;
     e.y += (target.y - e.y) * k;
@@ -416,12 +420,14 @@ export function chase(f: Frame, firstNewId: number) {
       for (const e of s.enemies) if (!isBoss(e.enemyId)) mobWalls(s, e, false);
   }
 }
-export function hurt({ s, c, events }: Frame, clearing = false) {
+export function hurt({ s, c, events, impacts }: Frame, clearing = false) {
   const p = s.player;
   if (p.dashTicks || p.invulnTicks) return;
-  let source: EnemyState | ProjectileState | undefined,
+  type Source =
+    EnemyState | ProjectileState | NonNullable<Frame["impacts"]>[number];
+  let source: Source | undefined,
     damage = 0;
-  function consider(body: EnemyState | ProjectileState, value: number, radius = body.radius) {
+  function consider(body: Source, value: number, radius = body.radius) {
     if (
       value <= 0 ||
       value < damage ||
@@ -439,7 +445,8 @@ export function hurt({ s, c, events }: Frame, clearing = false) {
   }
   for (const e of s.enemies) {
     if (e.enemyId === "fat_slime" && e.action !== "move") {
-      if (e.action === "rest" && e.slam) consider(e, c.enemies.fat_slime.contactDamage, e.slam.radius);
+      if (e.action === "rest" && e.slam)
+        consider(e, c.enemies.fat_slime.contactDamage, e.slam.radius);
       continue;
     }
     consider(
@@ -451,6 +458,29 @@ export function hurt({ s, c, events }: Frame, clearing = false) {
   }
   for (const b of s.projectiles)
     if (b.faction === "enemy") consider(b, b.damage);
+  for (const area of impacts ?? [])
+    if (s.enemies.some((e) => e.id === area.ownerId && e.hp > 0))
+      consider(area, area.damage);
+  for (const b of s.beams ?? []) {
+    const dx = Math.cos(b.angle),
+      dy = Math.sin(b.angle);
+    const t = Math.max(
+      0,
+      Math.min(b.length, (p.x - b.x) * dx + (p.y - b.y) * dy),
+    );
+    consider(
+      {
+        id: b.id,
+        ownerId: b.ownerId,
+        enemyId: b.enemyId,
+        x: b.x + t * dx,
+        y: b.y + t * dy,
+        radius: b.width / 2,
+        damage: b.damage,
+      },
+      b.damage,
+    );
+  }
   if (!source) return;
   // 旧弹丸无来源字段时按原弹种回退。
   const killer =
@@ -464,6 +494,16 @@ export function hurt({ s, c, events }: Frame, clearing = false) {
   p.knockbackDirY = d ? (p.y - source.y) / d : 0;
   p.knockbackTicks = ticks(c.rules.hitKnockback.durationSec);
   p.invulnTicks = ticks(c.rules.hitInvulnSec);
+  if (p.shieldTicks) {
+    p.shieldTicks = p.shieldTotal = 0;
+    events.push({
+      type: "shield_blocked",
+      blockedDamage: damage,
+      x: p.x,
+      y: p.y,
+    });
+    return;
+  }
   p.hp = Math.max(0, p.hp - damage);
   s.stats.damageTaken += damage;
   if (!p.hp && !clearing) s.stats.killedBy = killer;

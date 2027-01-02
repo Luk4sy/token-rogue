@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, test } from "vitest";
-import type { GameEvent, WeaponId } from "../contract/types";
+import type { GameEvent, SlotIndex, Tier, VolleyShot, WeaponId, WeaponVolley } from "../contract/types";
 import { createSoundPlayer } from "./index";
 
 interface ParamCall {
@@ -1527,6 +1527,19 @@ describe("v4 局外成长提示音（静默 Mock）", () => {
   });
 });
 
+function setupCombat() {
+  const mock = installFakeAudioContext();
+  const player = createSoundPlayer();
+  player.unlock();
+  const ctx = mock.latest();
+  function play(...events: GameEvent[]) {
+    const offset = ctx.oscillators.length;
+    player.handle(events);
+    return ctx.oscillators.slice(offset).map((osc) => osc.initialFrequency());
+  }
+  return { ctx, player, play };
+}
+
 describe("v5 合规总裁与免责墙（静默 Mock）", () => {
   const owner = { id: 8, x: 200, y: 300 };
   const boss = { ...owner, enemyId: "gpt_boss" } as const;
@@ -1547,21 +1560,8 @@ describe("v5 合规总裁与免责墙（静默 Mock）", () => {
   const crossed: GameEvent = { type: "obstacle_crossed", ...wall };
   const broken: GameEvent = { type: "obstacle_broken", ...wall, reason: "destroyed" };
 
-  function setup() {
-    const mock = installFakeAudioContext();
-    const player = createSoundPlayer();
-    player.unlock();
-    const ctx = mock.latest();
-    function play(...events: GameEvent[]) {
-      const offset = ctx.oscillators.length;
-      player.handle(events);
-      return ctx.oscillators.slice(offset).map((osc) => osc.initialFrequency());
-    }
-    return { ctx, player, play };
-  }
-
   test("预告与正式出场跨帧合并，齐射每轮一次、半血切态每实体一次", () => {
-    const { ctx, player, play } = setup();
+    const { ctx, player, play } = setupCombat();
     expect(play({ type: "spawn_warned", markerId: 4, enemyId: "gpt_boss", x: 200, y: 300 })).toEqual([98, 392]);
     ctx.currentTime = 1;
     expect(play(spawn)).toEqual([]);
@@ -1575,7 +1575,7 @@ describe("v5 合规总裁与免责墙（静默 Mock）", () => {
   });
 
   test("同波首杀后新实体恢复出场、齐射、预警和落墙，旧事件不干扰新实体", () => {
-    const { ctx, player, play } = setup();
+    const { ctx, player, play } = setupCombat();
     const nextId = 42;
     const respawn = { ...spawn, id: nextId };
     play(spawn, rage);
@@ -1601,7 +1601,7 @@ describe("v5 合规总裁与免责墙（静默 Mock）", () => {
   });
 
   test("静音期间重生仍更新实体，解除静音只响新事件", () => {
-    const { ctx, player, play } = setup();
+    const { ctx, player, play } = setupCombat();
     play(spawn, kill);
     player.setMuted(true);
     ctx.currentTime = 4;
@@ -1613,7 +1613,7 @@ describe("v5 合规总裁与免责墙（静默 Mock）", () => {
   });
 
   test("两种预警区分阵型，同批三段只落一次，跨帧限制重复通知", () => {
-    const { ctx, player, play } = setup();
+    const { ctx, player, play } = setupCombat();
     expect(play(warning, warning)).toEqual([610, 780]);
     expect(ctx.oscillators.at(-1)!.frequency.value).toBe(980);
     ctx.currentTime = 0.05;
@@ -1628,7 +1628,7 @@ describe("v5 合规总裁与免责墙（静默 Mock）", () => {
   });
 
   test("撞墙与穿墙独立限频，致死命中只播一次拆墙奖励", () => {
-    const { ctx, player, play } = setup();
+    const { ctx, player, play } = setupCombat();
     expect(play(hit, hit, crossed, crossed)).toEqual([420, 245]);
     ctx.currentTime = 0.05;
     expect(play(hit, crossed)).toEqual([]);
@@ -1644,7 +1644,7 @@ describe("v5 合规总裁与免责墙（静默 Mock）", () => {
   });
 
   test("自动清墙全静默，超时通关不补击杀，真实击杀合并并压掉同批预警和开火", () => {
-    const { player, play } = setup();
+    const { player, play } = setupCombat();
     for (const reason of ["expired", "replaced", "boss_dead", "wave_sweep"] as const) {
       expect(play({ ...broken, reason })).toEqual([]);
     }
@@ -1660,7 +1660,7 @@ describe("v5 合规总裁与免责墙（静默 Mock）", () => {
   });
 
   test.each(["paused", "run_started"])("%s 截断延迟声部、忽略此前事件、重置墙体和开火节流", (kind) => {
-    const { ctx, player, play } = setup();
+    const { ctx, player, play } = setupCombat();
     const reset: GameEvent = kind === "paused"
       ? { type: "phase_changed", from: "playing", to: "paused" }
       : { type: "run_started", runId: 3 };
@@ -1676,7 +1676,7 @@ describe("v5 合规总裁与免责墙（静默 Mock）", () => {
   });
 
   test("静音跨重开无声，密集多墙与弹幕仍受全局声部上限控制", () => {
-    const { ctx, player, play } = setup();
+    const { ctx, player, play } = setupCombat();
     player.setMuted(true);
     for (const event of [spawn, fire, rage, warning, raised(21), hit, crossed, broken, kill]) play(event);
     play({ type: "run_started", runId: 2 }, warning);
@@ -1691,5 +1691,333 @@ describe("v5 合规总裁与免责墙（静默 Mock）", () => {
     expect(ctx.maxConcurrentOscillators()).toBeLessThanOrEqual(14);
     expect(ctx.oscillators.length).toBeLessThan(100);
     player.destroy();
+  });
+});
+
+describe("v6 拾取、护盾与 Boss 技能（静默 Mock）", () => {
+  const pos = { x: 120, y: 180 };
+  const drop = { type: "combat_drop_collected", id: 12, ...pos } as const;
+  const bomb: GameEvent = { ...drop, kind: "drop_bomb", bombRadius: 220, bombDamage: 70, clearedBullets: 9, hitCount: 4 };
+  const emp: GameEvent = { type: "emp_triggered", ...pos, radius: 180, damage: 30, hitCount: 5, waveTriggers: 1, waveCap: 6 };
+  const block: GameEvent = { type: "shield_blocked", ...pos, blockedDamage: 18 };
+  const charge: GameEvent = { type: "obstacle_charge_started", id: 21, ...pos, ownerId: 8, ticksTotal: 54 };
+  const blast: GameEvent = { type: "obstacle_broken", ...pos, id: 21, reason: "detonated" };
+
+  const clear: GameEvent = { type: "wave_cleared", wave: 8, reason: "bosses_dead" };
+  const sweep: GameEvent = { type: "phase_changed", from: "playing", to: "wave_sweep" };
+
+  test.each([
+    [bomb, [235, 2100]],
+    [emp, [1650, 185]],
+  ] as const)("W8 末帧 %s 击杀 GPT 并拆墙，触发、击杀、过波与奖励各一次", (trigger, tones) => {
+    const { play, ctx } = setupCombat();
+    const kill: GameEvent = { type: "enemy_killed", enemyId: "gpt_boss", id: 8, ...pos };
+    const broken: GameEvent = { ...blast, reason: "destroyed" };
+    expect(play(kill, broken, trigger, trigger, kill, broken, charge, blast, clear, sweep))
+      .toEqual([...tones, 220, 1568, 587, 1175, 523.25, 783.99, 1920, 1280, 1175]);
+    ctx.currentTime = 0.05;
+    expect(play(trigger, kill, broken)).toEqual([]);
+    ctx.currentTime = 1;
+    expect(play(pickupEvent("gold"))).toEqual([523.25]);
+  });
+
+  test("只保留清场前的电容与 EMP，清墙、掉落过期和普通吸豆不补发", () => {
+    const { play } = setupCombat();
+    const expired: GameEvent = { type: "combat_drop_expired", kind: "drop_bomb", id: 11, ...pos, reason: "wave_sweep" };
+    expect(play(charge, blast, expired, clear, bomb, emp, sweep)).toEqual([523.25, 783.99]);
+    expect(play(sweep, bomb, emp, expired, { ...blast, reason: "wave_sweep" })).toEqual([]);
+    expect(play(bomb, emp, bomb, emp, sweep)).toEqual([235, 2100, 1650, 185]);
+  });
+
+  test("末帧反馈遵守静音与已有节流，重开只消费新局事件", () => {
+    const { play, player } = setupCombat();
+    player.setMuted(true);
+    expect(play(bomb, emp, clear, sweep)).toEqual([]);
+    player.setMuted(false);
+    expect(play(pickupEvent())).toEqual([523.25]);
+    expect(play(emp, bomb)).toEqual([1650, 185, 235, 2100]);
+    expect(play(emp, bomb, sweep)).toEqual([]);
+    expect(play(emp, sweep, { type: "run_started", runId: 2 }, bomb, sweep)).toEqual([235, 2100]);
+  });
+
+  test("特殊掉落独立限频，满血充能与 EMP 同帧，五声音阶只随普通豆递升", () => {
+    const { play, ctx } = setupCombat();
+    expect(play(pickupEvent())).toEqual([523.25]);
+    expect(play({ type: "combat_drop_spawned", kind: "drop_heal", id: 12, ...pos, ttlSec: 7 })).toEqual([1260]);
+    expect(play({ ...drop, kind: "drop_heal", heal: 0, empChargeGained: 5 }, emp, emp)).toEqual([490, 735, 1650, 185]);
+    ctx.currentTime = 0.1;
+    expect(play(pickupEvent("gold"))).toEqual([587.33]);
+    expect(play({ ...drop, kind: "drop_shield", shieldSec: 6 }, block, block)).toEqual([372, 1488, 2350, 3160]);
+    expect(play(bomb, bomb)).toEqual([235, 2100]);
+    expect(play(block, bomb, emp)).toEqual([]);
+    expect(play({ type: "combat_drop_expired", id: 12, ...pos, kind: "drop_heal", reason: "wave_sweep" })).toEqual([]);
+  });
+
+  test("电容和 EMP 无需武器命中，主动拆墙仍有奖励，自爆独立且不发奖励", () => {
+    const { play, ctx } = setupCombat();
+    expect(play(charge, { ...charge, id: 22 })).toEqual([345, 345]);
+    expect(play(blast, { ...blast, id: 22 })).toEqual([398, 152]);
+    ctx.currentTime = 1;
+    expect(play(emp, bomb, { ...blast, reason: "destroyed" },
+      { type: "enemy_killed", enemyId: "popup_bug", id: 3, ...pos })).toEqual([1650, 185, 235, 2100, 1920, 1280, 1175, 680]);
+  });
+
+  test.each([
+    ["grok_elite", "grok_slam", 265, 198],
+    ["grok_elite", "grok_wave", 415, 935],
+    ["gemini_twin", "twin_meteor", 1720, 1840],
+    ["gemini_twin", "twin_swap", 880, 960],
+    ["gpt_boss", "gpt_audit_beam", 745, 1380],
+    ["gpt_boss", "gpt_summon", 504, 224],
+    ["gpt_boss", "gpt_wall_pulse", 345, 398],
+  ] as const)("%s %s 预警和触发分开节流，静音重生后立即可播", (enemyId, skill, warning, onset) => {
+    const { play, ctx, player } = setupCombat();
+    const boss = { enemyId, ...pos, id: 8 };
+    const cast = { enemyId, ...pos, ownerId: 8, skill };
+    const warn: GameEvent = { type: "boss_skill_warned", ...cast, ticksTotal: 48 };
+    const fire: GameEvent = { type: "boss_skill_triggered", ...cast };
+    play({ type: "enemy_spawned", ...boss });
+    ctx.currentTime = 1;
+    expect(play(warn, warn)[0]).toBe(warning);
+    const tones = play(fire, fire);
+    expect(tones[0]).toBe(onset);
+    ctx.currentTime += 0.03;
+    expect(play(warn, fire)).toEqual([]);
+    player.setMuted(true);
+    play({ type: "enemy_killed", ...boss }, { type: "enemy_spawned", ...boss, id: 9 });
+    player.setMuted(false);
+    expect(play(fire)).toEqual([]);
+    expect(play({ ...fire, ownerId: 9 })).toEqual(tones);
+  });
+
+  test("狂暴短吼、换位兼容事件与四雷连爆均只播放一组，跨帧到期可重播", () => {
+    const { play, ctx } = setupCombat();
+    const rage: GameEvent = { type: "grok_enraged", ...pos, id: 5 };
+    expect(play(rage, rage)).toEqual([105, 218]);
+    expect(play({ type: "boss_dashed", id: 6, enemyId: "gemini_twin" },
+      { type: "boss_skill_triggered", ...pos, ownerId: 6, enemyId: "gemini_twin", skill: "twin_swap" })).toEqual([960, 540]);
+    const mines = [1, 2, 3, 4].map((id): GameEvent => ({ type: "star_mine_detonated", id, ownerId: 6, ...pos }));
+    expect(play(...mines)).toEqual([2040, 1860, 1680, 1500]);
+    expect(play(...mines)).toEqual([]);
+    ctx.currentTime = 0.2;
+    expect(play(...mines)).toHaveLength(4);
+  });
+
+  test("暂停、换波和重开清除节流与旧事件，波末不再预警", () => {
+    const { play } = setupCombat();
+    const tones = play(charge, emp, block);
+    expect(play(bomb, { type: "phase_changed", from: "playing", to: "paused" })).toEqual([]);
+    expect(play(charge, emp, block)).toEqual(tones);
+    expect(play({ type: "wave_started", wave: 8 }, charge, emp, block)).toEqual(tones);
+    expect(play(bomb, { type: "run_started", runId: 2 }, charge, emp, block)).toEqual(tones);
+    expect(play(blast, { type: "phase_changed", from: "playing", to: "wave_sweep" })).toEqual([]);
+  });
+});
+
+describe("v8 六槽齐射（静默 Mock）", () => {
+  const slots = [0, 1, 2, 3, 4, 5] as const;
+  const start = (runId: number): GameEvent => ({ type: "run_started", runId });
+  function fire(volleyId: number, weaponId: WeaponId = "whale_gun", tier: Tier = 1,
+    slot: SlotIndex = 0, count = 1, tower = false, tick = 60, towerIndex = 0): GameEvent {
+    const turretId = 100 + slot + 6 * towerIndex;
+    const origin = { x: 600, y: 380 };
+    const shots = Array.from({ length: count }, (_, shotIndex): VolleyShot => {
+      const base = { ...origin, shotIndex, vx: 0, vy: 0 };
+      if (weaponId === "think_ray") {
+        return { ...base, kind: "ray", x: shotIndex ? 700 : 600, targetId: 9 + shotIndex,
+          targetX: 700 + shotIndex * 10, targetY: 380 };
+      }
+      if (weaponId === "mini_turret" && !tower) return { ...base, kind: "deploy", turretId };
+      return { ...base, kind: "projectile", projectileId: volleyId * 10 + shotIndex, vx: 400, targetId: 9 };
+    });
+    const volley: WeaponVolley = { volleyId, slot, tier, tick, weaponId, shots,
+      targetId: weaponId === "mini_turret" && !tower ? null : 9,
+      ...(weaponId === "mini_turret" ? { turretId } : {}) };
+    return tower ? { type: "turret_fired", ...origin, turretId, volley }
+      : { type: "weapon_fired", ...origin, weaponId, tier, slot, targetX: 700, targetY: 380, volley };
+  }
+
+  function peak(osc: FakeOscillatorNode) {
+    const gain = [...osc.outputs][0] as FakeGainNode;
+    return gain.gain.calls.find(c => c.op === "linear")!.value!;
+  }
+
+  test("一蓝五白七弹六轮只排两个主音，受限轮号也不重播", () => {
+    const { ctx, play } = setupCombat();
+    const batch = slots.map(s => fire(s, "whale_gun", s ? 1 : 2, s, s ? 1 : 2));
+    const freqs = play(start(1), ...batch, ...batch);
+    expect(freqs).toHaveLength(2);
+    expect(new Set(freqs).size).toBe(2);
+    expect(ctx.oscillators.map(o => o.startedAt)).toEqual([0, 0.003]);
+    ctx.currentTime = 1;
+    expect(play(...batch)).toEqual([]);
+    expect(play(fire(8))).toHaveLength(1);
+    ctx.currentTime += 1 / 60;
+    expect(play(fire(9, "whale_gun", 1, 1))).toHaveLength(1);
+  });
+
+  test("按每次实际起音滑动，49ms 拒绝，50ms 只释放一层", () => {
+    const { ctx, play } = setupCombat();
+    ctx.currentTime = 2;
+    expect(play(fire(1), fire(2))).toHaveLength(2);
+    ctx.currentTime = 2.049;
+    expect(play(fire(3))).toEqual([]);
+    ctx.currentTime = 2.050;
+    expect(play(fire(4))).toHaveLength(1);
+    ctx.currentTime = 2.052;
+    expect(play(fire(5))).toEqual([]);
+    ctx.currentTime = 2.053;
+    expect(play(fire(6))).toHaveLength(1);
+    ctx.currentTime = 3;
+    expect(play(fire(3), fire(5))).toEqual([]);
+  });
+
+  test("旧事件和 v8 共用同武器窗口，混装的射线与塔不相互限流", () => {
+    const { play, ctx } = setupCombat();
+    expect(play(fireEvent(), fireEvent())).toEqual([360, 360]);
+    ctx.currentTime = 0.01;
+    expect(play(fire(1), fire(2, "think_ray"), fire(3, "mini_turret", 2, 2, 1, true))).toHaveLength(2);
+    ctx.currentTime = 1;
+    expect(play(fire(4), fire(5), fireEvent())).toHaveLength(2);
+  });
+
+  test("同批警报先于六槽及塔，受限的高阶水炮不额外触发鲸吟", () => {
+    const { play } = setupCombat();
+    const tones = play(fire(1), fire(2), fire(3, "whale_gun", 4, 2, 5),
+      fire(4, "think_ray"), fire(5, "boom_whale"), fire(6, "mini_turret"),
+      fire(7, "mini_turret", 3, 5, 2, true),
+      { type: "dash_warned", ownerId: 99, enemyId: "grok_elite", telegraphId: 3 });
+    expect(tones.slice(0, 2)).toEqual([520, 520]);
+    expect(tones).not.toContain(195);
+    expect(tones).toHaveLength(8);
+  });
+
+  test("补步排定的未来起音也占窗口，下一批更早到达不能插入第三层", () => {
+    const { ctx, play } = setupCombat();
+    const ray = (id: number, tick: number) => fire(id, "think_ray", 3, 2, 3, false, tick);
+    expect(play(fire(1), ray(2, 61), ray(3, 62))).toHaveLength(3);
+    const first = ctx.oscillators[1]!.startedAt!;
+    expect(first).toBeCloseTo(1 / 60 + 0.003);
+    expect(ctx.oscillators[2]!.startedAt).toBeCloseTo(2 / 60 + 0.006);
+    ctx.currentTime = 0.01;
+    expect(play(ray(4, 63))).toEqual([]);
+    ctx.currentTime = first + 0.049;
+    expect(play(ray(5, 64))).toEqual([]);
+    ctx.currentTime = first + 0.05;
+    expect(play(ray(6, 65))).toHaveLength(1);
+  });
+
+  test("分支只改变扫频，各轮间隔足够时保留三种音色", () => {
+    const { ctx, play } = setupCombat();
+    for (const n of [1, 2, 3]) {
+      ctx.currentTime = n * 0.06;
+      const ray = fire(n, "think_ray", 3, 2, n);
+      expect(play(ray, ray)).toHaveLength(1);
+    }
+    expect(new Set(ctx.oscillators.map(o => o.frequency.value)).size).toBe(3);
+  });
+
+  test.each(["whale_gun", "think_ray", "boom_whale", "mini_turret"] as const)("%s 四阶起音不同", weapon => {
+    const { ctx, play } = setupCombat();
+    const counts = { whale_gun: [1, 2, 3, 5], think_ray: [1, 2, 3, 1], boom_whale: [1, 2, 3, 4], mini_turret: [1, 1, 1, 1] };
+    const tones = ([1, 2, 3, 4] as const).flatMap(t => {
+      ctx.currentTime = t * 0.06;
+      return play(fire(t, weapon, t, 0, counts[weapon][t - 1]));
+    });
+    expect(new Set(tones.filter(hz => hz !== 195)).size).toBe(4);
+  });
+
+  test("同塔落地即射，部署与三管各一轮，跨事件共享轮号去重，旧事件仍可响", () => {
+    const { ctx, play } = setupCombat();
+    const deploy = fire(10, "mini_turret", 4);
+    const burst = fire(11, "mini_turret", 4, 0, 3, true);
+    const tones = play(deploy, burst, burst, fire(11));
+    expect(tones).toHaveLength(2);
+    expect(tones[0]).not.toBe(tones[1]);
+    expect(peak(ctx.oscillators[1]!)).toBeLessThan(peak(ctx.oscillators[0]!));
+    ctx.currentTime = 1;
+    expect(play(burst, deploy, fireEvent(), { type: "turret_fired", turretId: 100, x: 0, y: 0 })).toEqual([360, 560]);
+  });
+
+  test("六橙加十塔各限两层，鲸吟单独计，警报可穿透，超限轮次不补播", () => {
+    const { ctx, play } = setupCombat();
+    const towers = Array.from({ length: 10 }, (_, i) => fire(20 + i, "mini_turret", 4, slots[i % 6]!, 3, true, 60, Math.floor(i / 6)));
+    const fires = slots.map(s => fire(s, "whale_gun", 4, s, 5));
+    const tones = play(...towers, ...fires);
+    expect(tones).toHaveLength(5);
+    expect(tones.filter(hz => hz > 200 && hz < 400)).toHaveLength(2);
+    expect(tones.filter(hz => hz > 600)).toHaveLength(2);
+    expect(tones.filter(hz => hz === 195)).toHaveLength(1);
+    expect(ctx.oscillators.reduce((sum, o) => sum + peak(o), 0)).toBeLessThan(0.2);
+    expect(play({ type: "dash_warned", ownerId: 99, enemyId: "grok_elite", telegraphId: 3 })).toEqual([520, 520]);
+    ctx.currentTime = 1;
+    expect(play(...towers, ...fires)).toEqual([]);
+  });
+
+  test("前排同武器被合并后仍处理后排异种、塔和暴击重音", () => {
+    const { play } = setupCombat();
+    const result = play(...slots.map(s => fire(s, "whale_gun", 1, s)), fire(7, "think_ray"),
+      fire(8, "boom_whale"), fire(9, "mini_turret"), fire(10, "mini_turret", 3, 1, 2, true),
+      fire(11, "mini_turret", 3, 2, 2, true),
+      { type: "enemy_hit", tier: 1, id: 2, enemyId: "popup_bug", x: 10, y: 10, damage: 31, crit: true, weaponId: "whale_gun" });
+    expect(result).toHaveLength(8);
+    expect(result).toContain(620);
+    expect(result).toContain(930);
+    expect(result.some(hz => hz > 1100)).toBe(true);
+  });
+
+  test("静音不补播，暂停截断已排起音，恢复与重开首轮可用两层", () => {
+    const { play, player } = setupCombat();
+    expect(play(start(1), fire(1), fire(2))).toHaveLength(2);
+    player.setMuted(true);
+    expect(play(fire(3))).toEqual([]);
+    player.setMuted(false);
+    expect(play({ type: "phase_changed", from: "playing", to: "paused" })).toEqual([]);
+    expect(play({ type: "phase_changed", from: "paused", to: "playing" }, fire(3))).toEqual([]);
+    expect(play(fire(4), fire(5))).toHaveLength(2);
+    expect(play(start(2), fire(1), fire(2), fire(3))).toHaveLength(2);
+  });
+
+  test("双水炮、双射线、回旋和放塔同帧，落地塔火与鲸吟均有余量", () => {
+    const { play } = setupCombat();
+    const tones = play(fire(1, "whale_gun", 4, 0, 5), fire(2, "whale_gun", 4, 1, 5),
+      fire(3, "think_ray", 2, 2, 2), fire(4, "think_ray", 3, 3, 3),
+      fire(5, "boom_whale", 4, 4, 4), fire(6, "mini_turret", 3, 5),
+      fire(7, "mini_turret", 3, 5, 2, true));
+    expect(new Set(tones).size).toBe(8);
+    expect(tones.filter(hz => hz === 195)).toHaveLength(1);
+  });
+
+  test("清场丢弃待播齐射，末击电容和 EMP 仍各一次", () => {
+    const { play } = setupCombat();
+    const pos = { x: 0, y: 0 };
+    expect(play(fire(1), fire(2, "mini_turret", 3, 1, 2, true),
+      { type: "emp_triggered", ...pos, radius: 180, damage: 30, hitCount: 1, waveTriggers: 1, waveCap: 6 },
+      { type: "combat_drop_collected", ...pos, kind: "drop_bomb", id: 10,
+        bombRadius: 220, bombDamage: 70, clearedBullets: 3, hitCount: 2 },
+      { type: "wave_cleared", wave: 8, reason: "bosses_dead" },
+      { type: "phase_changed", from: "playing", to: "wave_sweep" })).toEqual([1650, 185, 235, 2100, 523.25, 783.99]);
+  });
+
+  test("未解锁、静音、暂停与清场消费轮号，跨波不重播，重开允许复用", () => {
+    const mock = installFakeAudioContext();
+    const sound = createSoundPlayer();
+    sound.handle([start(1), fire(1)]);
+    sound.unlock();
+    const ctx = mock.latest();
+    sound.setMuted(true);
+    sound.handle([fire(2)]);
+    sound.setMuted(false);
+    sound.handle([fire(3), { type: "phase_changed", from: "playing", to: "paused" }]);
+    sound.handle([fire(4), { type: "phase_changed", from: "paused", to: "playing" }]);
+    sound.handle([fire(5), { type: "phase_changed", from: "playing", to: "wave_sweep" }, fire(6)]);
+    sound.handle([{ type: "wave_started", wave: 2 }, ...[1, 2, 3, 4, 5, 6].map(n => fire(n))]);
+    expect(ctx.oscillators).toHaveLength(0);
+    sound.handle([fire(7), start(2), fire(1), fire(1)]);
+    expect(ctx.oscillators).toHaveLength(1);
+    ctx.currentTime = 1;
+    sound.handle([start(2), fire(1)]);
+    expect(ctx.oscillators).toHaveLength(1);
+    sound.destroy();
   });
 });

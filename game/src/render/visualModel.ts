@@ -10,9 +10,9 @@ import type {
   WeaponId,
 } from "../contract/types";
 
-/** 四品阶配色（Spec 第 6 节）：白 / 蓝 / 紫 / 红 */
-export const TIER_COLORS = [0xcbd5e1, 0x38bdf8, 0xa78bfa, 0xfb5660] as const;
-export const TIER_GLOWS = [0x94a3b8, 0x0ea5e9, 0x8b5cf6, 0xf43f5e] as const;
+/** 四品阶配色（Spec 第 6 节）：白 / 蓝 / 紫 / 金橙 */
+export const TIER_COLORS = [0xcbd5e1, 0x38bdf8, 0xa78bfa, 0xffb535] as const;
+export const TIER_GLOWS = [0x94a3b8, 0x0ea5e9, 0x8b5cf6, 0xfbbf24] as const;
 
 /** 双子配色（Spec 5.5 & mvp-art.md）：0 号金 #fbbf24，1 号紫粉 #e879f9，按 bossIndex 固定 */
 export const TWIN_COLORS = [0xfbbf24, 0xe879f9] as const;

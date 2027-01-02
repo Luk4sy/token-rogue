@@ -11,7 +11,14 @@ import type {
   Tier,
   WeaponInstance,
 } from "../contract/types";
-import { change, nextWave, random, weighted, type Frame } from "./state";
+import {
+  change,
+  syncPower,
+  nextWave,
+  random,
+  weighted,
+  type Frame,
+} from "./state";
 export function deal({ c, s }: Frame, rerollCount = 0) {
   const roll = () => random(s.rng, "shop");
   const weapons = Object.values(c.weapons);
@@ -189,6 +196,7 @@ export function transact(f: Frame, a: GameCommand) {
         for (const k of Object.keys(delta) as StatKey[])
           s.player.stats[k] += delta[k]!;
         s.player.hp += delta.maxHp ?? 0;
+        syncPower(s, c);
       } else if (slot !== null) {
         if (s.weapons[slot]) merge(f, slot, null);
         else
@@ -237,6 +245,7 @@ export function transact(f: Frame, a: GameCommand) {
       if (option.stat === "maxHp") s.player.hp += option.value;
       events.push({ type: "upgrade_chosen", option: { ...option } });
       s.pendingLevelUps--;
+      syncPower(s, c);
       advanceRewards(f);
       break;
     }

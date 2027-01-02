@@ -1,3 +1,5 @@
+import { initPhases } from "./targeting";
+import { updateMounts } from "./formations";
 import type {
   GameCommand, GameEngine, GameEvent, GamePhase, GameState, RunConfig, StatKey, UiSnapshot, UpgradeTier,
 } from "../../contract/types";
@@ -78,7 +80,6 @@ function startNextWave(state: GameState) {
     wave: wave.wave + 1, ticksLeft: WAVE_TICKS, ticksTotal: WAVE_TICKS, nextSpawnTicks: 30,
     bossesExpected: 0, bossesSpawned: 0, clearReason: null, sweepTicksLeft: 0, combatDropCooldownTicks: 0,
   });
-  state.weapons.forEach((w, i) => { if (w) w.cooldownTicks = 5 * i; });
   Object.assign(state, {
     enemies: [], projectiles: [], turrets: [], pickups: [], spawnMarkers: [], telegraphs: [], obstacles: [],
     combatDrops: [], starMines: [], beams: [],
@@ -160,6 +161,10 @@ export function createFakeEngine(scene: Scene | null = null, shardRules = previe
     battle.state.phase = "playing";
     // 场景会改波次，所以先布置再写 wave_started
     const sceneEvents = nextScene ? setupScene(battle, nextScene) : [];
+    if (battle.state.phase === "playing" && battle.mode !== "stress") {
+      initPhases(battle.state);
+      updateMounts(battle.state);
+    }
     nextScene = null;
     return [
       { type: "run_started", runId: runId + 1 },
@@ -213,6 +218,7 @@ export function createFakeEngine(scene: Scene | null = null, shardRules = previe
           if (!option) return { ok: false, reason: "invalid_target" };
           state.player.stats[option.stat] += option.value;
           if (option.stat === "maxHp") state.player.hp += option.value;
+          syncEmpMeta(state);
           state.pendingLevelUps--;
           return { ok: true, events: [{ type: "upgrade_chosen", option }, ...afterWave()] };
         }
@@ -224,6 +230,9 @@ export function createFakeEngine(scene: Scene | null = null, shardRules = previe
             return { ok: true, events: [changePhase("victory")] };
           }
           startNextWave(state);
+          delete battle.coordination;
+          initPhases(state);
+          updateMounts(state);
           battle.nodeSpawnedThisWave = false;
           battle.nodeRespawnTicks = 0;
           return {
@@ -233,7 +242,9 @@ export function createFakeEngine(scene: Scene | null = null, shardRules = previe
         default: {
           const reason = shopBlock(battle.state, command);
           if (reason) return { ok: false, reason };
-          return { ok: true, events: runShopCommand(battle.state, command, battle.random) };
+          const events = runShopCommand(battle.state, command, battle.random);
+          syncEmpMeta(battle.state);
+          return { ok: true, events };
         }
       }
       return { ok: false, reason: "wrong_phase" };

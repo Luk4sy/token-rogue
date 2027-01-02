@@ -1,13 +1,14 @@
 import { AlphaFilter, Container, type Sprite } from "pixi.js";
-import type { DeepReadonly, EntityId, ProjectileKind, ProjectileState, RenderFrame, Tier } from "../contract/types";
+import type { DeepReadonly, EntityId, ProjectileKind, ProjectileState, RenderFrame, ShotRef, Tier } from "../contract/types";
 import { bodyEdge, Launch } from "./launch";
 import type { PartAtlas } from "./partAtlas";
+import { shotKey } from "./volley";
 import { Trim } from "./trim";
 import { CROWDED_PLAYER_SHOT_ALPHA, CROWDED_PROJECTILE_THRESHOLD } from "./visualModel";
 
 type Flying = DeepReadonly<ProjectileState>;
 
-/** 一颗友方弹丸的画面。原点是真实圆心，内部按红阶大小画，再用真实半径缩放。 */
+/** 一颗友方弹丸的画面。原点是真实圆心，内部按橙阶大小画，再用真实半径缩放。 */
 export abstract class Shot {
   readonly view = new Container();
   /** 朝飞行方向，不跟身体打转。 */
@@ -18,6 +19,7 @@ export abstract class Shot {
   protected abstract readonly drawn: number;
   protected abstract readonly tail: number;
   id: EntityId = -1;
+  ref?: ShotRef;
   heading = 0;
   clock = 0;
   x = 0;
@@ -35,6 +37,7 @@ export abstract class Shot {
 
   begin(shot: Flying, x: number, y: number, bodyX: number, bodyY: number) {
     this.id = shot.id;
+    this.ref = shot.shot;
     this.seed = (shot.id * 0.61803399) % 1;
     this.clock = this.flown = 0;
     this.x = x;
@@ -42,7 +45,7 @@ export abstract class Shot {
     this.heading = Math.atan2(shot.vy, shot.vx);
     this.trim.wear((shot.tier ?? 1) as Tier, this.rims);
     const [ahead, edge] = this.clearance(x, y, bodyX, bodyY);
-    this.launch.begin(shot.returning ? Infinity : ahead, edge);
+    this.launch.begin(shot.shot || shot.returning ? Infinity : ahead, edge);
   }
 
   /** 真实位置沿飞行方向离身体中心多远，以及身体边缘在哪。 */
@@ -99,7 +102,9 @@ export class Dart extends Shot {
     this.view.addChild(this.flow);
   }
 
-  protected pose() {
+  protected pose(shot: Flying) {
+    // 蓝双弹的真实间距只有 12px，只收窄鱼身，不错开弹心。
+    this.body.scale.y = shot.shot && shot.tier === 2 ? 0.51 : 1;
     const beat = this.clock * 0.027 + this.seed * 6.28;
     const turns = [0.5 * Math.sin(beat), 0, 0.45 * Math.sin(beat - 1.3) + 0.12];
     this.body.rotation = -0.1 * Math.sin(beat - 0.5);
@@ -186,6 +191,7 @@ export class Ball extends Shot {
     } else this.away = this.heading;
     const back = this.back * (2 - this.back);
     this.body.rotation = this.angle * this.side;
+    this.body.alpha = shot.returning ? 0.66 : 1;
     this.body.scale.x = this.side;
     for (const s of this.tails) s.rotation = this.tailRest + 0.3 * Math.sin(this.clock * 0.024 + this.seed * 6);
     for (const s of this.glows) s.visible = back > 0.3;
@@ -219,6 +225,7 @@ export class Shots {
   readonly live = new Map<EntityId, Shot>();
   /** 本帧刚消失的，命中事件要用它们的方向。 */
   readonly gone: Shot[] = [];
+  private readonly directions = new Map<string, number>();
   private readonly spare = new Map<ProjectileKind, Shot[]>();
   /** 弹丸先整只合成再变淡，叠在一起的零件和描边不会透出来。 */
   private readonly fade = new AlphaFilter({ alpha: 1, resolution: "inherit", antialias: "inherit" });
@@ -266,8 +273,17 @@ export class Shots {
   }
 
   update({ state, events, alpha, deltaMs }: RenderFrame, bodyX: number, bodyY: number) {
+    this.directions.clear();
+    // 贴脸同帧命中时，弹丸可能从未进入任何一帧快照。
+    for (const e of events) {
+      if (e.type === "run_started" || e.type === "wave_started") this.directions.clear();
+      if ((e.type !== "weapon_fired" && e.type !== "turret_fired") || !e.volley) continue;
+      const { slot, volleyId, shots } = e.volley;
+      for (const s of shots) if (s.kind === "projectile")
+        this.directions.set(shotKey({ slot, volleyId, shotIndex: s.shotIndex }), Math.atan2(s.vy, s.vx));
+    }
     for (const shot of this.gone.splice(0)) this.release(shot);
-    if (state.runId !== this.runId || events.some((e) => e.type === "run_started")) {
+    if (state.runId !== this.runId || events.some((e) => e.type === "run_started" || e.type === "wave_started")) {
       for (const shot of this.live.values()) this.release(shot);
       this.live.clear();
       this.fade.alpha = 1;
@@ -293,11 +309,16 @@ export class Shots {
       shot.update(p, x, y, bodyX, bodyY, dt);
     }
     for (const [id, shot] of this.live) {
+      if (shot.ref) this.directions.set(shotKey(shot.ref), shot.heading);
       if (present.has(id)) continue;
       this.live.delete(id);
       shot.view.visible = false;
       this.gone.push(shot);
     }
+  }
+
+  impact(kind: ProjectileKind, x: number, y: number, ref?: ShotRef) {
+    return ref ? this.directions.get(shotKey(ref)) : this.striker(kind, x, y)?.heading;
   }
 
   /** 打中 (x, y) 的那颗弹丸，找不到返回 undefined。 */

@@ -128,7 +128,7 @@ export const LevelUpScreen: FC<LevelUpScreenProps> = ({ hud, stats, upgrade, act
     allowedSpaceDownRef.current = false;
   };
 
-  const statRows = buildStatRows(stats);
+  const statRows = buildStatRows(stats, hud.emp);
 
   return (
     <div
@@ -192,6 +192,9 @@ export const LevelUpScreen: FC<LevelUpScreenProps> = ({ hud, stats, upgrade, act
                   <div className="ui-upgrade-value" style={{ color: tierMeta.color }}>
                     {opt.valueText}
                   </div>
+                  {opt.stat === "pickupRadius" && hud.emp && (
+                    <small className="ui-pickup-hint">扩大道具吸引范围和脉冲半径</small>
+                  )}
                   <span className="ui-upgrade-cta">选择此项</span>
                 </button>
               );

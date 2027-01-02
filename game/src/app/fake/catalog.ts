@@ -20,7 +20,7 @@ interface FakeWeapon {
 type Row = PerTier<number>;
 const at = (row: Row, tier: Tier) => row[tier - 1]!;
 
-const gunDamage: Row = [18, 30, 48, 78];
+const gunDamage: Row = [18, 16, 18, 17];
 export const RAY_COOLDOWN: Row = [1.15, 1, 0.85, 0.68];
 export const RAY_CRIT: Row = [15, 22, 30, 40];
 export const BOOM_COOLDOWN: Row = [1.25, 1.12, 0.96, 0.8];
@@ -28,9 +28,9 @@ export const BOOM_RADIUS: Row = [22, 24, 26, 30];
 export const TURRET_COOLDOWN: Row = [4.2, 3.8, 3.4, 3];
 export const TURRET_FIRE: Row = [0.65, 0.55, 0.45, 0.35];
 export const TURRET_LIFE: Row = [8, 9, 10, 12];
-const rayDamage: Row = [28, 46, 74, 120];
-const boomDamage: Row = [20, 34, 54, 86];
-const turretDamage: Row = [12, 20, 32, 52];
+const rayDamage: Row = [28, 48, 78, 120];
+const boomDamage: Row = [20, 18, 21, 27];
+const turretDamage: Row = [12, 21, 17, 19];
 
 export const GUN_COOLDOWN: Row = [0.78, 0.68, 0.56, 0.44];
 export const GUN_HITS: Row = [1, 2, 3, 5];
@@ -38,10 +38,10 @@ export const GUN_RADIUS: Row = [10, 11, 12, 14];
 
 export const WEAPONS: Record<WeaponId, FakeWeapon> = {
   whale_gun: {
-    name: "小鲸鱼水炮", icon: "🐋", description: "朝最近的敌人喷出小鲸鱼",
+    name: "小鲸鱼水炮", icon: "🐋", description: "环绕错峰，分散索敌",
     price: [28, 48, 84, 140], sell: [14, 24, 42, 70], damage: gunDamage,
     statLines: (t) => [
-      line("伤害", `${at(gunDamage, t)}`),
+      line("每弹×发数", `${at(gunDamage, t)} × ${[1, 2, 3, 5][t - 1]}`),
       line("冷却", `${at(GUN_COOLDOWN, t)}s`),
       line("最多命中", `${at(GUN_HITS, t)} 个`),
     ],
@@ -53,6 +53,7 @@ export const WEAPONS: Record<WeaponId, FakeWeapon> = {
       line("伤害", `${at(rayDamage, t)}`),
       line("冷却", `${at(RAY_COOLDOWN, t)}s`),
       line("额外暴击", `+${at(RAY_CRIT, t)}%`),
+      ...(t === 2 || t === 3 ? [line("分叉", t === 2 ? "1 × 15%" : "2 × 25%")] : []),
       ...(t === 4 ? [line("爆破", "50%，半径 70")] : []),
     ],
   },
@@ -60,16 +61,16 @@ export const WEAPONS: Record<WeaponId, FakeWeapon> = {
     name: "回旋大肥鱼", icon: "🌀", description: "甩出去还会飞回来",
     price: [32, 54, 94, 156], sell: [16, 27, 47, 78], damage: boomDamage,
     statLines: (t) => [
-      line("伤害", `${at(boomDamage, t)} ×2（去回）`),
+      line("每鱼×数量", `${at(boomDamage, t)} × ${t}（去回各一次）`),
       line("冷却", `${at(BOOM_COOLDOWN, t)}s`),
       line("命中", "不限"),
     ],
   },
   mini_turret: {
-    name: "迷你分身炮台", icon: "🛰️", description: "原地放一只会开火的分身",
+    name: "迷你分身炮台", icon: "🛰️", description: "在周围空位部署分身",
     price: [35, 60, 102, 172], sell: [18, 30, 51, 86], damage: turretDamage,
     statLines: (t) => [
-      line("伤害", `${at(turretDamage, t)}`),
+      line("每弹×发数", `${at(turretDamage, t)} × ${[1, 1, 2, 3][t - 1]}`),
       line("射击间隔", `${at(TURRET_FIRE, t)}s`),
       line("放置间隔", `${at(TURRET_COOLDOWN, t)}s`),
       line("存在", `${at(TURRET_LIFE, t)}s`),
@@ -108,7 +109,7 @@ export const ITEMS: Record<ItemId, FakeItem> = {
     effect: { moveSpeedPct: 14 }, statLines: [line("移速", "+14%")],
   },
   big_magnet: {
-    name: "大号磁铁", icon: "🧲", description: "豆子自己会过来，加快算力充能", price: 18,
+    name: "大号磁铁", icon: "🧲", description: "豆子自己会过来，加快算力充能", price: Math.round(24 * 0.8),
     effect: { pickupRadius: 45, goldDropPct: 15 },
     statLines: [line("吸豆范围", "+45"), line("金币掉落", "+15%"), line("充能效率", "+15%")],
   },

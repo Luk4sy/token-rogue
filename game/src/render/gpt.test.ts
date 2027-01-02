@@ -245,3 +245,24 @@ it("同帧拆毁与清场按墙号去重，保留拆毁的完整反馈", () => {
   expect(bits).toHaveLength(14);
   expect(bits.some((p) => p.sprite.texture === art.textures.gold)).toBe(true);
 });
+
+it("老墙充能按快照恢复，消雷无残影，自毁不飞奖励金边，扫射中保持展卷", () => {
+  const { state, enemy, boss, draw, rig, art } = setup();
+  state.obstacles = [{ ...wall, detonateTicks: 25, detonateTotal: 54 }];
+  draw();
+  const edge = boss.walls.edges.children[0]!;
+  expect(edge.getLocalBounds().height).toBeGreaterThan(28);
+  state.obstacles = [wall];
+  draw();
+  expect(edge.getLocalBounds().height).toBeCloseTo(28);
+  state.obstacles = [];
+  enemy.action = "rest";
+  enemy.gptPhase = 2;
+  enemy.bossSkill = "gpt_audit_beam";
+  draw([{ type: "obstacle_broken", reason: "detonated", id: wall.id, x: 600, y: 280 }]);
+  expect(edge.visible).toBe(false);
+  const bits = boss.walls.shards!.active;
+  expect(bits.length).toBeGreaterThan(0);
+  expect(bits.every(p => p.sprite.texture === art.textures.glass)).toBe(true);
+  expect(rig.pose).toBe("aim_2");
+});

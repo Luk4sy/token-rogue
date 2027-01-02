@@ -7,6 +7,7 @@ import { createDebugRenderer } from "./dev/debugRenderer";
 import { createEventLog } from "./dev/eventLog";
 import { GameDriver } from "./driver";
 import { createFakeEngine } from "./fake/FakeEngine";
+import { previewMap } from "./fake/arena";
 import { previewUpgrades } from "./fake/meta";
 import { createMetaStore, settlementReward } from "./storage";
 import { createInput } from "./input";
@@ -49,9 +50,10 @@ export function createRuntime(params: AppParams, host: HTMLElement, { onReady, o
   if (!params.fakeEngine && requested && requested > gameContent.waves.length) {
     throw new RangeError(`真实内容表目前只有 ${gameContent.waves.length} 波，第 ${requested} 波尚未接入`);
   }
-  const renderer = params.debugView ? createDebugRenderer() : createRenderer();
-  const sound = createSoundPlayer();
   const content = params.fakeEngine || params.only === null ? gameContent : singleWaveContent(gameContent, params.only);
+  const arenaMap = params.fakeEngine ? previewMap : content.arenaMap;
+  const renderer = params.debugView ? createDebugRenderer() : createRenderer(arenaMap);
+  const sound = createSoundPlayer();
   const engine = params.fakeEngine ? createFakeEngine(params.scene, content.shardRules) : createEngine(content);
   const upgrades = params.fakeEngine ? content.metaUpgrades ?? previewUpgrades
     : content.shardRules && content.metaUpgrades;

@@ -165,6 +165,18 @@ describe("FxSystem 战斗特效与重开清空", () => {
     expect(fx.shakeY).toBe(0);
   });
 
+  it("远离回收不冒充清波，不生成残影或击杀反馈", () => {
+    const fx = new FxSystem();
+    const state = makeState({ enemies: [{ ...makeEnemy(30, 2390, 1220), farTicks: 179 }] });
+    const frame = { state, events: [], alpha: 1, deltaMs: 16 };
+    fx.update(frame, 600, 380, -1);
+    state.enemies = [];
+    fx.update(frame, 600, 380, -1);
+    expect(fx.fadeGhosts.some(f => f.active)).toBe(false);
+    expect(fx.shakeX).toBe(0);
+    expect(fx.shakeY).toBe(0);
+  });
+
   it("波末清场敌人消失且无 enemy_killed 时触发淡出残影，正常击杀不触发淡出", () => {
     const fx = new FxSystem();
     const s1 = makeState({

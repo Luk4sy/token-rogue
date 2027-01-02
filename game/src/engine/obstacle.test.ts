@@ -118,7 +118,7 @@ test("重合落地无伤推出，交叉墙间距为零，节点全拒绝不强�
   expect(distance(w, s.player)).toBe(36);
   expect(spacing(w, { x1: 820, x2: 980, y1: 580, y2: 580 })).toBe(0);
   expect(s.player.hp).toBe(s.player.stats.maxHp);
-  c.rules.dataNode!.safeZone = { minX: 890, maxX: 910, minY: 550, maxY: 610 };
+  c.enemies.gpt_boss.wall.nodeClearance = 4000;
   s.wave.wave = 8;
   s.wave.ticksLeft = s.wave.ticksTotal - 600;
   advanceNode(f);

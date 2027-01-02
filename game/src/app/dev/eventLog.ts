@@ -14,6 +14,8 @@ export function createEventLog() {
       for (const event of events) {
         // 带上是谁或切态/里程碑信息，便于美术、UI、音效对照验证
         const detail =
+          (event.type === "weapon_fired" || event.type === "turret_fired") && event.volley
+            ? `S${event.volley.slot + 1} #${event.volley.volleyId} ${event.volley.weaponId} [${event.volley.shots.length}] →${event.volley.targetId ?? "部署"}` :
           event.type === "emp_triggered" ? `R${event.radius} (${event.waveTriggers}/${event.waveCap})` :
           event.type === "combat_drop_spawned" || event.type === "combat_drop_collected" ? event.kind :
           event.type === "combat_drop_expired" ? `${event.kind} ${event.reason}` :

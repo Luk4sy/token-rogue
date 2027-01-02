@@ -129,6 +129,10 @@ export class Twins {
         const crossed = rig.update(e, x, y, dt, playerX);
         seat.phase.update(e, dt, news.some(v => v.type === "boss_phase_changed" &&
           v.enemyId === e.enemyId && v.from !== v.to && v.to === e.bossPhase));
+        if (e.bossPhase === "god" && e.action === "move" && (fired || rig.windup > 0)) {
+          const paired = state.enemies.some(other => other.enemyId === "gemini_twin" && other.id !== e.id);
+          seat.phase.volley(e, paired, Math.atan2(playerY-y,playerX-x), fired);
+        }
         if (fired) this.fx?.flare(rig.palm.x, rig.palm.y, Math.atan2(playerY - y, playerX - x));
         this.trail(seat, e, x, y);
         if (crossed) this.shatter(rig);

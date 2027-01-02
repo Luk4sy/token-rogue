@@ -1,6 +1,6 @@
 # 引擎接口契约
 
-> **v6 接口已冻结（2026-12-28），第 4 批拾取 A+D 与三大 Boss 技能升级按第 5 节分岗并行接入。** 旧五波描述仅适用于 v4，第 5 批 3000×1900 大地图扩容见预留说明。变更办法见第 6 节。
+> **v8 第 6 批武器协同接口（2026-12-28）**。分岗接入见[第 6 批任务单](../tasks/v02-batch6.md)，变更办法见第 6 节。
 > **负责人**：主程。改动必须由主程提交。  
 > **规则与数值**：见 [Spec](../superpowers/specs/2026-12-26-mvp-tech-design.md)、[v0.2.0 玩法优化设计方案](../design/2026-12-28-v02-gameplay-upgrade.md) 与 [v0.2 拾取 A+D、三大 Boss 升级与大地图再扩容方案](../design/2026-12-28-v02-pickup-boss-map-plan.md)。本文不定义玩法；两边冲突时退回主策裁定。  
 > **类型的唯一来源**：[`game/src/contract/types.ts`](../../game/src/contract/types.ts)（脚手架已合并，第 5 节不再放代码）。
@@ -40,8 +40,8 @@ game/
 
   | 常量 | 值 | 谁用 |
   | --- | --- | --- |
-  | `ARENA_WIDTH / HEIGHT` | `1800 × 1140`，整张地图 | 引擎、渲染 |
-  | `WALKABLE` | `x 52..1748`、`y 68..1092` | 引擎、渲染 |
+  | `ARENA_WIDTH / HEIGHT` | `3000 × 1900`，整张地图 | 引擎、渲染 |
+  | `WALKABLE` | `x 52..2948`、`y 68..1852` | 引擎、渲染 |
   | `VIEW_WIDTH / HEIGHT` | `1200 × 760`，镜头一次看到的大小 | 只有渲染。**引擎不得使用** |
   | `CAMERA` | 不动区 `24px`、最多偏 `60px`、时间常数 `0.1s` | 只有渲染 |
   | `SIGHT_WIDTH / HEIGHT` | `1080 × 640`，视野框 | 引擎 |
@@ -60,18 +60,18 @@ game/
 2. 玩家移动与冲刺。
 3. **数据节点（KOTH）推进**：到达本波 `warnAtSec` 时刷出 `warning` 节点并发 `node_warned`；`warning` 归零转 `active` 发 `node_spawned`；`active` 期按玩家圆心距节点圆心 `≤ radius` 推进 `progressTicks`（向上跨过 25%/50%/75% 发 `node_progress`），出圈瞬间（且进度 `> 0`）发 `node_left` 并按 `graceTicks` 宽限与 `decayRate` 衰减；占满立刻发放 4 项奖励（8 枚金币不受 `mobGoldMul` 压低、3 枚经验豆总额 `round(xpNeed * 0.25)`、实际回血 `min(maxHp - hp, floor(maxHp * 0.20))`、`6.0s` 算力超频）发 `node_captured` 并置 `dataNode = null`；超时发 `node_expired` 并置 `dataNode = null`。
 4. 刷怪预警推进、落地或改点。
-5. 敌人与 Boss 行为、敌方发射；**Gemini 双子三态计时推进**（两只双子共享计时且不受视野框离框暂停影响，切态时两只同步切换并仅发一条 `boss_phase_changed`）；各敌人 `immuneNotifyCooldownTicks` 若大于 0 则减一。
+5. 敌人与 Boss 行为、Boss 发射（v7 广告炮台延至第 9 步末）；**Gemini 双子三态计时推进**（两只双子共享计时且不受视野框离框暂停影响，切态时两只同步切换并仅发一条 `boss_phase_changed`）；各敌人 `immuneNotifyCooldownTicks` 若大于 0 则减一。
 6. 武器与炮台开火。射线和爆破瞬间命中，在这一步就结算伤害（或 `god` 期免疫 / `burnout` 期 `1.5×` 易伤）、击杀和掉落。
 7. 弹丸移动与命中，结算伤害/免疫/易伤、击杀和掉落。本 tick 内已被打到 0 血的敌人不再被锁定、命中，也不再伤害玩家。
 8. 玩家受伤：汇总本 tick 全部来源（第 7 步已死的敌人不算），只取最高一次。冲刺中或 `invulnTicks > 0` 时不受伤。血量最低记为 0。
-9. 掉落吸附与拾取，结算经验和升级次数。
+9. 掉落吸附与拾取，结算经验和升级次数。最后按拾取击退及墙修正后的最终位置处理存活广告炮台的冷却和发射。新弹当步留在发射点，下步开始移动；既有弹和 Boss 弹时序不变。
 10. 末尾统一判定：先看过波/通关，再看死亡。只有 `phase === "playing"` 才判定，所以每波最多触发一次。
 
 **进入 `wave_sweep` 的那个 tick**：血量为 0 则改为 1；清空敌人、双方弹丸、炮台、刷怪预警、冲锋预警、`dataNode = null` 以及主角超频（`overclockTicks = 0`、`overclockTotal = 0`）。`player_hit.hp` 取改完后的值。倒计时归零与 Boss 全灭同时成立时，`wave_cleared.reason` 为 `bosses_dead`。
 
 **`wave_sweep` 期间**只做玩家移动（含冲刺）、掉落飞行和拾取。全部掉落视为已吸住，每 tick 飞行距离取 `max(pickupFlySpeed / 60, 剩余距离 / sweepTicksLeft)`，这样再远也能按时飞到；最后一个 tick 把剩余掉落全部入账，再切换阶段。弧线由渲染层加偏移表现。
 
-**开波重置**（`start_run` 与进入下一波的 `leave_shop`）：血量回满；第 `n` 槽冷却设为 `slotFireStaggerSec × n`；无敌、击退、冲刺及其冷却、算力超频（`overclockTicks / overclockTotal`）与 `dataNode` 清零。玩家回到地图中心 `(900, 570)`，`prev` 等于当前位置，`moving` 为 `false`。`bossesExpected` 设为本波 `boss.count`（没有则为 0），`bossesSpawned` 归零，`clearReason` 清为 `null`。朝向：`start_run` 设为 `(1, 0)`，`leave_shop` 保留上一波最后的朝向。最后一波之后的 `leave_shop` 进入 `victory`，不做开波重置。
+**开波重置**（`start_run` 与进入下一波的 `leave_shop`）：血量回满；第 `n` 槽冷却设为 `slotFireStaggerSec × n`；无敌、击退、冲刺及其冷却、算力超频（`overclockTicks / overclockTotal`）与 `dataNode` 清零。玩家回到地图中心 `(1500, 950)`，`prev` 等于当前位置，`moving` 为 `false`。`bossesExpected` 设为本波 `boss.count`（没有则为 0），`bossesSpawned` 归零，`clearReason` 清为 `null`。朝向：`start_run` 设为 `(1, 0)`，`leave_shop` 保留上一波最后的朝向。最后一波之后的 `leave_shop` 进入 `victory`，不做开波重置。
 
 **吸豆结束后去哪里**（在最后一个 `wave_sweep` tick 判断）：
 1. 是最后一波且 `shopAfterLastWave` 为 `false`：直接 `victory`，未选的升级作废。
@@ -117,7 +117,7 @@ game/
 - `start_run`：`run_started` → `phase_changed` → `wave_started`。
 - 选升级：`upgrade_chosen`；选完最后一次再加 `phase_changed`。
 - 进入下一波：`phase_changed` → `wave_started`。
-- 红阶射线：`weapon_fired` → 目标的 `enemy_hit` → `explosion` → 其他敌人的 `enemy_hit`。爆破的 `enemy_hit.crit` 恒为 `false`，因为它不单独判定暴击；`tier` 与这次射线相同。
+- 橙阶射线（原红阶）：`weapon_fired` → 目标的 `enemy_hit` → `explosion` → 其他敌人的 `enemy_hit`。爆破的 `enemy_hit.crit` 恒为 `false`，因为它不单独判定暴击；`tier` 与这次射线相同。
 - 满槽直购：`card_bought`（`slot` 为目标槽）→ `weapon_merged`（`fromSlot: null`）。
 - `merge_all`：每合并一对发一条 `weapon_merged`。
 - 敌人从状态里消失而没有 `enemy_killed`，表示波末清场，渲染层据此淡出。
@@ -129,7 +129,7 @@ game/
 | 四种武器开火 | `weapon_fired`，按 `weaponId` 区分；射线从 `x / y` 画到 `targetX / targetY` | — |
 | 炮台放下 / 开火 / 快消失 | `weapon_fired`（`mini_turret`，目标等于自身位置）/ `turret_fired` / 无 | `turrets[].ticksLeft`、`aimX / aimY` |
 | 哪种武器、哪一阶打中的 | `enemy_hit` 的 `weaponId` 和 `tier` | — |
-| 红阶爆破 | `explosion` | — |
+| 橙阶爆破 | `explosion` | — |
 | 回旋鱼去程与回程 | 无 | `projectiles[].returning` |
 | 敌人将要开火 | 无 | `action === "move"` 且 `0 < shotCooldownTicks ≤ 18`（0.3 秒） |
 | 敌人开火 | `enemy_fired`，每次发射一条，双子五颗星弹也只有一条 | — |
@@ -172,7 +172,7 @@ game/
 - 镜头不进 `GameState`，也不进 `RenderFrame`。`run_started` 和 `wave_started` 时直接对准主角，`paused` 时不动。
 - 界面自身的声音通过 `actions.cue` 发出。购买、刷新、合并、卖出、升级成功的声音由事件触发，界面不要再发一次；操作被拒绝时由界面发 `denied`。
 
-**渲染须知**：弹丸从玩家中心发出，环绕武器只是外观，其位置由 `render` 自行计算。击退、出生保护等影响判定的位移只能由引擎产生。
+**渲染须知**：v8 挂点见 `state.weaponMounts`，真实发射点见 `volley.shots`。旧快照缺省才由 render 自行补挂点。击退、出生保护等影响判定的位移只能由引擎产生。
 
 **掉落**：场上掉落超过 200 枚时，新掉落的数值并入最近的同类掉落，不丢弃。金币加成的小数部分记在 `goldCarry`，单位是万分之一金币的**整数**（`gold × round(系数 × 100) × (100 + goldDropPct)`），避免浮点累加丢掉 1 枚。`系数` 对杂兵取 `mobGoldMul`，对 Boss 取 1。本次发出的整数金币平均分到 `goldPieces` 枚，余数从第一枚起各加 1，值为 0 的不生成。
 
@@ -189,7 +189,7 @@ game/
 - 框外的炮台和双子，`shotCooldownTicks` 照减，但最低停在 `Math.round(enemyHoldFireSec * 60)`（18），进框后从那里继续。已低于 18 时离框也退回 18，不保留余数。**只在 `move` 时这样处理**：换位的 `aim`、`dash` 期间 `shotCooldownTicks` 完全停住，在不在框里都不变，回到 `move` 后再按本条算。画面在 `0 < shotCooldownTicks ≤ 18` 时亮开火预备，所以框外停在 18 时也会亮，这时敌人多半在屏幕外。
 - 框外的 Grok 停在 `move`，`actionTicks` 停在 1 继续追；双子只要有一只在框外，两只的 `swapCooldownTicks` 就停在 1。条件满足的那个 tick 立即开始。
 - 已经开始的瞄准、冲锋和换位照常做完，不看视野框。
-- Boss 追赶：Grok 和双子在 `move` 时，离玩家超过 `catchUp.distance` 就把移速换成 `catchUp.speed`。
+- 三类 Boss 按下文 v7 动态追击。
 
 **Boss 冲锋与换位**：
 - `aim` 开始时就写好 `dirX / dirY` 和 `dashSpeed`，并放一条 `telegraph`；`dash` 开始的 tick 移除它。Boss 死亡，或换位预警中死了一只，当 tick 移除。
@@ -200,7 +200,7 @@ game/
 - 双子的 `bossIndex` 按实际落地先后，定下后不变；同一 tick 落地时，先发 `spawn_warned` 的是 0 号。首发时间 `2.2s / 4.4s` 按它分配。换位期间 `shotCooldownTicks` 停住，`swapCooldownTicks` 照减。
 
 **数据节点占点（KOTH，v3 新增）**：
-- 位置采样使用 `spawn` 随机流：在 `safeZone` 内采 `spawnCandidates`（12）个点，优先取距玩家 `∈ [spawnDistMin, spawnDistMax]`（`320..620`）的首个点，否则取距 `spawnDistIdeal`（`450`）最近者。
+- v7 无可用异区 POI 时的位置采样使用 `spawn` 随机流：在 `safeZone` 内采 `spawnCandidates`（12）个点，优先取距玩家 `∈ [spawnDistMin, spawnDistMax]`（`320..620`）的首个点，否则取距 `spawnDistIdeal`（`450`）最近者。
 - 判定按玩家圆心到节点圆心距离 `≤ radius`（冲刺无敌期间经过同样计入）。
 - 占满瞬间发放 4 项奖励：金币（8 枚，受 `goldDropPct` 影响、不受 `mobGoldMul` 压低）、经验（3 枚，总额 `round(xpNeed * 0.25)`）、即时回血（`heal = min(maxHp - hp, floor(maxHp * 0.20))`）、算力超频 `6.0s`（`overclockTicks = 360`）。
 - 超频 Buff 不写回永久属性 `player.stats`：战斗伤害与攻速公式在 `overclockTicks > 0` 时临时叠加 `+25%` 伤害与 `+25%` 攻速；`StatsView` 展示当前生效值；波末进 `wave_sweep` 时清零。
@@ -243,7 +243,7 @@ game/
 
 - 内容表新增 `enemies.gpt_boss: GptBossDef`，两阶段参数按序放在 `phases`。所有 EnemyId 计数表初始化 gpt_boss 为 0。GPT 半血及以下由 `EnemyState.gptPhase` 1 转 2，永久生效，同 tick 发一次 `gpt_phase_changed`。致死一击直接死亡。GPT 不复用双子三态。动作使用 move / aim / rest，剩余 tick 读 actionTicks。弹丸沿用 enemy_orb，sourceEnemy 为 gpt_boss，enemy_fired 每轮一次。
 - 60 Hz 下移动 192 tick，射击冷却 108 个移动 tick，离视野暂停开火。一阶段平行三弹，二阶段五弹张角 56°。站定预警 60 / 51 tick，交替 shield / intercept，首轮 shield。锁定后不改端点、前摇和本批数量。预警每段一条 gpt_wall，整批发一次 gpt_wall_warned。结束时撤预警，按原位生成 2 / 3 段（可减少），随后 rest 后撤 72 tick。半血切态不移动已锁定的预警。
-- GameState.obstacles 是按生成顺序排列的实体墙，v5 初始化为空数组，兼容旧快照缺省为空。端点是端帽圆心，相距 160，radius 14，预警 width 28，实际外框 188×28。每段 650 HP，≤325 显示裂纹，寿命 480 tick，场上上限 5 / 6，超过先移除最老段。落地逐段发 obstacle_spawned，附独立初始快照及 telegraphId。受击发 obstacle_hit，致死命中先 hit 后 broken。obstacle_broken.reason 仅 destroyed 计拆墙并掉 2 金，其余 expired / replaced / boss_dead / wave_sweep 无奖励。Boss 死亡或吸豆同 tick 清掉预警和墙，墙不计敌人、击杀或经验。
+- GameState.obstacles 是按生成顺序排列的实体墙，v5 初始化为空数组，兼容旧快照缺省为空。端点是端帽圆心，相距 160，radius 14，预警 width 28，实际外框 188×28。每段 650 HP，≤325 显示裂纹，寿命 480 tick，场上上限 5 / 6，超过先移除最老段。落地逐段发 obstacle_spawned，附独立初始快照及 telegraphId。武器受击发 obstacle_hit，武器致死命中先 hit 后 broken。非武器例外见 v6。obstacle_broken.reason 仅 destroyed 计拆墙并掉 2 金，其余 expired / replaced / boss_dead / wave_sweep 无奖励。Boss 死亡或吸豆同 tick 清掉预警和墙，墙不计敌人、击杀或经验。
 - 玩家和杂兵沿胶囊法线解重叠，保留切向移动，不扣血。GPT 可穿墙。冲刺中无阻挡，穿过中心线发 obstacle_crossed，收招重叠沿最短法线推出。水炮、炮台弹撞墙扣血，消耗一次命中，不穿墙打背后目标。射线及敌弹穿透且不伤墙，回旋鱼穿透且每航段每墙最多伤一次。所有 hitIds 与实体全局 ID 共用去重。
 - 每个端点距 WALKABLE 四边 ≥110，中心线段最短距离 ≥95（含同批，交叉距离为零）。每段至多试 8 次，失败少生，禁止无限重试。落地玩家距中心线 <36 时沿法线无伤推出，重合时选稳定法线。新节点圆心距现有墙线段 ≥160。节点候选不达标时重试，不强放。
 - HUD 从 hud.bosses[].gptPhase 和 hud.obstacleCount 读取。结算 result.gptKills、wallsDestroyed 和 shardBreakdown.gpt，五波缺省为零，击杀 GPT 每只按 perGpt 结算，超时不补发。存档格式与入账校验不变。关键阶段及墙体出现、移除突破 15 Hz，沿用每帧一次末态通知，受击只发事件。
@@ -252,17 +252,19 @@ game/
 
 依据 [拾取 A+D、三大 Boss 升级与大地图再扩容方案](../design/2026-12-28-v02-pickup-boss-map-plan.md) 第 4 批范围，首版**全复用现有图集与渲染管线、零美术阻塞**，分岗并行清单见 [第 4 批任务单](../tasks/v02-batch4.md)。所有新增配置、状态、快照字段均以可选字段平滑演进，确保未合入玩法前现有 v5 单测零破坏。
 
+- **非武器事件例外**：EMP 和过载电容只发各自范围事件，不发逐目标的 `enemy_hit`、`enemy_immune` 或 `obstacle_hit`，不得伪造 `weaponId` 或品阶。先按圆对墙胶囊（圆心至线段距离 ≤ 爆破半径 + 墙半径）结算墙，再结算敌人。致死照常发 `obstacle_broken(destroyed)`、`enemy_killed`，拆墙每段计一次并掉 2 金。新掉落从下个 tick 起参与拾取。拾取结束后统一判定过波，W8 击杀优先于同帧超时和阵亡。
+- **快照**：`StatsView.empChargeEfficiencyPct` 为当前总加成百分点（最多 4 层，0..60），缺省隐藏。商店 statLines 只显示单件增量。护卫红叉以 `SpawnMarkerState.summonerId` 关联 GPT；`activeSkill` 依次取本体护卫预警 `gpt_summon`、本体墙充能 `gpt_wall_pulse`、原 `bossSkill`。飞斧在追击第 48 tick 预警并显示 `grok_wave`，第 96 tick 发射。二冲及重砸开始预警和释放时都须在视野内。
 1. **拾取 A：算力充能 → 自动电磁脉冲（EMP）**：
    - 配置：`RulesDef.emp: EmpRulesDef`、`RulesDef.pickupRadiusCap`（软上限 `280px`）、`ItemDef.empChargeEfficiencyPct`（`big_magnet` `+15%`，最多 4 层即 `+60%`）。满能阈值按整数下取整：`empMax = Math.max(minChargeThreshold, Math.floor(chargeThreshold / (1 + Math.min(magnetMaxStacks, big_magnet) * magnetEfficiencyPct / 100)))`（0~4 层依次为 `20 / 17 / 15 / 13 / 12`）。脉冲半径：`baseRadius + Math.min(maxRadiusBonus, Math.floor(Math.max(0, effectivePickupRadius - 100) * pickupRadiusScale))`（`180..250px`）。
    - 状态：`PlayerState.empCharge / empMax / empCooldownTicks / empCooldownTotal / empWaveTriggers / empWaveCap / empRadius`；开波重置全部清零（`empCharge = 0`、`empCooldownTicks = 0`、`empWaveTriggers = 0`）。
    - 规则：仅 `phase === "playing"` 拾取普通 `xp / gold` 豆时每枚 `+1` 充能（`wave_sweep` 不充能，限时道具不计入普通充能）；内置冷却 `4.5s`（`270 tick`）期间及达到单波上限 `6` 次后不累积充能。满能瞬间清零不结转溢出，自动以主角为中心释放脉冲：伤害 `Math.round(baseDamage * wave.mobHpMul) * (1 + damagePct / 100)`（不吃暴击、不计 `damageByWeapon`；对 Boss `0.55×`、对免责墙 `1.0×`、尊重 `invulnerable` 与 `damageTakenMul`；致死照常发 `enemy_killed` 与 `obstacle_broken(destroyed)`），杂兵向外击退 `55px` 并沿 `WALKABLE` 与墙体钳位，Boss 免疫击退，**不清除敌弹**。发 `emp_triggered`。
 2. **拾取 D：3 种限时战斗掉落物与单层护盾**：
    - 独立实体数组 `GameState.combatDrops: CombatDropState[]`（`CombatDropKind = "drop_heal" | "drop_shield" | "drop_bomb"`），与 `pickups` 分离，不参与 200 枚合并上限，不改动 `pickup_collected` 的 `"xp" | "gold"` 契约；同时为第 5 批小地图直读预留 O(2) 结构。
-   - 刷出与寿命：配置 `RulesDef.combatDrops: CombatDropRulesDef`，全局冷却存在 `WaveRuntime.combatDropCooldownTicks`（`3.5s = 210 tick`），仅普通杂兵死亡按 `combat` 流判定（Boss 不滚此表），场上最多 `2` 个，落地发 `combat_drop_spawned`。地面寿命 `7.0s`（`420 tick`，`<= 120 tick` 加速闪烁），超时移除发 `combat_drop_expired(reason: "timeout")`；进入 `wave_sweep` 不吸引，直接移除并发 `combat_drop_expired(reason: "wave_sweep")`。
+   - 刷出与寿命：配置 `RulesDef.combatDrops: CombatDropRulesDef`，全局冷却存在 `WaveRuntime.combatDropCooldownTicks`（`3.5s = 210 tick`），血量低于一半时冷却液、护盾、电容概率为 55% / 22.5% / 22.5%，恰好半血及以上为 40% / 30% / 30%。仅普通杂兵死亡按 `combat` 流判定（Boss 不滚此表），场上最多 `2` 个，落地发 `combat_drop_spawned`。地面寿命 `7.0s`（`420 tick`，`<= 120 tick` 加速闪烁），超时移除发 `combat_drop_expired(reason: "timeout")`；进入 `wave_sweep` 不吸引，直接移除并发 `combat_drop_expired(reason: "wave_sweep")`。
    - 拾取效果：受当前有效 `pickupRadius`（封顶 `280px`）吸引并以 `pickupFlySpeed` 飞向主角；拾取发 `combat_drop_collected`：
      - `drop_heal`（冷却液）：回复 `min(maxHp - hp, max(12, floor(maxHp * 0.15)))`；满血拾取时 `heal = 0`，若 EMP 未在冷却且未达本波上限，转赠 `+5` 充能（`empChargeGained`），若因此满能则当 tick 释放 EMP。
      - `drop_shield`（防火墙）：`player.shieldTicks = player.shieldTotal = 360`（`6.0s`，最多 1 层，重拾刷新时长）。主角受击且非冲刺/非无敌时，消耗护盾抵消整次伤害、移除触发弹丸、不计 `damageTaken`、施加常规 `hitInvulnSec` 与 `hitKnockback`，发 **`shield_blocked`**（代替 `player_hit`）。开波与 `wave_sweep` 规则：护盾在开波重置清零。
-     - `drop_bomb`（过载电容）：以主角为中心半径 `220px` 非武器 AoE 爆破（伤害 `Math.round(70 * wave.mobHpMul) * (1 + damagePct / 100)`，Boss `0.5×`、免责墙 `1.0×`、杂兵击退 `70px`），并清除半径 `160px` 内全部敌方普通弹丸（`faction === "enemy"`），`clearedBullets` 与 `hitCount` 写入事件。
+     - `drop_bomb`（过载电容）：以主角为中心半径 `220px` 非武器 AoE 爆破（伤害 `Math.round(70 * wave.mobHpMul) * (1 + damagePct / 100)`，Boss `0.5×`、免责墙 `1.0×`、杂兵击退 `70px`），并清除半径 `160px` 内全部敌方普通弹丸（`faction === "enemy"`），电容事件必填 `bombRadius`、`bombDamage`、`clearedBullets` 与 `hitCount`，零命中也显式传 0。消弹按弹心距离 ≤160px，星弹标记 `sourceEnemy: "gemini_twin"`。
 3. **三大 Boss 新技能升级**：
    - **W4 暴走女王 Grok**（`GrokSkillsDef`）：`hp / maxHp <= 0.55` 置 `grokEnraged = true` 并发 `grok_enraged`（永久生效）。狂暴后每次冲锋落点不直接 `rest`，以 `0.65s` 红线发动第 2 段折返冲锋（`dashChainLeft`、`bossSkill: "grok_dash2"`），两冲后 `rest 0.9s`。隔次冲锋（狂暴后每轮二冲结尾）原地发动战斧重砸（`bossSkill: "grok_slam"`，`TelegraphState` 设 `kind: "grok_slam", shape: "circle", width: 270` 预警 `0.80s`），落地发 `boss_skill_triggered`，近身 `18` 伤并放射 `6`（狂暴 `8`）颗慢速 `enemy_orb`（`sourceEnemy: "grok_elite"`，速 `195`、伤 `12`）。狂暴追击满 `1.6s` 时发飞斧三连弧弹（`bossSkill: "grok_wave"`，`3` 颗 `r = 12`、张角 `50°`、速 `240`、伤 `15`）。
    - **W6 黑心双子 Gemini**（`GeminiSkillsDef`）：单只血量由 `2400` 回调至 **`3600`**（过渡期假引擎先行采用 `3600`，玩法合入后统一校验）。成神期分工：0 号（金）射 7 颗扇形，1 号（紫）每 `1.6s` 射 6 向旋转星环（每轮 `ringRotationStep` 偏转 `+30°`）；仅剩 1 只回退 5 星扇形。成神 `t = 2.5s` 强制星雷换位：预警 `0.95s`，换位沿线生成 `4` 颗 `GameState.starMines: StarMineState[]`（`0.5s` 后沿连线两侧法线各射 1 颗 `enemy_star`，速 `185`、伤 `14`，发 `star_mine_detonated`）。成神 `t = 4.0s` 触发陨星点名：`3` 个 `TelegraphState(kind: "twin_meteor", shape: "circle", width: 136)` 预警 `0.95s` 后落地 `16` 伤并发 `boss_skill_triggered`。
@@ -271,8 +273,31 @@ game/
      - 合规审查扫射：P1 每 `2` 轮 / P2 每轮触发，先放 `TelegraphState(kind: "gpt_audit_beam", sweepAngleRad: ±70°)` 预警 `0.95s`，随后在 `GameState.beams: BeamState[]` 写入扫射光束匀速扫过 `70°`（`1.1s`、长 `520px`、伤 `16`，冲刺无敌与护盾可挡，Boss 死亡或 `wave_sweep` 立即清空）。
      - 二阶段护卫召唤与 `v_clamp` 阵型：P2 切态瞬间及每 `14s` 刷 `2` 只带常规 `0.8s` 预警的护卫（1 `ad_turret` + 1 `fat_slime`，受 `maxAliveEnemies` 限制）并发 `boss_skill_triggered(skill: "gpt_summon")`; `WallFormation` 新增 `"v_clamp"`（V 字夹角墙），P2 按 `shield → intercept → v_clamp` 轮换。
 4. **快照节流突破与第 5 批大地图预留**：
-   - `app/driver.ts` 新增对 `emp_triggered`、`combat_drop_collected`、`shield_blocked`、`grok_enraged`、`boss_skill_warned`、`boss_skill_triggered`、`obstacle_charge_started` 的 15 Hz 突破刷新。
+   - `app/driver.ts` 新增对 `emp_triggered`、`combat_drop_collected`、`shield_blocked`、`grok_enraged`、`boss_skill_warned`、`boss_skill_triggered`、`obstacle_charge_started` 的 15 Hz 突破刷新。护卫红叉全部消失当帧也刷新一次，让剩余墙充能提示立即接替。
    - **第 5 批（`3000 × 1900`）预留**：本批保持 `ARENA_WIDTH = 1800 / ARENA_HEIGHT = 1140` 不变；已在 `BossCatchUp` 预留可选 `speedPlayerMul`，且 `combatDrops` 与 `pickups` 独立分表，第 5 批接入小地图与动态追击时无需破坏本批接口。
+
+### v7 大地图与轻量雷达（第 5 批）
+
+按[扩图方案第 4 节](../design/2026-12-28-v02-pickup-boss-map-plan.md)和[第 5 批任务单](../tasks/v02-batch5.md)实施。v7 覆盖旧地图尺寸、选点、追击与远离处理。其余技能、结算和存档沿用 v6。新字段可选仅用于兼容旧内容和测试夹具，正式八波与第 5 批假场景须提供地图快照。
+
+#### 坐标、区域与 POI
+
+- 全部坐标以左上为原点，向右、向下为正，单位为逻辑像素。地图 3000×1900，开波中心 (1500,950)，WALKABLE 闭区间 [52,2948]×[68,1852]。镜头仍为 1200×760，中心 [600,2400]×[380,1520]。开波重置镜头，跟随沿用 24 / 60 / 0.1s，按真实玩家位置再夹一次偏差。黑边与震屏不参与 toArena。视野框 1080×640，触边整体平移。
+- 正式画布工厂 createRenderer(arenaMap?: ArenaMapDef) 在挂载前接收本局只读地图配置。完整及单波入口传当前内容表的 arenaMap，假场景传 previewMap；旧表可省略参数。RenderFrame 不重复传静态地图。
+- 游戏表提供 GameContent.arenaMap，含 hub、pois、nodeInset=180、poiMinDist=420、poiMaxDist=850、spawnLead=100、recycleDistance=1100、recycleTicks=180。hub 闭矩形优先，其余点按 x<1500 为西、y<950 为北分翼。中线等号归东、南。九点顺序及建议坐标见任务单，id 独立于展示名，未来事件按 id 绑定。
+- 节点安全区由 WALKABLE 四边内缩 nodeInset，得 [232,2768]×[248,1672]。优先从安全区内、异区、距玩家 420..850（含端点）、离实体墙中心线 ≥160 的 POI 按表顺序筛选，非空用 spawn 流一次等概率选取，空集再走原有 12 点回退。所有候选被墙拒绝时下步重试，禁止强放。区域与 POI 无碰撞、无额外奖励。
+
+#### 刷怪、追击与回收
+
+- 首次及重选的红叉圆心必须在当前 sightBox ∩ WALKABLE。普通随机候选及 Boss 随机候选，静止用整个交集。普通移动用本步单位朝向 u；冲刺从起步至最后一个实际冲刺步（含 dashTicks 减至 0 的当步）用锁定 dashDir，松键或反向输入均不改变它。贴边仍按主动移动方向裁框，冲刺结束且停步或只有被动击退时不前移。对主动移动的步，每轴裁掉后沿 2×100×abs(u轴) 的宽度，正向提高下界，负向降低上界，使采样框中心沿 u 前移 100。只用于新红叉及压点重选的随机候选；普通豆、限时掉落、压力场景补充物仍使用完整交集。无新增随机抽样，不改开火视野、相机、节点和 GPT 两翼护卫的确定性选点。退路也不能小于 180 距离。
+- spawn_warned 后锁定世界点，不追随视野，移出屏幕也保留。预警 48 tick，创建帧不扣。到期距玩家 <180 才允许重选，保留 id、enemyId 与 summonerId，发 spawn_relocated，重新预警完整 48 tick。恰好 180 可生成。不得静默改点，enemy_spawned 按最后一次预警坐标。沿用波末清理。广告炮台按本步玩家和炮台最终圆心判定，含相互挤开、墙修正和击退。最终出框当步不得发射或报 enemy_fired，每次离框均将不足 18 的余量恢复到 18，更长冷却正常递减至 18，回框从至少 18 开始，前 17 步不可开火，第 18 步最早可开火。
+- 玩家位移和墙修正后、当步刷怪前，仅对已落地非 Boss（含 GPT 两种护卫）按中心距离累计 EnemyState.farTicks，缺省为 0。严格 >1100 加一，≤1100 当步归零。连续第 180 步直接移除，释放共享 maxAliveEnemies=60 的槽位，正常刷怪拍和护卫计时不变。沿用 v6 容量检查（存活实体与红叉共同计数）。不计击杀、不掉落、不发死亡或奖励事件、不补召，不回收 Boss、红叉、既有弹丸。不把回收当作击杀或清波。暂停不累计，压力夹具维持原密度。
+- 三类 Boss 仅在正常追击移动且距玩家 >480 时使用 max(240, 玩家当前常规步速×1.15)，对应 catchUp.distance / speed / speedPlayerMul。基础步速计入局内外移速加成，不取整，不乘冲刺、击退或 Grok 狂暴倍率。≤480 走原行动表，换位、突进、前摇、休息和双子歇菜均保留原规则。
+
+#### 小地图
+
+- HudView.minimap 只含 width、height、hub、zone、player、bosses、node、drops。每次按值复制，世界点不做镜头偏移或插值。仅存活 Boss（id、enemyId、bossIndex），节点含 warning/active、无节点为 null，限时战斗掉落带 id 和 kind，消失即从下次快照移除。禁止复制完整实体、红叉、普通敌人、金币经验豆或全表。
+- UI 沿用现有快照节流。沿用 156×100 逻辑坐标系，等比适配右侧留白；窄屏缩小并降低底色不透明度。按 x/width、y/height 投影，边缘点按半径内收，分区画 hub 外框及四条止于 hub 的中线。无字段隐藏。仅作指示，不转发点击或改变输入。正式画布继续独立绘制屏外 Boss 和节点方向，地图不取代箭头。
 
 ## 6. 变更办法
 
@@ -284,6 +309,7 @@ game/
 
 | 版本 | 日期 | 内容 |
 | --- | --- | --- |
+| **v7** | 2026-12-28 | 扩图与五区 POI、minimap、刷怪前移、锁点和远离回收、动态追击。 |
 | **v6** | 2026-12-28 | 第 4 批拾取 A+D（算力充能 EMP + 3 种限时战斗掉落 + 单层护盾）与三大 Boss 技能升级（Grok 二连冲/重砸/飞斧、Gemini 3600 血量回调/金紫分工/星雷换位/陨星、GPT 墙爆/审查扫射/护卫召唤/V 字墙）；预留第 5 批 `BossCatchUp.speedPlayerMul` 与独立 `combatDrops`。 |
 | **v5** | 2026-12-28 | 八波、GPT 两阶段、胶囊墙、事件及结算。 |
 | **v4.1** | 2026-12-28 | 改造操作异步返回，新增冲突态、代次保护和本局结算状态，成功音由 app 发送。 |
@@ -328,3 +354,27 @@ v1 时的 6 条临时口径已由主策写进 [Spec](../superpowers/specs/2026-1
 | 4 | 玩家无敌时碰到敌方弹丸 | 4.3 | 第 4 节「玩家受伤取哪一次」 | 否 |
 | 5 | 敌方弹丸能飞多远 | 5.5 敌人细则 | `maxTravel: null` | 否 |
 | 6 | 红色射线爆破的小数 | 5.2 | `explosion.damageRatio` | 否 |
+
+## v8 武器协同增量
+
+[六槽分靶与四阶武器表](../design/2026-12-28-b6-weapons.md) 覆盖前文冲突处。v7 存量数据和旧事件可继续读取。新增可选字段用于分批接入，正式 v8 生产者按下列语义提供。武器 tier=4 显示橙，升级卡、价格与存档版本不变。
+
+### 配置与快照
+
+- `GameContent.weaponCoordination` 由应用注入，玩法层不得反向导入 data。塔半径 `turretRadius ?? 14` 仅选址用。角步为 360° / turretCandidates。成功才转一格，按槽独立累计，旧塔被替换前先虚拟移除；全堵保留原塔且不播部署。放置序号、组起点和轮换记录每局私有、逐波清除。草案固定间隔、固定轮换时长和槽角字段停用。
+- 武器每阶 `pattern.lanes` 是同轮有序弹道数组。世界 +x 向右、+y 向下，角度顺时针为正，offset 沿主方向法线 (-sin, cos)，单位 px。蓝塔仅一发，按塔记录左右交替。分叉参数在 `pattern.branch`，橙束使用既有 explosion。damage 是单发或主束基础伤害。
+- `SlotView` 和武器 `CardView` 共用 `form` 与 `nextForm`，由引擎产生独立快照。label 是形态名，description 给出单发伤害×数量、间隔和命中规则，回旋分程、射线分主副伤或爆破、塔分部署与射击。射线 projectileCount=0 仅说明无弹体，禁止显示“0 发”。满阶不提供 nextForm，道具两字段均缺省。UI 避免与 statLines 重复，旧版缺字段沿用旧布局。合并成功后以新槽快照为准，商店和 HUD 不推算收益或实伤。
+- `GameState.weaponMounts` 按占用槽号升序，给出实际世界挂点、槽号、品阶及可选后坐量。整圈随逻辑 tick 转动，暂停冻结；挂点与玩家逻辑中心间可画短闪，无判定。蓝水炮偏移之外以玩家中心为原点，塔弹从塔心或实际偏移出发。不得延长射程、穿墙移位或用装饰弹模拟弹数。
+
+### 轮次与事件
+
+- 局内正整数 volleyId 逐轮递增，四类槽、部署和所有塔射击共用，不按槽或波重置。事件无 runId，消费者按最后一个 run_started.runId 划分命名空间。一次成功触发仅一个 weapon_fired，落塔也算；每座塔每轮仅一个 turret_fired。二者均携带 `volley`，部署与塔射击均写 turretId。放置的顶层 x/y 和 targetX/Y 同为实际塔位，targetId=null，shots 仅一条 deploy。塔射击与部署即便同 tick 也有各自轮号。
+- `volley.tick` 取发射逻辑步，slot 为实际 0..5 槽号，targetId 为主靶。shots 按实际生成顺序从 shotIndex=0 连续编号，记录发射时世界坐标、初速度、实际锁定目标与瞄准点。projectileId 对应真实弹体，nominalDeg 用于回旋翼符号。射线 shots[0] 为主束，蓝紫分叉同为 ray，x/y 为主束命中点，targetId 和 targetX/Y 为每支真实终点，无目标不发空支。射线与部署速度为零。橙爆破保留 explosion 事件，不额外生成分叉。
+- `ProjectileState.shot` 与 enemy_hit、enemy_immune、obstacle_hit、explosion 的 shot 按 slot / volleyId / shotIndex 关联，塔弹另带 turretId。主束先命中、再分叉或爆破。橙爆破沿用主束编号，分叉各自编号。回旋去回与穿透保留该弹身份，不能据此吞掉多次合法命中。暴击逐粒独立锁定，回旋整趟复用，副伤按主束暴击后取整值乘比例再取整，各目标独立应用免疫与易伤。EMP、电容不带武器身份。
+- 瞬时事件不可持有活动实体引用。driver 按步拼接，空帧不重送，补帧不按槽折叠，成功重开清空上一局待交付队列和时间余量。暂停、波末和重开停止排队音效；同武器 50 ms 内主音最多两层，不按弹数触发。依 runId 与 volleyId 去重，不按回调次数计时。渲染使用状态绘制在途实体，仅按事件做发射闪光与射线，不补造已经消失的弹；不提高 HUD 刷新率。
+
+### 选靶与时序
+
+每组按最小实际槽号给首发基准延迟，组内有靶才以最短当前周期 Tmin 按 floor(j×Tmin/n) 起步。全组无靶且都就绪才取消相位，再见靶不重付组首延迟。以后按槽独立冷却，塔部署免攻速，无需敌人。部署先后按槽号，塔开火按塔 ID。仅在就绪且有靶时发射，不积攒。
+
+先按槽选主靶，再按塔 ID 选主靶，最后分侧弹。距离或射线高血量排序，出场号破平；优先可伤、未饱和、未被同组或当步占用的目标，不足允许重复，全部饱和仍按原排序，只有一个可伤目标时全部射向它。侧翼角窗和单靶收束见设计 §2。每种武器轮换至组员都出手或最短周期届满，删除死亡和离开射程的记录。轮换与混装预估独立。预估按首碰非暴击取整值，蓝水炮预扣两粒，弹体携带 estimate 至首碰敌或墙、靶死亡、弹体销毁或到达 expiresTick。瞬时射线改读实际 HP，副伤、回程和后续穿透不预扣。选靶不抽随机数，不改变 HP。回旋出程横移不改变轴向行程，折返清空逐段命中集合，回程直追当前玩家。严禁以弹数直接扣血。

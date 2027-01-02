@@ -1,5 +1,7 @@
 import { Container, Sprite, Texture, TilingSprite } from "pixi.js";
 import { ARENA_HEIGHT, ARENA_WIDTH, WALKABLE, type RenderFrame } from "../contract/types";
+import { Districts } from "./districts";
+import { previewAnchors, type MapArt } from "./mapLayout";
 import { tryLoad } from "./assets";
 import type { Camera } from "./camera";
 
@@ -43,20 +45,22 @@ export const ORB_RADIUS = 7;
 export const orbScale = (radius: number) => radius / ORB_RADIUS;
 
 /** 水纹：在可走区里的横向、纵向位置和宽度。任何一屏里都有五六片。 */
-const patches = [
-  [0.1, 0.12, 272], [0.31, 0.2, 330], [0.55, 0.1, 260], [0.78, 0.19, 310], [0.94, 0.37, 240],
-  [0.15, 0.45, 345], [0.42, 0.52, 295], [0.66, 0.42, 335], [0.86, 0.63, 300],
-  [0.08, 0.78, 250], [0.29, 0.86, 320], [0.53, 0.82, 345], [0.74, 0.9, 270],
-] as const;
+const patches = Array.from({ length: 32 }, (_, i) => [
+  (i % 8 + 0.5 + 0.25 * Math.sin(1.7 * i)) / 8,
+  (Math.floor(i / 8) + 0.5 + 0.26 * Math.cos(2.3 * i)) / 4,
+  240 + (i * 37) % 110,
+] as const);
 
 export class Aquarium extends Container {
   private time = 0;
   private runId = -1;
   private readonly ripples: Sprite[];
   /** 只画屏幕附近的地标和墙。 */
-  private readonly pieces: { sprite: Sprite; x: number; y: number; reach: number }[] = [];
+  private readonly pieces: { sprite: Sprite; x: number; y: number; reach: number; vertical: number }[] = [];
 
-  constructor({ layout, textures }: AquariumArt) {
+  private readonly districts?: Districts;
+
+  constructor({ layout, textures }: AquariumArt, map: MapArt = previewAnchors) {
     super();
     const { minX, minY, maxX, maxY } = WALKABLE;
     const plain = (tint: number, x: number, y: number, w: number, h: number) => {
@@ -71,6 +75,7 @@ export class Aquarium extends Container {
       floor.position.set(minX, minY);
     } else plain(PLAIN_FLOOR, minX, minY, maxX - minX, maxY - minY);
 
+    if (textures.siteLight) this.districts = this.addChild(new Districts(map, textures.siteLight));
     const place = (name: string, x: number, y: number, w: number, h: number, alpha = 1) => {
       const texture = textures[name];
       if (!texture) return;
@@ -79,7 +84,7 @@ export class Aquarium extends Container {
       sprite.position.set(x, y);
       sprite.setSize(w, h);
       sprite.alpha = alpha;
-      this.pieces.push({ sprite, x, y, reach: Math.max(w, h) / 2 + BLEED });
+      this.pieces.push({ sprite, x, y, reach: w / 2 + BLEED, vertical: h / 2 + BLEED });
     };
     for (const mark of layout?.marks ?? []) place(...mark);
 
@@ -99,7 +104,8 @@ export class Aquarium extends Container {
     { state, events, deltaMs }: Pick<RenderFrame, "events" | "deltaMs"> & { state: Pick<RenderFrame["state"], "phase" | "runId"> },
     camera: Camera,
   ) {
-    for (const { sprite, x, y, reach } of this.pieces) sprite.visible = camera.sees(x, y, reach);
+    this.districts?.cullSites(camera);
+    for (const { sprite, x, y, reach, vertical } of this.pieces) sprite.visible = camera.sees(x, y, reach, vertical);
     if (state.runId !== this.runId || events.some((e) => e.type === "run_started")) {
       this.runId = state.runId;
       this.time = 0;
@@ -117,7 +123,7 @@ export class Aquarium extends Container {
       s.position.set(minX + u * (maxX - minX) + 15 * Math.sin(phase), minY + v * (maxY - minY) + 7 * Math.cos(phase * 0.76));
       s.rotation = 0.11 * Math.sin(phase * 0.51);
       s.alpha = 0.049 + 0.023 * Math.cos(phase);
-      s.visible = !camera || camera.sees(s.x, s.y, w / 2);
+      s.visible = !camera || camera.sees(s.x, s.y, w * 0.54 + BLEED, w * 0.26 + BLEED);
     });
   }
 }

@@ -1,6 +1,7 @@
 /** 假引擎的数据节点占点（KOTH）与算力超频 Buff 模拟，按 v0.2.0 设计案第 3.1 节与契约 v3。 */
 import type { GameEvent, Rect } from "../../contract/types";
-import { TICKS_PER_SECOND } from "../../contract/types";
+import { previewMap, zoneAt } from "./arena";
+import { TICKS_PER_SECOND, WALKABLE } from "../../contract/types";
 import type { Battle } from "./battle";
 import { wallDistance } from "./walls";
 import { addPickup, clampToArena, dist, type Point } from "./geometry";
@@ -16,7 +17,11 @@ export const NODE_OVERCLOCK_DMG_PCT = 25;
 export const NODE_OVERCLOCK_SPD_PCT = 25;
 export const NODE_RESPAWN_TICKS = Math.round(3.0 * TICKS_PER_SECOND);
 
-const NODE_SAFE_ZONE: Readonly<Rect> = { minX: 220, minY: 220, maxX: 1580, maxY: 940 };
+const inset = previewMap.nodeInset;
+const NODE_SAFE_ZONE: Readonly<Rect> = {
+  minX: WALKABLE.minX + inset, maxX: WALKABLE.maxX - inset,
+  minY: WALKABLE.minY + inset, maxY: WALKABLE.maxY - inset,
+};
 const NODE_CANDIDATES = 12;
 const NODE_DIST_MIN = 320;
 const NODE_DIST_MAX = 620;
@@ -28,10 +33,21 @@ const NODE_HEAL_RATIO = 0.2;
 const NODE_BASE_GOLD: readonly number[] = [0, 0, 25, 35, 45, 50, 55, 65, 70];
 const MILESTONES = [25, 50, 75] as const;
 
-/** 在安全区采样 12 个候选点：优先选距玩家 320..620px 的首个点，否则取离 450px 最近者 */
+/** 异区 POI 不可用时在安全区采样 12 个候选点：优先选距玩家 320..620px 的首个点，否则取离 450px 最近者 */
 export function pickNodePoint(battle: Battle): Point | null {
   const { player } = battle.state;
   const { minX, minY, maxX, maxY } = NODE_SAFE_ZONE;
+  const zone = zoneAt(player);
+  const candidates = previewMap.pois.filter(p => {
+    const d = dist(p, player);
+    return zoneAt(p) !== zone && d >= previewMap.poiMinDist && d <= previewMap.poiMaxDist &&
+      p.x >= minX && p.x <= maxX && p.y >= minY && p.y <= maxY &&
+      !battle.state.obstacles?.some(w => wallDistance(p, w) < 160);
+  });
+  if (candidates.length) {
+    const { x, y } = candidates[Math.floor(battle.random() * candidates.length)]!;
+    return { x, y };
+  }
   let fallback: Point | null = null;
   let bestDelta = Infinity;
   for (let i = 0; i < NODE_CANDIDATES; i++) {

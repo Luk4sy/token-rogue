@@ -26,6 +26,7 @@ export class Queen {
   readonly view = new Container();
   /** 真实判定圈，和预警边界线同一层。 */
   readonly ring = new Graphics();
+  readonly rage = new Graphics();
   /** 斧头和王冠的碎片、火花。 */
   readonly bits: Pieces;
   readonly rig: GrokRig;
@@ -53,7 +54,7 @@ export class Queen {
   ) {
     this.bits = new Pieces(grok, 32);
     this.rig = new GrokRig(grok);
-    this.view.addChild(this.rig.view);
+    this.view.addChild(this.rage, this.rig.view);
     this.view.visible = this.ring.visible = false;
   }
 
@@ -90,6 +91,7 @@ export class Queen {
     const { rig } = this;
     const news = events.slice(start + 1);
     const e = state.enemies.find((v) => v.enemyId === "grok_elite");
+    this.rage.clear();
     if (e) {
       const x = e.prevX + (e.x - e.prevX) * alpha,
         y = e.prevY + (e.y - e.prevY) * alpha;
@@ -101,8 +103,20 @@ export class Queen {
       }
       this.live = e;
       if (news.some((v) => v.type === "enemy_hit" && v.id === e.id)) rig.hit();
+      if (news.some(v => v.type === "boss_skill_triggered" && v.ownerId === e.id && v.skill === "grok_wave"))
+        rig.throwAxe();
       const crossed = rig.update(e, x, y, dt, playerX);
-      this.act(e, x, y, dt);
+      if (e.grokEnraged) {
+        // 狂暴与半血破损独立。暗酒红焰沿轮廓向上，避开实心敌弹的亮红。
+        for (const side of [-1,1]) for (let i=0;i<4;i++) {
+          const t = (rig.clock/520+i/4)%1;
+          const ax=x+side*(46+8*Math.sin(t*5)), ay=y+31-94*t;
+          this.rage.poly([ax,ay,ax+side*18,ay-38,ax+side*16,ay-8,ax+side*7,ay+7])
+            .fill({color:0xbe1e42,alpha:0.85*(1-t)});
+        }
+      }
+      const slammed = news.some(v => v.type === "boss_skill_triggered" && v.ownerId === e.id && v.skill === "grok_slam");
+      this.act(e, x, y, dt, slammed);
       if (crossed) this.shatter();
       if (rig.half) this.sparkle(dt);
     } else if (this.live) {
@@ -138,15 +152,19 @@ export class Queen {
   }
 
   /** 跟着动作走的水花。 */
-  private act(e: DeepReadonly<EnemyState>, x: number, y: number, dt: number) {
+  private act(e: DeepReadonly<EnemyState>, x: number, y: number, dt: number, slammed: boolean) {
     const { fx, rig } = this;
+    if (slammed) {
+      fx?.slam(x, y, this.dirX);
+      this.slammed = true;
+    }
     if (e.action !== this.action) {
       if (e.action === "dash") {
         this.walls = 0;
         this.startX = x;
         this.startY = y;
       }
-      if (e.action === "rest") {
+      if (e.action === "rest" && !slammed) {
         const { x: ax, y: ay } = rig.edge;
         fx?.slam(ax, ay + 10, this.dirX);
         this.slammed = this.action === "dash";
@@ -158,7 +176,7 @@ export class Queen {
       this.dirX = e.dirX;
       this.dirY = e.dirY;
     }
-    if (e.action === "aim") {
+    if (e.action === "aim" && e.bossSkill !== "grok_slam") {
       this.scrapeMs -= dt;
       if (this.scrapeMs <= 0) {
         this.scrapeMs += SCRAPE_MS;

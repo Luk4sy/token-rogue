@@ -50,11 +50,12 @@ test.each([true, false])(
   "固定采满十二点，按首选区间或最近理想距离选点，存在合格点 %s",
   (preferred) => {
     const { c, s, p, g, advance } = setup(4);
+    c.arenaMap!.pois = [];
     if (!preferred) c.rules.dataNode!.spawnDistMin = 10000;
     const rng = { ...s.rng };
     const points = Array.from({ length: 12 }, () => {
-      const x = 220 + random(rng, "spawn") * 1360,
-        y = 220 + random(rng, "spawn") * 720;
+      const x = 232 + random(rng, "spawn") * 2536,
+        y = 248 + random(rng, "spawn") * 1424;
       return { x, y, d: Math.hypot(p.x - x, p.y - y) };
     });
     const good = points.find((q) => q.d >= 320 && q.d <= 620);
@@ -96,9 +97,9 @@ test("冲刺到边界计入，离开仅通知一次，宽限后每 tick 减四�
   const { s, p, g, advance } = setup();
   advance(570);
   const n = s.dataNode!;
-  n.x = 900;
-  n.y = 570;
-  p.x = 1015;
+  n.x = p.x;
+  n.y = p.y;
+  p.x += n.radius;
   advance(75);
   expect(n.progress).toBe(0.25);
   p.x += 0.01;
@@ -175,4 +176,103 @@ test("波末清除节点与超频", () => {
   expect(s.phase).toBe("wave_sweep");
   expect(s.dataNode).toBeNull();
   expect([p.overclockTicks, p.overclockTotal]).toEqual([0, 0]);
+});
+
+test("按配置顺序筛选异区九点，中心开局只消费一次 spawn 流，地图只复制节点位置与阶段", () => {
+  const { s, c, g, advance } = setup();
+  const map = c.arenaMap!;
+  expect(map.pois.map((q) => q.id)).toEqual([
+    "hub",
+    "nw",
+    "ne",
+    "sw",
+    "se",
+    "north",
+    "south",
+    "west",
+    "east",
+  ]);
+  const rng = { ...s.rng };
+  const { x, y } = map.pois[1 + Math.floor(random(rng, "spawn") * 8)]!;
+  advance(480);
+  expect(s.rng).toEqual(rng);
+  expect(s.dataNode).toMatchObject({ x, y });
+  const old = g.getUiSnapshot().hud.minimap!;
+  expect(old.node).toEqual({ x, y, id: s.dataNode!.id, state: "warning" });
+  advance(90);
+  expect(old.node!.state).toBe("warning");
+  expect(g.getUiSnapshot().hud.minimap!.node!.state).toBe("active");
+  advance(1320);
+  expect(g.getUiSnapshot().hud.minimap!.node).toBeNull();
+});
+
+test.each([420, 850])(
+  "POI 距离 %i 含端点，墙距 160 可用，先排同区和贴墙点",
+  (d) => {
+    const { s, c, advance } = setup();
+    const x = 1500 + d;
+    c.arenaMap!.pois = [
+      { id: "ok", name: "端点", x, y: 950 },
+      { id: "same", name: "同区", x: 1900, y: 1250 },
+      { id: "blocked", name: "贴墙", x: x + 1, y: 950 },
+    ];
+    s.obstacles = [
+      {
+        id: 42,
+        ownerId: 41,
+        x1: x + 160,
+        x2: x + 160,
+        y1: 850,
+        y2: 1050,
+        hp: 650,
+        maxHp: 650,
+        radius: 14,
+        ticksTotal: 600,
+        ticksLeft: 600,
+      },
+    ];
+    advance(480);
+    expect(s.dataNode).toMatchObject({ x, y: 950 });
+  },
+);
+
+test("全拒时下一帧重试，仍只产生一个节点", () => {
+  const { s, c, advance } = setup();
+  c.enemies.gpt_boss.wall.nodeClearance = 4000;
+  s.obstacles = [
+    {
+      id: 42,
+      ownerId: 41,
+      x1: 600,
+      x2: 600,
+      y1: 850,
+      y2: 1050,
+      hp: 650,
+      maxHp: 650,
+      radius: 14,
+      ticksTotal: 481,
+      ticksLeft: 481,
+    },
+  ];
+  advance(480);
+  expect(s.dataNode).toBeNull();
+  expect(advance(1).map((e) => e.type)).toContain("node_warned");
+  expect(advance(1450).some((e) => e.type === "node_warned")).toBe(false);
+});
+
+test("四角无异区候选时回退到动态内缩区", () => {
+  for (const x of [52, 2948])
+    for (const y of [68, 1852]) {
+      const { s, c, p, advance } = setup();
+      c.arenaMap!.nodeInset = 250;
+      Object.assign(p, { x, y });
+      const rng = { ...s.rng };
+      for (let i = 0; i < 24; i++) random(rng, "spawn");
+      advance(480);
+      expect(s.rng).toEqual(rng);
+      expect(s.dataNode!.x).toBeGreaterThanOrEqual(302);
+      expect(s.dataNode!.x).toBeLessThanOrEqual(2698);
+      expect(s.dataNode!.y).toBeGreaterThanOrEqual(318);
+      expect(s.dataNode!.y).toBeLessThanOrEqual(1602);
+    }
 });

@@ -196,11 +196,13 @@ describe("杂兵离场", () => {
     expect(mobs.fx.view.children).toHaveLength(MAX_PIECES);
   });
 
-  it("没有击杀事件就消失的，原地淡出一次后归还", () => {
+  it.each(["playing", "wave_sweep"])("%s 无击杀离场，只有清波才淡出", (phase) => {
     const { mobs, state, show } = world([enemy(1, "popup_bug")]);
     show(16);
     state.enemies = [];
+    state.phase = phase;
     show(16);
+    expect(mobs.view.children[0]!.visible).toBe(phase === "wave_sweep");
     expect(mobs.live.size).toBe(0);
     expect(mobs.fx.active.some((p) => p.sprite.texture.frame.y === data.parts.burst.top)).toBe(false);
     for (let i = 0; i < 40; i++) show(16);

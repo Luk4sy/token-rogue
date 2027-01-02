@@ -1,11 +1,12 @@
 /** 简化战斗的主循环：只求画面和声音的素材齐全、像真的，不保证数值和规则与真引擎一致。 */
 import type {
-  BossId, EnemyId, GameEvent, GameState, InputFrame, WaveClearReason,
+  BossId, EnemyId, GameEvent, GameState, InputFrame, Rect, WaveClearReason,
 } from "../../contract/types";
 import { ARENA_HEIGHT, ARENA_WIDTH } from "../../contract/types";
+import { moveSpeed, previewMap } from "./arena";
 import { stepDataNode } from "./dataNode";
-import { addEnemy, cleanTelegraphs, isBoss, stepEnemies } from "./enemies";
-import { addPickup, clampToArena, dist, DT, farPoint, farthestPoint, type Point } from "./geometry";
+import { addEnemy, cleanTelegraphs, isBoss, stepEnemies, stepTurretFire } from "./enemies";
+import { addPickup, clampToArena, dist, DT, farPoint, farthestPoint, spawnBox, type Point } from "./geometry";
 import { detonateWall } from "./gpt";
 import {
   addCombatDrop, addEmpCharge, clearCombatDropsForSweep, effectivePickupRadius, stepCombatDrops, syncEmpMeta,
@@ -13,7 +14,8 @@ import {
 import { addShot, hurtPlayer, moveProjectiles, stepStress } from "./projectiles";
 import { DASH_COOLDOWN_TICKS } from "./snapshot";
 import { removeWall, resolveWalls } from "./walls";
-import { fireWeapons, stepTurrets } from "./weapons";
+import type { Coordination } from "./targeting";
+import { fireWeapons } from "./weapons";
 
 const MARKER_TICKS = 48;
 const DASH_TICKS = 11;
@@ -29,6 +31,7 @@ export type BattleMode = "normal" | "battle" | "stress";
 /** stress 场景钉住的同屏数量，也是性能验收的口径 */
 export const STRESS = { mobs: 60, bosses: 2, turrets: 10, projectiles: 150, pickups: 200 };
 export interface Battle {
+  coordination?: Coordination;
   state: GameState;
   mode: BattleMode;
   random: () => number;
@@ -83,31 +86,32 @@ function rollMob({ state, mobs, random }: Battle): EnemyId {
 }
 
 /** 换点和 Boss 用：8 个候选里最远的，第二只双子还要避开第一只 */
-function farSpawn(battle: Battle, enemyId: EnemyId, self?: Point): Point {
+function farSpawn(battle: Battle, enemyId: EnemyId, box: Rect, self?: Point): Point {
   const { enemies, spawnMarkers } = battle.state;
   const other = enemyId !== "gemini_twin" ? undefined
     : [...enemies, ...spawnMarkers].find((e) => e !== self && e.enemyId === enemyId);
-  return farthestPoint(battle, other);
+  return farthestPoint(battle, other, box);
 }
 
-export function addMarker(battle: Battle, enemyId: EnemyId, ticksLeft = MARKER_TICKS): GameEvent {
+export function addMarker(battle: Battle, enemyId: EnemyId, ticksLeft = MARKER_TICKS, box = spawnBox(battle.state.player)): GameEvent {
   const { state } = battle;
-  const p = isBoss(enemyId) ? farSpawn(battle, enemyId) : farPoint(battle, 240);
+  const p = isBoss(enemyId) ? farSpawn(battle, enemyId, box) : farPoint(battle, 240, box);
   const id = state.nextEntityId++;
   state.spawnMarkers.push({ id, enemyId, ...p, ticksLeft, ticksTotal: MARKER_TICKS });
   return { type: "spawn_warned", markerId: id, enemyId, ...p };
 }
-export function warnBoss(battle: Battle, enemyId: BossId): GameEvent[] {
+export function warnBoss(battle: Battle, enemyId: BossId, box = spawnBox(battle.state.player)): GameEvent[] {
   const { wave } = battle.state;
   wave.bossesExpected = enemyId === "gemini_twin" ? 2 : 1;
   wave.bossesSpawned = 0;
-  return Array.from({ length: wave.bossesExpected }, () => addMarker(battle, enemyId));
+  return Array.from({ length: wave.bossesExpected }, () => addMarker(battle, enemyId, MARKER_TICKS, box));
 }
 
 /** 进入吸豆：与契约第 2 节一致，清空一切敌方与友方的战斗实体 */
 export function beginSweep({ state }: Battle, reason: WaveClearReason): GameEvent[] {
   state.player.hp = Math.max(1, state.player.hp);
   state.phase = "wave_sweep";
+  state.weaponMounts = [];
   state.wave.sweepTicksLeft = SWEEP_TICKS;
   state.wave.clearReason = reason;
   const broken: GameEvent[] = [];
@@ -123,6 +127,8 @@ export function beginSweep({ state }: Battle, reason: WaveClearReason): GameEven
   state.dataNode = null;
   state.player.overclockTicks = 0;
   state.player.overclockTotal = 0;
+  state.player.shieldTicks = 0;
+  state.player.shieldTotal = 0;
   state.player.empCharge = 0;
   state.player.empCooldownTicks = 0;
   state.player.empCooldownTotal = 0;
@@ -179,31 +185,53 @@ export function stepPlaying(battle: Battle, input: InputFrame): GameEvent[] {
   const dashing = state.player.dashTicks > 0 || (input.dash && state.player.dashCooldownTicks <= 1);
   movePlayer(state, input, events);
   resolveWalls(state, events, dashing);
+  // 玩家本步位移后、刷怪前计时。只释放已有实体，不走死亡、掉落或补召流程。
+  if (mode !== "stress") {
+    state.enemies = state.enemies.filter(e => {
+      if (isBoss(e.enemyId)) return true;
+      e.farTicks = dist(e, state.player) > previewMap.recycleDistance ? (e.farTicks ?? 0) + 1 : 0;
+      return e.farTicks < previewMap.recycleTicks;
+    });
+  }
   stepDataNode(battle, events);
   const firstNewId = state.nextEntityId;
-  stepMarkers(battle, events);
+  // dashTicks 在 movePlayer 内递减，末步和贴边冲刺仍使用本步锁定方向。
+  const box = spawnBox(state.player, dashing);
+  stepMarkers(battle, events, box);
   if (battle.bossAwayTicks !== null) stepBossAway(battle, battle.bossAwayTicks - 1);
+  stepBeams(battle);
   stepEnemies(battle, events, firstNewId);
   stepStarMines(battle, events);
-  stepBeams(battle);
   resolveWalls(state, events, false);
   if (mode === "stress") {
     stepStress(battle, events);
   } else {
     fireWeapons(battle, events);
-    stepTurrets(battle, events);
     moveProjectiles(battle, events);
   }
   state.enemies = state.enemies.filter((e) => e.hp > 0);
   const { wave } = state;
+  hurtPlayer(battle, events);
+  const dropCount = state.combatDrops?.length ?? 0;
+  stepPickups(battle, events, false);
+  stepCombatDrops(battle, events, dropCount);
+  state.enemies = state.enemies.filter((e) => e.hp > 0);
+  if (mode !== "stress") {
+    stepTurretFire(battle, events);
+    for (const p of state.projectiles) {
+      if (p.estimate && !state.enemies.some(e => e.id === p.estimate!.targetId)) delete p.estimate;
+    }
+  }
+  cleanTelegraphs(state);
   const bossesDead = wave.bossesExpected > 0 && wave.bossesSpawned === wave.bossesExpected &&
     !state.enemies.some((e) => isBoss(e.enemyId));
   const finalKill = bossesDead && wave.wave === 8;
-  hurtPlayer(battle, events, mode === "normal" && (finalKill || wave.ticksLeft <= 0));
-  cleanTelegraphs(state);
-  stepPickups(battle, events, false);
-  stepCombatDrops(battle, events);
-  state.enemies = state.enemies.filter((e) => e.hp > 0);
+  if (mode === "normal" && (finalKill || wave.ticksLeft <= 0) && state.player.hp === 0) {
+    state.player.hp = 1;
+    state.stats.killedBy = null;
+    const hit = events.find(e => e.type === "player_hit");
+    if (hit) hit.hp = 1;
+  }
   if (battle.dropLoop && ++battle.dropLoopTicks >= 240) {
     battle.dropLoopTicks = 0;
     const kinds = ["drop_heal", "drop_shield", "drop_bomb"] as const;
@@ -225,7 +253,7 @@ export function stepPlaying(battle: Battle, input: InputFrame): GameEvent[] {
       wave.bossesExpected = 0;
       battle.bossReturnTicks = BOSS_RETURN_TICKS;
     } else if (battle.bossReturnTicks > 0 && --battle.bossReturnTicks === 0) {
-      events.push(...warnBoss(battle, battle.bossLoop!));
+      events.push(...warnBoss(battle, battle.bossLoop!, box));
     }
   } else if (finalKill) {
     events.push(...beginSweep(battle, "bosses_dead"));
@@ -271,7 +299,7 @@ function stepBeams(battle: Battle) {
     if (!owner || --beam.ticksLeft <= 0) return false;
     beam.x = owner.x;
     beam.y = owner.y;
-    const progress = 1 - beam.ticksLeft / beam.ticksTotal;
+    const progress = (beam.ticksTotal - beam.ticksLeft) / Math.max(1, beam.ticksTotal - 1);
     beam.angle = beam.startAngle + (beam.endAngle - beam.startAngle) * progress;
     return true;
   });
@@ -324,7 +352,7 @@ function movePlayer(state: GameState, input: InputFrame, events: GameEvent[]) {
     state.stats.dashCount++;
     events.push({ type: "player_dashed", x: p.x, y: p.y, dirX: p.dashDirX, dirY: p.dashDirY });
   }
-  const speed = 220 * (1 + p.stats.moveSpeedPct / 100) * DT;
+  const speed = moveSpeed(p) * DT;
   if (p.dashTicks > 0) {
     p.dashTicks--;
     p.x += p.dashDirX * speed * 2.6;
@@ -341,24 +369,25 @@ function movePlayer(state: GameState, input: InputFrame, events: GameEvent[]) {
   clampToArena(p);
 }
 
-function stepMarkers(battle: Battle, events: GameEvent[]) {
+function stepMarkers(battle: Battle, events: GameEvent[], box: Rect) {
   const { state } = battle;
   const { wave } = state;
+  const priorMarkers = state.spawnMarkers.length;
   const boss = battle.mode === "normal" ? waveBoss(wave.wave) : null;
-  if (boss && wave.ticksTotal - wave.ticksLeft === 60) events.push(...warnBoss(battle, boss));
+  if (boss && wave.ticksTotal - wave.ticksLeft === 60) events.push(...warnBoss(battle, boss, box));
   if (battle.mode !== "stress" && --wave.nextSpawnTicks <= 0) {
     wave.nextSpawnTicks = WAVES[wave.wave - 1]!.interval;
     const lastsLongEnough = battle.mode !== "normal" || wave.ticksLeft > MARKER_TICKS;
     const count = 1 + Math.floor(battle.random() * 2);
     for (let i = 0; i < count && lastsLongEnough &&
       state.enemies.length + state.spawnMarkers.length < battle.maxMobs; i++) {
-      events.push(addMarker(battle, rollMob(battle)));
+      events.push(addMarker(battle, rollMob(battle), MARKER_TICKS, box));
     }
   }
-  state.spawnMarkers = state.spawnMarkers.filter((marker) => {
-    if (--marker.ticksLeft > 0) return true;
+  state.spawnMarkers = state.spawnMarkers.filter((marker, index) => {
+    if (index >= priorMarkers || --marker.ticksLeft > 0) return true;
     if (dist(marker, state.player) < 180) {
-      const { x, y } = farSpawn(battle, marker.enemyId, marker);
+      const { x, y } = farSpawn(battle, marker.enemyId, box, marker);
       const p = { x, y };
       Object.assign(marker, p, { ticksLeft: MARKER_TICKS });
       events.push({ type: "spawn_relocated", markerId: marker.id, ...p });
@@ -375,6 +404,7 @@ function stepPickups(battle: Battle, events: GameEvent[], sweeping: boolean) {
   const p = state.player;
   const range = effectivePickupRadius(state);
   const last = sweeping && state.wave.sweepTicksLeft <= 1;
+  const taken: typeof state.pickups = [];
   state.pickups = state.pickups.filter((pickup) => {
     pickup.prevX = pickup.x;
     pickup.prevY = pickup.y;
@@ -387,6 +417,11 @@ function stepPickups(battle: Battle, events: GameEvent[], sweeping: boolean) {
       pickup.y += (p.y - pickup.y) / d * Math.min(d, speed);
     }
     if (!last && dist(pickup, p) > 28) return true;
+    taken.push(pickup);
+    return false;
+  });
+  // 先移除本帧收取的豆子，再结算。脉冲新掉落保留至下一帧。
+  for (const pickup of taken) {
     events.push({
       type: "pickup_collected", kind: pickup.kind, value: pickup.value, x: pickup.x, y: pickup.y,
     });
@@ -404,6 +439,5 @@ function stepPickups(battle: Battle, events: GameEvent[], sweeping: boolean) {
       }
     }
     if (!sweeping) addEmpCharge(battle, 1, events);
-    return false;
-  });
+  }
 }

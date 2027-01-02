@@ -1,3 +1,4 @@
+import { TIER_COLORS } from "./visualModel";
 import { Container, type Sprite } from "pixi.js";
 import type { Tier } from "../contract/types";
 import type { PartAtlas, TierLook } from "./partAtlas";
@@ -9,11 +10,12 @@ const BUBBLES = [
   { y: -4, size: 0.52 },
 ];
 
-/** 四阶外观：白只有一点水花，蓝加短水尾，紫加长水尾和气泡，红再加金星。四种武器共用，朝 +x 飞。 */
+/** 四阶外观：白只有一点水花，蓝加短水尾，紫加长水尾和气泡，橙再加金星。四种武器共用，朝 +x 飞。 */
 export class Trim {
   readonly behind = new Container();
   readonly front = new Container();
   look: TierLook;
+  private readonly core: Sprite;
   private readonly foam: Sprite;
   private readonly wake: Sprite;
   private readonly bubbles: Sprite[];
@@ -21,18 +23,25 @@ export class Trim {
 
   constructor(private atlas: PartAtlas) {
     this.look = atlas.data.tiers![0]!;
+    this.core = atlas.sprite("star");
+    this.core.tint = TIER_COLORS[3];
+    this.core.scale.set(0.44, 0.28);
     this.foam = atlas.sprite("impact");
     this.wake = atlas.sprite("wake");
     this.bubbles = BUBBLES.map(() => atlas.sprite("bubble"));
     this.stars = [0, 1].map(() => atlas.sprite("star"));
     this.behind.addChild(this.foam, this.wake, ...this.bubbles);
-    this.front.addChild(...this.stars);
+    this.front.addChild(this.core, ...this.stars);
   }
 
   /** 换品阶，并把同一品阶的颜色染到白色剪影上。 */
   wear(tier: Tier, rims: readonly Sprite[]) {
     this.look = this.atlas.data.tiers![tier - 1]!;
-    for (const rim of rims) rim.tint = this.look.tint;
+    const tint = TIER_COLORS[tier - 1]!;
+    for (const rim of rims) rim.tint = tier === 4 ? 0xeafaff : tint;
+    this.wake.tint = tint;
+    this.core.visible = tier === 4;
+    for (const star of this.stars) star.tint = tier === 4 ? tint : 0xffffff;
   }
 
   /** tail 是尾巴离中心的距离，r 是身体半径，flown 是已飞过的距离，水尾随它拉长。 */
@@ -47,7 +56,7 @@ export class Trim {
     this.wake.position.set(-tail, 0);
     this.wake.rotation = 0.05 * Math.sin(clock * 0.023 + seed * 7);
     this.wake.scale.set(
-      0.25 * (wakeLength / 52) * grown * (1 + 0.07 * Math.sin(clock * 0.037 + seed * 4)),
+      0.25 * (Math.min(wakeLength, 29) / 52) * grown * (1 + 0.07 * Math.sin(clock * 0.037 + seed * 4)),
       0.21 * (1 + 0.2 * Math.sin(clock * 0.029 + seed * 6)),
     );
     this.bubbles.forEach((bubble, i) => {

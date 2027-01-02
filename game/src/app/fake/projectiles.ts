@@ -1,6 +1,6 @@
 /** 弹丸、命中与玩家受伤 */
 import type {
-  EnemyId, EnemyState, GameEvent, ProjectileKind, ProjectileState, Rect, Tier, WeaponId,
+  EnemyId, EnemyState, GameEvent, ProjectileKind, ProjectileState, ShotRef, Rect, Tier, WeaponId,
 } from "../../contract/types";
 import { ARENA_HEIGHT, ARENA_WIDTH } from "../../contract/types";
 import { type Battle, KNOCKBACK_TICKS } from "./battle";
@@ -31,7 +31,7 @@ export function addShot(
   let shot: ProjectileState;
   if (kind === "enemy_orb" || kind === "enemy_star") {
     shot = {
-      ...base, ...rest, faction: "enemy", radius: kind === "enemy_orb" ? 7 : 8,
+      ...base, ...rest, faction: "enemy", sourceEnemy: kind === "enemy_star" ? "gemini_twin" : "ad_turret", radius: kind === "enemy_orb" ? 7 : 8,
       damage: kind === "enemy_orb" ? 9 : 12, tier: null, sourceWeapon: null, ticksLeft: FOREVER, hitsLeft: 1,
     };
   } else {
@@ -49,15 +49,15 @@ export function addShot(
 }
 
 export function hitEnemy(
-  battle: Battle, e: EnemyState, damage: number, crit: boolean, weaponId: WeaponId, tier: Tier,
-  events: GameEvent[],
+  battle: Battle, e: EnemyState, damage: number, crit: boolean, weaponId: WeaponId | null, tier: Tier | null,
+  events: GameEvent[], shot?: ShotRef,
 ) {
   const { state, random } = battle;
   const { enemyId, id, x, y } = e;
   if (e.invulnerable) {
-    if ((e.immuneNotifyCooldownTicks ?? 0) <= 0) {
+    if (weaponId && (e.immuneNotifyCooldownTicks ?? 0) <= 0) {
       e.immuneNotifyCooldownTicks = GEMINI_PHASE.immuneCooldown;
-      events.push({ type: "enemy_immune", id, enemyId, x, y, weaponId });
+      events.push({ type: "enemy_immune", ...(shot && { shot }), id, enemyId, x, y, weaponId });
     }
     return;
   }
@@ -65,19 +65,21 @@ export function hitEnemy(
   const finalDamage = mul === 1 ? damage : Math.round(damage * mul);
   const vulnerable = mul > 1;
   e.hp = Math.max(0, e.hp - finalDamage);
-  state.stats.damageByWeapon[weaponId] += finalDamage;
-  events.push({
-    type: "enemy_hit",
-    id,
-    enemyId,
-    x,
-    y,
-    damage: finalDamage,
-    crit,
-    weaponId,
-    tier,
-    ...(vulnerable ? { vulnerable: true } : {}),
-  });
+  if (weaponId && tier) {
+    state.stats.damageByWeapon[weaponId] += finalDamage;
+    events.push({
+      type: "enemy_hit", ...(shot && { shot }),
+      id,
+      enemyId,
+      x,
+      y,
+      damage: finalDamage,
+      crit,
+      weaponId,
+      tier,
+      ...(vulnerable ? { vulnerable: true } : {}),
+    });
+  }
   if (enemyId === "grok_elite") {
     updateGrokEnrage(e, events);
   }
@@ -127,9 +129,18 @@ export function moveProjectiles(battle: Battle, events: GameEvent[]) {
       shot.vx = dir.x * RETURN_SPEED;
       shot.vy = dir.y * RETURN_SPEED;
     }
-    shot.x += shot.vx * DT;
-    shot.y += shot.vy * DT;
     shot.ticksLeft--;
+    if (shot.curve && !shot.returning) {
+      const { x, y, amplitude, nominalDeg, totalTicks } = shot.curve;
+      const elapsed = totalTicks - shot.ticksLeft;
+      const lateral = -Math.sign(nominalDeg) * amplitude * Math.sin(2 * Math.PI * elapsed / totalTicks);
+      const speed = Math.hypot(shot.vx, shot.vy);
+      shot.x = x + shot.vx * elapsed * DT - (shot.vy / speed) * lateral;
+      shot.y = y + shot.vy * elapsed * DT + (shot.vx / speed) * lateral;
+    } else {
+      shot.x += shot.vx * DT;
+      shot.y += shot.vy * DT;
+    }
     if (shot.faction === "enemy") {
       const { x, y, radius: r } = shot;
       return x > -r && y > -r && x < ARENA_WIDTH + r && y < ARENA_HEIGHT + r && dist(shot, p) <= ENEMY_SHOT_MAX_DIST;
@@ -138,9 +149,10 @@ export function moveProjectiles(battle: Battle, events: GameEvent[]) {
     for (const e of state.enemies) {
       if (shot.hitsLeft === 0) break;
       if (e.hp <= 0 || shot.hitIds.includes(e.id) || dist(shot, e) > shot.radius + e.radius) continue;
+      delete shot.estimate;
       shot.hitIds.push(e.id);
       if (shot.hitsLeft !== null) shot.hitsLeft--;
-      hitEnemy(battle, e, shot.damage, shot.crit, shot.sourceWeapon!, shot.tier!, events);
+      hitEnemy(battle, e, shot.damage, shot.crit, shot.sourceWeapon!, shot.tier!, events, shot.shot);
     }
     if (shot.kind !== "boomerang") return shot.hitsLeft !== 0 && shot.ticksLeft > 0;
     if (shot.returning) return shot.ticksLeft > 0 && dist(shot, p) > 24;
@@ -148,6 +160,7 @@ export function moveProjectiles(battle: Battle, events: GameEvent[]) {
     const y = clamp(shot.y, 0, ARENA_HEIGHT);
     // 飞满或圆心碰到场地边缘就折返，不会飞出去消失
     if (shot.ticksLeft <= 0 || x !== shot.x || y !== shot.y) {
+      delete shot.estimate;
       Object.assign(shot, { x, y, returning: true, ticksLeft: 180, hitIds: [] });
     }
     return true;
@@ -155,7 +168,7 @@ export function moveProjectiles(battle: Battle, events: GameEvent[]) {
 }
 
 /** 只结算伤害最高的一次；真正打中的那颗弹丸才消失 */
-export function hurtPlayer(battle: Battle, events: GameEvent[], clearing: boolean) {
+export function hurtPlayer(battle: Battle, events: GameEvent[]) {
   const { state, mode } = battle;
   const p = state.player;
   if (p.invulnTicks > 0 || p.dashTicks > 0) return;
@@ -196,7 +209,7 @@ export function hurtPlayer(battle: Battle, events: GameEvent[], clearing: boolea
     events.push({ type: "shield_blocked", blockedDamage: taken.damage, x: p.x, y: p.y });
     return;
   }
-  p.hp = Math.max(clearing ? 1 : 0, p.hp - taken.damage);
+  p.hp = Math.max(0, p.hp - taken.damage);
   if (p.hp === 0 && mode !== "normal") p.hp = p.stats.maxHp;
   if (p.hp === 0) state.stats.killedBy = taken.enemyId;
   p.invulnTicks = 39;

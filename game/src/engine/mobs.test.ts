@@ -118,7 +118,7 @@ test("同 tick 多颗取最高伤害，同伤取小编号，受击无敌与冲�
   expect(s.stats.damageTaken).toBe(10);
   expect(s.projectiles).toHaveLength(2);
 });
-test("发射者同帧被射线击杀，飞出的球仍然致命并记录发射者", () => {
+function readyTurret() {
   const c = wave(2);
   c.waves[0]!.mobWeights = { ad_turret: 100, popup_bug: 0, fat_slime: 0 };
   c.rules.maxAliveEnemies = 1;
@@ -128,9 +128,24 @@ test("发射者同帧被射线击杀，飞出的球仍然致命并记录发射�
   s.enemies[0]!.x = cx + 100;
   s.enemies[0]!.y = cy;
   s.player.hp = 1;
+  expect(s.enemies[0]!.shotCooldownTicks).toBe(1);
+  return { g, s };
+}
+test("广告炮台本帧先被射线击杀，不再发射新弹", () => {
+  const { g, s } = readyTurret();
   s.weapons[0] = { weaponId: "think_ray", tier: 4, cooldownTicks: 0 };
   const events = g.step(idle).map((e) => e.type);
-  expect(events).toContain("enemy_fired");
+  expect(events).toContain("enemy_killed");
+  expect(events).not.toContain("enemy_fired");
+  expect(s.projectiles).toHaveLength(0);
+  expect(s.player.hp).toBe(1);
+});
+test("广告炮台发射次帧被射线击杀，已有弹丸仍然致命并记录发射者", () => {
+  const { g, s } = readyTurret();
+  expect(g.step(idle).map((e) => e.type)).toContain("enemy_fired");
+  s.weapons[0] = { weaponId: "think_ray", tier: 4, cooldownTicks: 0 };
+  const events = g.step(idle).map((e) => e.type);
+  expect(events).not.toContain("enemy_fired");
   expect(events).toContain("enemy_killed");
   expect(s.enemies).toHaveLength(0);
   expect(s.projectiles).toHaveLength(1);

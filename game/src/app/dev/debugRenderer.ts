@@ -14,7 +14,7 @@ const IMMUNE_MS = 380;
 /** 上下给状态栏和血条留空，按 Spec 4.2.1 */
 const TOP = 44;
 const BOTTOM = 42;
-const TIER_COLORS = ["#cbd5e1", "#38bdf8", "#a78bfa", "#fb5660"];
+const TIER_COLORS = ["#cbd5e1", "#38bdf8", "#a78bfa", "#fb923c"];
 
 export function createDebugRenderer(): StageRenderer {
   const canvas = document.createElement("canvas");
@@ -43,7 +43,7 @@ export function createDebugRenderer(): StageRenderer {
       };
       if (events.some((e) => e.type === "run_started" || e.type === "wave_started")) camera = snapCamera(hero);
       else if (state.phase !== "paused") camera = keepSight(followCamera(camera, hero, deltaMs), player);
-      flashes = flashes.filter((f) => (f.ms -= deltaMs) > 0);
+      if (state.phase !== "paused") flashes = flashes.filter((f) => (f.ms -= deltaMs) > 0);
       for (const event of events) {
         if (event.type === "explosion" || (event.type === "weapon_fired" && event.weaponId === "think_ray")) {
           flashes.push({ event, ms: FLASH_MS });
@@ -224,6 +224,22 @@ export function createDebugRenderer(): StageRenderer {
         ctx.lineTo(x - r, y + r);
         ctx.stroke();
       }
+      for (const m of state.weaponMounts ?? []) {
+        const dx = m.x - state.player.x, dy = m.y - state.player.y;
+        const k = 1 - (m.recoilPx ?? 0) / Math.max(1, Math.hypot(dx, dy));
+        const x = hero.x + dx * k, y = hero.y + dy * k;
+        if (m.recoilPx) {
+          ctx.beginPath(); ctx.moveTo(hero.x, hero.y); ctx.lineTo(x, y);
+          ctx.strokeStyle = TIER_COLORS[m.tier - 1]!; ctx.stroke();
+        }
+        circle(x, y, 9, TIER_COLORS[m.tier - 1]!);
+        ctx.save();
+        ctx.fillStyle = "#071824";
+        ctx.font = "bold 12px sans-serif";
+        ctx.textAlign = "center";
+        ctx.fillText(String(m.slot + 1), x, y + 4);
+        ctx.restore();
+      }
       for (const t of state.turrets) {
         if (t.ticksLeft < 90 && t.ticksLeft % 16 < 8) continue;
         const color = TIER_COLORS[t.tier - 1]!;
@@ -246,7 +262,13 @@ export function createDebugRenderer(): StageRenderer {
         ctx.fillText(drop.kind === "drop_heal" ? "+" : drop.kind === "drop_shield" ? "盾" : "核", dx, dy + 4);
       }
       for (const p of state.projectiles) {
-        if (p.faction === "player") circle(...at(p), p.radius, TIER_COLORS[(p.tier ?? 1) - 1]!);
+        if (p.faction !== "player") continue;
+        const color = TIER_COLORS[(p.tier ?? 1) - 1]!;
+        if (!p.returning) circle(...at(p), p.radius, color);
+        else {
+          ctx.save(); ctx.strokeStyle = color; ctx.setLineDash([4, 3]);
+          ctx.beginPath(); ctx.arc(...at(p), p.radius, 0, Math.PI * 2); ctx.stroke(); ctx.restore();
+        }
       }
       for (const e of state.enemies) {
         const [ex, ey] = at(e);
@@ -326,7 +348,11 @@ export function createDebugRenderer(): StageRenderer {
           ctx.strokeStyle = "#f59e0b";
           ctx.lineWidth = 5;
           ctx.beginPath();
-          ctx.arc(event.x, event.y, (event.bombRadius ?? 220) * (0.3 + t * 0.7), 0, Math.PI * 2);
+          ctx.arc(event.x, event.y, event.bombRadius * (0.3 + t * 0.7), 0, Math.PI * 2);
+          ctx.stroke();
+          ctx.strokeStyle = "#fff1b3";
+          ctx.beginPath();
+          ctx.arc(event.x, event.y, 160 * (0.3 + t * 0.7), 0, Math.PI * 2);
           ctx.stroke();
           ctx.restore();
           continue;
@@ -361,14 +387,24 @@ export function createDebugRenderer(): StageRenderer {
           ctx.restore();
           continue;
         }
+        ctx.save();
         ctx.strokeStyle = "#a5f3fc";
         ctx.beginPath();
         if (event.type === "explosion") ctx.arc(event.x, event.y, event.radius, 0, Math.PI * 2);
         if (event.type === "weapon_fired") {
+          ctx.strokeStyle = TIER_COLORS[event.tier - 1]!;
+          ctx.lineWidth = 1 + event.tier;
           ctx.moveTo(event.x, event.y);
           ctx.lineTo(event.targetX, event.targetY);
+          for (const shot of event.volley?.shots ?? []) {
+            if (shot.kind !== "ray" || !shot.shotIndex || shot.targetX === undefined || shot.targetY === undefined) continue;
+            ctx.stroke();
+            ctx.beginPath(); ctx.lineWidth = 1;
+            ctx.moveTo(shot.x, shot.y); ctx.lineTo(shot.targetX, shot.targetY);
+          }
         }
         ctx.stroke();
+        ctx.restore();
       }
       const [px, py] = at(state.player);
       if ((state.player.shieldTicks ?? 0) > 0) {
@@ -399,6 +435,24 @@ export function createDebugRenderer(): StageRenderer {
       circle(px, py, 4, "#fff");
       for (const p of state.projectiles) {
         if (p.faction === "enemy") circle(...at(p), p.radius, "#fb7185");
+      }
+      // 世界方向与镜头分开计算，箭头留在画面内侧。
+      for (const e of state.enemies) {
+        if (e.enemyId !== "gemini_twin" && e.enemyId !== "grok_elite" && e.enemyId !== "gpt_boss") continue;
+        const dx = e.x - camera.x, dy = e.y - camera.y;
+        if (Math.abs(dx) <= VIEW_WIDTH / 2 && Math.abs(dy) <= VIEW_HEIGHT / 2) continue;
+        const t = Math.min((VIEW_WIDTH / 2 - 24) / Math.abs(dx), (VIEW_HEIGHT / 2 - 24) / Math.abs(dy));
+        ctx.save();
+        ctx.translate(camera.x + dx * t, camera.y + dy * t);
+        ctx.rotate(Math.atan2(dy, dx));
+        ctx.fillStyle = e.enemyId === "gemini_twin" ? TWIN_COLORS[e.bossIndex]! : ENEMY_COLORS[e.enemyId];
+        ctx.beginPath();
+        ctx.moveTo(12, 0);
+        ctx.lineTo(-9, -8);
+        ctx.lineTo(-9, 8);
+        ctx.closePath();
+        ctx.fill();
+        ctx.restore();
       }
       // 数据节点在镜头视野外时，在屏幕边缘画青色菱形方向指示
       if (node) {

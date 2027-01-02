@@ -44,7 +44,9 @@ describe("镜头", () => {
   it("停在地图四边，走到边上时真的贴到边，贴着墙小动时不动", () => {
     for (const [hero, x, y] of [
       [{ x: WALKABLE.minX, y: WALKABLE.minY }, 600, 380],
-      [{ x: WALKABLE.maxX, y: WALKABLE.maxY }, 1200, 760],
+      [{ x: WALKABLE.maxX, y: WALKABLE.maxY }, 2400, 1520],
+      [{ x: WALKABLE.maxX, y: WALKABLE.minY }, 2400, 380],
+      [{ x: WALKABLE.minX, y: WALKABLE.maxY }, 600, 1520],
     ] as const) {
       const camera = at(MID);
       let last = MID;

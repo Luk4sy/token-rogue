@@ -1,22 +1,26 @@
-import { Container, type Sprite } from "pixi.js";
-import type { DeepReadonly, EntityId, RenderFrame, TurretState } from "../contract/types";
+import { Container, Graphics, type Sprite } from "pixi.js";
+import type { DeepReadonly, EntityId, RenderFrame, TurretState, WeaponVolley } from "../contract/types";
 import type { PartAtlas } from "./partAtlas";
 import type { Pieces } from "./pieces";
 import { Spring } from "./spring";
-import { TURRET_BLINK_TICKS } from "./visualModel";
+import { TIER_COLORS, TURRET_BLINK_TICKS } from "./visualModel";
 
 const wrap = (a: number) => Math.atan2(Math.sin(a), Math.cos(a));
 /** 超出这个距离就不再盯着，和射程差不多。 */
 const WATCH = 330;
+const barrels = [[0], [-4, 4], [-5, 5], [0, -5, 5]] as const;
+export const barrelOffsets = (tier: TurretState["tier"]) => barrels[tier - 1]!;
 
-/** 一座气泡炮台：从水里弹出来，炮管跟着目标转，红阶戴小皇冠。 */
+/** 一座气泡炮台：从水里弹出来，炮管跟着目标转，橙阶戴小皇冠。 */
 export class Pod {
   readonly view = new Container();
   /** 以底边为准压扁拉长。 */
   private readonly body = new Container();
-  private readonly rims: [Sprite, Sprite];
+  private readonly links = new Graphics();
+  private readonly rim: Sprite;
   private readonly base: Sprite;
-  private readonly barrel: Sprite;
+  readonly barrels: { tube: Sprite; rim: Sprite; flash: Sprite; angle: number; left: number; ox: number; oy: number }[];
+  private offsets: readonly number[] = [0];
   private readonly crown: Sprite;
   private readonly mount: { x: number; y: number };
   private readonly crest: { x: number; y: number };
@@ -34,14 +38,24 @@ export class Pod {
     private surge: PartAtlas,
     private whales: PartAtlas,
   ) {
-    this.rims = [surge.sprite("base_rim"), surge.sprite("barrel_rim")];
+    this.rim = surge.sprite("base_rim");
     this.base = surge.sprite("base");
-    this.barrel = surge.sprite("barrel");
+    this.barrels = Array.from({ length: 3 }, () => ({
+      rim: surge.sprite("barrel_rim"),
+      tube: surge.sprite("barrel"),
+      flash: surge.sprite("flash"),
+      angle: 0,
+      left: 0,
+      ox: 0,
+      oy: 0,
+    }));
     this.crown = surge.sprite("crown");
     this.mount = surge.joint("base", "barrel");
     this.crest = surge.joint("base", "crown");
-    this.body.addChild(...this.rims, this.base, this.barrel, this.crown);
-    this.view.addChild(this.body);
+    this.body.addChild(this.rim, this.base);
+    for (const b of this.barrels) this.body.addChild(b.rim, b.tube);
+    this.body.addChild(this.crown, ...this.barrels.map((b) => b.flash));
+    this.view.addChild(this.body, this.links);
   }
 
   begin(t: DeepReadonly<TurretState>, target: number | null) {
@@ -52,14 +66,37 @@ export class Pod {
     this.pop.value = this.pop.speed = this.recoil.value = this.recoil.speed = 0;
     this.hop.value = this.hop.speed = 0;
     this.hop.kick(1.6);
-    const { tint } = this.whales.data.tiers![t.tier - 1]!;
-    for (const rim of this.rims) rim.tint = tint;
+    this.offsets = barrelOffsets(t.tier);
+    this.rim.tint = TIER_COLORS[t.tier - 1]!;
+    this.barrels.forEach((b, i) => {
+      b.angle = this.aim;
+      b.left = 0;
+      b.rim.tint = this.rim.tint;
+      b.tube.visible = b.rim.visible = i < this.offsets.length;
+      b.flash.visible = false;
+    });
     this.crown.visible = t.tier === 4;
   }
 
   /** 真实开火方向由引擎给出，立刻转过去并锁一小会儿。 */
-  fire(aimX: number, aimY: number) {
-    this.aim = Math.atan2(aimY, aimX);
+  fire(t: DeepReadonly<TurretState>, volley?: DeepReadonly<WeaponVolley>) {
+    this.aim = Math.atan2(t.aimY, t.aimX);
+    for (const s of volley?.shots ?? []) {
+      if (s.kind !== "projectile") continue;
+      let i = s.shotIndex;
+      if (t.tier === 2) {
+        // 左右偏移以主轴法向为准；贴墙缩到零时快照记录的是下一管。
+        const offset = (s.y - t.y) * t.aimX - (s.x - t.x) * t.aimY;
+        i = offset === 0 ? (t.barrelIndex === 0 ? 1 : 0) : Number(offset > 0);
+      }
+      const b = this.barrels[i];
+      if (!b) continue;
+      b.angle = Math.atan2(s.vy, s.vx);
+      b.ox = s.x - t.x;
+      b.oy = s.y - t.y;
+      b.left = 115;
+    }
+    if (volley) this.pop.value = Math.max(0.85, this.pop.value);
     this.lock = 110;
     this.recoil.kick(1);
     this.hop.kick(0.45);
@@ -83,13 +120,35 @@ export class Pod {
     const cos = Math.cos(this.aim),
       sin = Math.sin(this.aim),
       side = cos < 0 ? -1 : 1;
-    this.barrel.position.set(this.mount.x - cos * 4 * kick, this.mount.y - sin * 4 * kick);
-    this.barrel.rotation = this.aim;
-    // 朝左时上下翻过来，炮管高光仍在上面。
-    this.barrel.scale.set(0.25 * (1 - 0.14 * kick), 0.25 * side * (1 + 0.14 * kick));
-    this.rims[1].position.copyFrom(this.barrel.position);
-    this.rims[1].rotation = this.aim;
-    this.rims[1].scale.copyFrom(this.barrel.scale);
+    this.links.clear();
+    for (let i = 0; i < this.offsets.length; i++) {
+      const offset = this.offsets[i]!;
+      const b = this.barrels[i]!;
+      b.left = Math.max(0, b.left - dt);
+      const angle = b.left > 0 ? b.angle : this.aim;
+      const push = b.left || t.tier === 1 ? kick * 4 : 0;
+      const dx = Math.cos(angle),
+        dy = Math.sin(angle);
+      const bx = this.mount.x - sin * offset - dx * push;
+      const by = this.mount.y + cos * offset - dy * push;
+      for (const s of [b.rim, b.tube]) {
+        s.position.set(bx, by);
+        s.rotation = angle;
+        s.scale.set(0.25 * (1 - 0.14 * kick), (dx < 0 ? -1 : 1) * (t.tier === 1 ? 0.25 : 0.115));
+      }
+      b.flash.visible = b.left > 0;
+      b.flash.position.set(bx + dx * 19, by + dy * 19);
+      if (b.flash.visible) {
+        const mx = b.flash.x * this.body.scale.x;
+        const my = this.body.y + (b.flash.y - this.body.pivot.y) * this.body.scale.y;
+        this.links
+          .moveTo(b.ox, b.oy)
+          .lineTo(mx, my)
+          .stroke({ color: 0xeafaff, width: 1.6, alpha: b.left / 160 });
+      }
+      b.flash.scale.set((0.26 * b.left) / 115);
+      b.flash.tint = t.tier === 4 ? 0xffce69 : 0xe4fbff;
+    }
     this.crown.position.set(this.crest.x + 1.5 * side, this.crest.y - 5 * Math.max(0, this.hop.value));
     this.crown.rotation = -0.157 * side + 0.12 * this.hop.value + 0.04 * Math.sin(this.clock * 0.0052 - 1);
     // 快消失时忽明忽暗，不用透明，免得零件透出来。
@@ -128,7 +187,9 @@ export class Pods {
   }
 
   update({ state, events, alpha, deltaMs }: DeepReadonly<RenderFrame>) {
-    if (state.runId !== this.runId || events.some((e) => e.type === "run_started")) {
+    let start = events.length - 1;
+    while (start >= 0 && events[start]!.type !== "run_started" && events[start]!.type !== "wave_started") start--;
+    if (state.runId !== this.runId || start >= 0) {
       for (const pod of this.live.values()) this.release(pod);
       this.live.clear();
       this.runId = state.runId;
@@ -139,7 +200,7 @@ export class Pods {
       present.add(t.id);
       const x = t.prevX + (t.x - t.prevX) * alpha,
         y = t.prevY + (t.y - t.prevY) * alpha;
-      const target = this.nearest(state, x, y);
+      const target = state.weaponMounts || t.barrelIndex != null ? Math.atan2(t.aimY, t.aimX) : this.nearest(state, x, y);
       let pod = this.live.get(t.id);
       if (!pod) {
         pod = this.spare.pop();
@@ -149,7 +210,15 @@ export class Pods {
         this.live.set(t.id, pod);
         this.land(x, y, 1);
       }
-      if (events.some((e) => e.type === "turret_fired" && e.turretId === t.id)) pod.fire(t.aimX, t.aimY);
+      for (let i = start + 1; i < events.length; i++) {
+        const e = events[i]!;
+        if (
+          e.type === "turret_fired" &&
+          e.turretId === t.id &&
+          (!e.volley || (e.volley.slot === t.slot && (e.volley.turretId ?? t.id) === t.id))
+        )
+          pod.fire(t, e.volley);
+      }
       pod.update(t, x, y, target, dt, alpha);
     }
     for (const [id, pod] of this.live) {
@@ -159,7 +228,15 @@ export class Pods {
       this.land(pod.x, pod.y, 0.75);
       for (let i = 0; i < 4; i++)
         this.bubbles.add("bubble", {
-          x: pod.x + (i - 1.5) * 8, y: pod.y, vx: (i - 1.5) * 34, vy: -90 - (i % 2) * 40, drag: 4, from: 1.3 - (i % 2) * 0.4, to: 0.5, life: 340, fade: 0.7,
+          x: pod.x + (i - 1.5) * 8,
+          y: pod.y,
+          vx: (i - 1.5) * 34,
+          vy: -90 - (i % 2) * 40,
+          drag: 4,
+          from: 1.3 - (i % 2) * 0.4,
+          to: 0.5,
+          life: 340,
+          fade: 0.7,
         });
     }
   }
@@ -168,7 +245,7 @@ export class Pods {
     this.splashes.add("landing", { x, y: y + 12, from: 0.45 * size, to: 1.15 * size, life: 380, fade: 0.45 });
   }
 
-  /** 引擎也打最近的怪，提前转过去，开火那一刻才不突然甩头。 */
+  /** 只为旧快照保留的待机转头。 */
   private nearest(state: DeepReadonly<RenderFrame>["state"], x: number, y: number) {
     let best = WATCH,
       angle: number | null = null;

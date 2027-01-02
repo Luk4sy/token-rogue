@@ -71,7 +71,7 @@ export class Spirit {
     if (warned) this.dim = Math.max(0, this.dim - dt / 80);
     for (let i = start + 1; i < events.length; i++) {
       const e = events[i]!;
-      if (e.type === "weapon_fired" && e.weaponId === "whale_gun" && e.tier === 4)
+      if (e.type === "weapon_fired" && !e.volley && e.weaponId === "whale_gun" && e.tier === 4)
         this.call(x, y, Math.atan2(e.targetY - e.y, e.targetX - e.x), warned);
     }
     this.draw();

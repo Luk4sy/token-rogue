@@ -1,7 +1,9 @@
+import { forms } from "./formations";
 import type {
   BossId, CardIndex, CardView, GameState, ResultView, ShopView, SlotIndex, UiSnapshot, UpgradeView, WeaponId,
 } from "../../contract/types";
 import { TICKS_PER_SECOND } from "../../contract/types";
+import { minimap, moveSpeed } from "./arena";
 import { ENEMIES, ITEMS, rerollPrice, UPGRADES, WEAPONS } from "./catalog";
 import { NODE_OVERCLOCK_DMG_PCT, NODE_OVERCLOCK_SPD_PCT } from "./dataNode";
 import { isBoss } from "./enemies";
@@ -16,6 +18,7 @@ function cardView(state: GameState, index: CardIndex): CardView {
   const text = card.kind === "weapon" ? WEAPONS[card.weaponId] : ITEMS[card.itemId];
   return {
     index,
+    ...(card.kind === "weapon" && forms(card.weaponId, card.tier)),
     kind: card.kind,
     id: card.kind === "weapon" ? card.weaponId : card.itemId,
     name: text.name,
@@ -91,6 +94,7 @@ export function buildSnapshot(state: GameState, rules = previewShardRules): UiSn
     runId: state.runId,
     phase,
     hud: {
+      minimap: minimap(state),
       hp: player.hp,
       maxHp: player.stats.maxHp,
       level: state.level,
@@ -143,7 +147,9 @@ export function buildSnapshot(state: GameState, rules = previewShardRules): UiSn
           maxHp,
           ...(gptPhase ? { gptPhase } : {}),
           ...(grokEnraged ? { grokEnraged: true } : {}),
-          ...(bossSkill ? { activeSkill: bossSkill } : {}),
+          activeSkill: state.spawnMarkers.some(m => m.summonerId === id && m.ticksLeft > 0) ? "gpt_summon"
+            : state.obstacles?.some(w => w.ownerId === id && (w.detonateTicks ?? 0) > 0) ? "gpt_wall_pulse"
+            : bossSkill ?? null,
           bossPhase: bossPhase ?? "normal",
           bossPhaseSecondsLeft: (bossPhaseTicks ?? 0) > 0 ? roundTenth(bossPhaseTicks!) : 0,
           invulnerable: invulnerable ?? false,
@@ -155,10 +161,12 @@ export function buildSnapshot(state: GameState, rules = previewShardRules): UiSn
       damagePct: player.stats.damagePct + (overclockTicks > 0 ? NODE_OVERCLOCK_DMG_PCT : 0),
       attackSpeedPct: player.stats.attackSpeedPct + (overclockTicks > 0 ? NODE_OVERCLOCK_SPD_PCT : 0),
       critChance: Math.min(75, player.stats.critChance),
-      moveSpeed: Math.round(220 * (1 + player.stats.moveSpeedPct / 100)),
+      moveSpeed: Math.round(moveSpeed(player)),
       pickupRadius: effectivePickupRadius(state),
+      empChargeEfficiencyPct: Math.min(EMP.magnetMaxStacks, state.items.big_magnet) * EMP.magnetPct,
     },
     slots: state.weapons.map((weapon, i) => weapon && {
+      ...forms(weapon.weaponId, weapon.tier),
       slot: i as SlotIndex,
       weaponId: weapon.weaponId,
       name: WEAPONS[weapon.weaponId].name,

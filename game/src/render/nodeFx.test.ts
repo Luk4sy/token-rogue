@@ -7,13 +7,13 @@ it("无事件恢复占领、屏边进度和超频，支持 v2 缺省", () => {
   const fx = new NodeFx(null);
   const camera = new Camera();
   const state = { runId: 1, phase: "playing", player: {} } as GameState;
-  const show = (...events: GameEvent[]) => fx.update({ state, events, alpha: 1, deltaMs: 50 }, camera, 900, 570);
+  const show = (...events: GameEvent[]) => fx.update({ state, events, alpha: 1, deltaMs: 50 }, camera, 1500, 950);
   show();
   expect(fx.edge.visible || fx.aura.visible).toBe(false);
   const node = (state.dataNode = {
     id: 9,
-    x: 900,
-    y: 570,
+    x: 1500,
+    y: 950,
     radius: 115,
     state: "active",
     playerInside: true,
@@ -39,7 +39,7 @@ it("无事件恢复占领、屏边进度和超频，支持 v2 缺省", () => {
   show();
   expect(fx.edge.visible).toBe(false);
   expect(fx.aura.visible).toBe(true);
-  show({ type: "node_captured", nodeId: 9, x: 900, y: 570, radius: 115, heal: 0, xp: 1, gold: 8, overclockSec: 6 });
+  show({ type: "node_captured", nodeId: 9, x: 1500, y: 950, radius: 115, heal: 0, xp: 1, gold: 8, overclockSec: 6 });
   const width = fx.ground.getLocalBounds().width;
   state.phase = "paused";
   show();
@@ -59,10 +59,10 @@ it("预告、激活和各档进度向外扩散，离圈与超时收束，事件�
   const camera = new Camera();
   const state = { runId: 1, phase: "playing", player: {} } as GameState;
   const show = (...events: GameEvent[]) => {
-    fx.update({ state, events, alpha: 1, deltaMs: 50 }, camera, 900, 570);
+    fx.update({ state, events, alpha: 1, deltaMs: 50 }, camera, 1500, 950);
     return fx.ground.getLocalBounds().width;
   };
-  const node = { nodeId: 9, x: 900, y: 570 };
+  const node = { nodeId: 9, x: 1500, y: 950 };
   const warned = show({ ...node, type: "node_warned", radius: 115, warningSec: 1.5 });
   expect(show()).toBeGreaterThan(warned);
   const spawned = show({ ...node, type: "node_spawned", radius: 115, activeSec: 22 });

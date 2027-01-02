@@ -15,13 +15,13 @@ test("24px 内不动，超出后约 0.1 秒追上，最多偏 60px，不走时�
 
 test("停在地图边，贴着侧墙上下小动时镜头不动", () => {
   expect(snapCamera({ x: 52, y: 68 })).toEqual({ x: 600, y: 380 });
-  expect(snapCamera({ x: 1748, y: 1092 })).toEqual({ x: 1200, y: 760 });
+  expect(snapCamera({ x: 2948, y: 1852 })).toEqual({ x: 2400, y: 1520 });
   const edge = snapCamera({ x: 52, y: 570 });
   expect(followCamera(edge, { x: 52, y: 590 }, 16)).toEqual(edge);
   // 走到边上时镜头要真的贴到边，不能停在 24px 外
   let camera = center;
-  for (let i = 0; i < 60; i++) camera = followCamera(camera, { x: 1748, y: 570 }, 16);
-  expect(camera.x).toBe(1200);
+  for (let i = 0; i < 60; i++) camera = followCamera(camera, { x: 2948, y: 570 }, 16);
+  expect(camera.x).toBe(2400);
 });
 
 test("一路乱冲，视野框始终在画面里", () => {

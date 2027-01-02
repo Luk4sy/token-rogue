@@ -4,10 +4,11 @@ import type {
 } from "../../contract/types";
 import { TICKS_PER_SECOND } from "../../contract/types";
 import type { Battle } from "./battle";
+import { NODE_OVERCLOCK_DMG_PCT } from "./dataNode";
 import { isBoss } from "./enemies";
 import { body, clampToArena, direction, dist, DT, type Point } from "./geometry";
-import { removeWall, resolveWalls } from "./walls";
-import { updateGptPhase } from "./gpt";
+import { removeWall, resolveWalls, wallDistance } from "./walls";
+import { hitEnemy } from "./projectiles";
 
 export const EMP = {
   threshold: 20,
@@ -96,6 +97,11 @@ function nextCombatRandom(state: GameState): number {
   return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
 }
 
+export function combatDropKind(lowHp: boolean, roll: number): CombatDropKind {
+  const heal = lowHp ? 0.55 : 0.4;
+  return roll < heal ? "drop_heal" : roll < (1 + heal) / 2 ? "drop_shield" : "drop_bomb";
+}
+
 export function maybeSpawnCombatDrop(battle: Battle, e: EnemyState, events: GameEvent[]) {
   const { state } = battle;
   if (battle.mode === "stress" || isBoss(e.enemyId)) return;
@@ -103,12 +109,7 @@ export function maybeSpawnCombatDrop(battle: Battle, e: EnemyState, events: Game
   if ((state.combatDrops?.length ?? 0) >= DROP.maxAlive) return;
   const chance = e.enemyId === "fat_slime" ? 0.04 : 0.022;
   if (nextCombatRandom(state) >= chance) return;
-  const lowHp = state.player.hp < state.player.stats.maxHp * 0.5;
-  const healW = lowHp ? 55 : 40;
-  const shieldW = 30;
-  const bombW = 30;
-  const roll = nextCombatRandom(state) * (healW + shieldW + bombW);
-  const kind: CombatDropKind = roll < healW ? "drop_heal" : roll < healW + shieldW ? "drop_shield" : "drop_bomb";
+  const kind = combatDropKind(state.player.hp < state.player.stats.maxHp * 0.5, nextCombatRandom(state));
   state.wave.combatDropCooldownTicks = DROP.cooldownTicks;
   const pos = { x: e.x, y: e.y };
   clampToArena(pos);
@@ -126,42 +127,13 @@ function applyNonWeaponAoE(
   const { state } = battle;
   const p = state.player;
   const waveMul = WAVE_MOB_HP_MUL[Math.max(0, Math.min(WAVE_MOB_HP_MUL.length - 1, state.wave.wave - 1))] ?? 1.1;
-  const damage = Math.round(Math.round(baseDamage * waveMul) * (1 + p.stats.damagePct / 100));
+  const bonus = (p.overclockTicks ?? 0) > 0 ? NODE_OVERCLOCK_DMG_PCT : 0;
+  const damage = Math.round(baseDamage * waveMul) * (1 + (p.stats.damagePct + bonus) / 100);
   let hitCount = 0;
-
-  for (const e of state.enemies) {
-    if (e.hp <= 0 || dist(e, p) > radius + e.radius) continue;
-    hitCount++;
-    if (!e.invulnerable) {
-      const mul = (isBoss(e.enemyId) ? bossMul : 1) * (e.damageTakenMul ?? 1);
-      const dealt = Math.round(damage * mul);
-      e.hp = Math.max(0, e.hp - dealt);
-      if (e.enemyId === "gpt_boss") {
-        updateGptPhase(battle, e, events);
-        if (!e.hp) {
-          for (const w of state.obstacles ?? []) removeWall(state, w, "boss_dead", events);
-          state.telegraphs = state.telegraphs.filter((t) => t.ownerId !== e.id);
-          state.beams = (state.beams ?? []).filter((b) => b.ownerId !== e.id);
-        }
-      }
-      if (e.hp <= 0) {
-        state.stats.kills++;
-        state.stats.killsByEnemy[e.enemyId]++;
-        events.push({ type: "enemy_killed", id: e.id, enemyId: e.enemyId, x: e.x, y: e.y });
-      }
-    }
-    if (e.hp > 0 && !isBoss(e.enemyId) && knockback > 0) {
-      const dir = direction(p, e);
-      e.x += dir.x * knockback;
-      e.y += dir.y * knockback;
-      clampToArena(e);
-    }
-  }
-  resolveWalls(state, events, false);
 
   for (const w of [...(state.obstacles ?? [])]) {
     const mid = { x: (w.x1 + w.x2) / 2, y: (w.y1 + w.y2) / 2 };
-    if (dist(mid, p) > radius + 80 + w.radius) continue;
+    if (wallDistance(p, w) > radius + w.radius) continue;
     w.hp = Math.max(0, w.hp - damage);
     if (!w.hp) {
       removeWall(state, w, "destroyed", events);
@@ -170,6 +142,22 @@ function applyNonWeaponAoE(
     }
   }
 
+  for (const e of state.enemies) {
+    if (e.hp <= 0 || dist(e, p) > radius + e.radius) continue;
+    hitCount++;
+    if (e.invulnerable) continue;
+    const boss = isBoss(e.enemyId);
+    hitEnemy(battle, e, boss ? damage * bossMul : damage, false, null, null, events);
+    if (e.hp <= 0 || boss) continue;
+    const dir = direction(p, e);
+    const steps = Math.ceil(knockback / e.radius);
+    for (let i = 0; i < steps; i++) {
+      e.x += dir.x * knockback / steps;
+      e.y += dir.y * knockback / steps;
+      clampToArena(e);
+      resolveWalls(state, events, false);
+    }
+  }
   return { damage, hitCount };
 }
 
@@ -208,11 +196,14 @@ export function addEmpCharge(battle: Battle, amount: number, events: GameEvent[]
   return gained;
 }
 
-export function stepCombatDrops(battle: Battle, events: GameEvent[]) {
+export function stepCombatDrops(battle: Battle, events: GameEvent[], dropCount: number) {
   const { state } = battle;
   const p = state.player;
   const pickupRange = effectivePickupRadius(state);
-  state.combatDrops = (state.combatDrops ?? []).filter((drop) => {
+  const taken: CombatDropState[] = [];
+  state.combatDrops = (state.combatDrops ?? []).filter((drop, index) => {
+    // 本轮拾豆触发 EMP 新产生的战斗掉落，下帧才开始计时与吸附。
+    if (index >= dropCount) return true;
     drop.prevX = drop.x;
     drop.prevY = drop.y;
     if (--drop.ticksLeft <= 0) {
@@ -220,6 +211,7 @@ export function stepCombatDrops(battle: Battle, events: GameEvent[]) {
       return false;
     }
     const d = dist(drop, p);
+    if (p.hp <= 0) return true;
     if (d <= pickupRange) drop.attracted = true;
     if (!drop.attracted) return true;
     const step = 460 * DT;
@@ -229,6 +221,10 @@ export function stepCombatDrops(battle: Battle, events: GameEvent[]) {
     }
     if (dist(drop, p) > 28) return true;
 
+    taken.push(drop);
+    return false;
+  });
+  for (const drop of taken) {
     state.stats.combatDropsCollected = (state.stats.combatDropsCollected ?? 0) + 1;
     if (drop.kind === "drop_heal") {
       const want = Math.max(DROP.healMin, Math.floor(p.stats.maxHp * DROP.healRatio));
@@ -261,7 +257,8 @@ export function stepCombatDrops(battle: Battle, events: GameEvent[]) {
     } else {
       let clearedBullets = 0;
       state.projectiles = state.projectiles.filter((shot) => {
-        if (shot.faction === "enemy" && shot.id !== battle.demoOrbId && dist(shot, p) <= DROP.bombClearRadius) {
+        // battle 的置顶验收标记不参与碰撞或消弹计数。
+        if (shot.id !== battle.demoOrbId && shot.faction === "enemy" && dist(shot, p) <= DROP.bombClearRadius) {
           clearedBullets++;
           return false;
         }
@@ -287,8 +284,7 @@ export function stepCombatDrops(battle: Battle, events: GameEvent[]) {
         hitCount,
       });
     }
-    return false;
-  });
+  }
 }
 
 export function clearCombatDropsForSweep(state: GameState, events: GameEvent[]) {

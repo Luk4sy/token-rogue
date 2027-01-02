@@ -1,4 +1,5 @@
 import { tryLoad } from "./assets";
+import { fitRoom, type MapArt } from "./mapLayout";
 import { loadAquarium, ORB_RADIUS } from "./aquarium";
 import { loadHero } from "./heroRig";
 import { type AmbientArt, loadAmbient } from "./ambient";
@@ -502,7 +503,7 @@ function makePerTier(renderer: Renderer, builder: (r: Renderer, tierIndex: numbe
   ] as const;
 }
 
-export async function createStageTextures(renderer: Renderer): Promise<StageTextures> {
+export async function createStageTextures(renderer: Renderer, map?: MapArt): Promise<StageTextures> {
   ensureDamageFont();
 
   const base = import.meta.env.BASE_URL || "/";
@@ -517,6 +518,17 @@ export async function createStageTextures(renderer: Renderer): Promise<StageText
     loadOrbit(renderer, root + "orbit/", "whale_gun", generated), loadOrbit(renderer, root + "orbit/", "think_ray", generated),
     loadOrbit(renderer, root + "orbit/", "boom_whale", generated), loadOrbit(renderer, root + "orbit/", "mini_turret", generated),
   ]);
+  if (aquarium.layout) {
+    const { layout, groups } = fitRoom(aquarium.layout, ambient?.groups, map);
+    aquarium.layout = layout;
+    if (ambient) ambient.groups = groups;
+    // 只烘焙一次小光斑，九点共享，随场景纹理释放。
+    const light = bake(renderer, g => {
+      for (let r = 48; r > 0; r--) g.circle(0, 0, r).fill({ color: 0xffffff, alpha: 0.042 });
+    });
+    aquarium.textures.siteLight = light;
+    generated.push(light);
+  }
   const whales = whaleArt && new PartAtlas(whaleArt.data, whaleArt.source);
   const gemini = geminiArt && new PartAtlas(geminiArt.data, geminiArt.source);
   const gpt = gptArt && new PartAtlas(gptArt.data, gptArt.source);

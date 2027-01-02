@@ -1,8 +1,9 @@
 // @vitest-environment jsdom
 import { readFileSync } from "node:fs";
-import { Texture } from "pixi.js";
+import { Container, Texture } from "pixi.js";
 import { describe, expect, it } from "vitest";
 import type { EnemyId, GamePhase, RenderFrame } from "../contract/types";
+import { fitRoom } from "./mapLayout";
 import type { Layout } from "./aquarium";
 import { BossArrows, BossLights, bossOnStage, markFor, spread } from "./bossScene";
 import { Camera } from "./camera";
@@ -10,7 +11,7 @@ import type { Box } from "./grokRig";
 import { PartAtlas, type AtlasData } from "./partAtlas";
 
 const read = (path: string) => JSON.parse(readFileSync("public/assets/" + path, "utf8")) as unknown;
-const layout = read("aquarium/big/layout.json") as Layout;
+const { layout } = fitRoom(read("aquarium/big/layout.json") as Layout);
 const atlas = new PartAtlas(read("boss-fx/boss-fx.json") as AtlasData, Texture.WHITE.source);
 const art = { layout, textures: { edge: Texture.WHITE } };
 
@@ -47,7 +48,7 @@ describe("Boss 战灯光", () => {
     expect(tints()).toEqual([0xfbbf24, 0xe879f9, 0xe879f9, 0xfbbf24]);
     layout.lights.forEach(([type, x], i) => {
       const sprite = lights.walls.children[i] as unknown as { texture: Texture };
-      const name = type === "tank" ? type : type + (x < 900 ? "_yellow" : "_orchid");
+      const name = type === "tank" ? type : type + (x < 1500 ? "_yellow" : "_orchid");
       expect(sprite.texture).toBe(atlas.textures[name]);
     });
   });
@@ -63,6 +64,7 @@ describe("Boss 战灯光", () => {
 describe("屏幕外的 Boss 箭头", () => {
   // 画面是 300～1500 × 190～950
   const camera = new Camera();
+  camera.aim({ x: 900, y: 570 });
 
   it("身体还露着一点就不画，整个出去才画在边内 28px，指向它", () => {
     expect(markFor(camera, 1529, 570, [-30, -30, 30, 30])).toBeNull();
@@ -105,6 +107,17 @@ describe("屏幕外的 Boss 箭头", () => {
     expect(shown().map((s) => s.tint)).toEqual([0xff4d6d]);
     arrows.update(frame({ enemies: [boss("popup_bug", 1700, 570)] }), camera, box);
     expect(shown()).toHaveLength(0);
+  });
+
+  it("双子和节点同在右下角时，三者都留在屏内且不重叠", () => {
+    const arrows = new BossArrows(Texture.WHITE);
+    const node = new Container();
+    node.position.set(1172, 732);
+    arrows.update(frame({ enemies: [boss("gemini_twin", 2700, 1800), boss("gemini_twin", 2750, 1700, 1)] }),
+      camera, () => [-30, -30, 30, 30], node);
+    expect(node.y).toBeGreaterThanOrEqual(28);
+    expect(node.y).toBeLessThanOrEqual(732);
+    for (const a of arrows.view.children) expect(Math.hypot(node.x - a.x, node.y - a.y)).toBeGreaterThanOrEqual(36);
   });
 
   it("错开后仍在画面内", () => {

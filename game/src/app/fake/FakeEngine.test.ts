@@ -37,10 +37,13 @@ test("预览里的道具价格与正式内容表一致", () => {
 
 test("每个场景直达对应阶段，事件里的阶段首尾相接，状态是纯 JSON", () => {
   const expected: Record<Scene, GamePhase> = {
+    "volley-blue": "playing", "volley-six": "playing", "volley-orange": "playing", "volley-booms": "playing",
+    "volley-rays": "playing", "volley-towers": "playing", "volley-mixed": "playing", "volley-boss": "playing",
+    "volley-guns-4": "playing", "volley-rays-4": "playing", "volley-towers-4": "playing", "volley-booms-4": "playing",
     battle: "playing", mobs: "playing", weapons: "playing", "weapons-red": "playing", bullets: "playing",
-    "pickup-emp": "playing", gpt: "playing", "gpt-rage": "playing", grok: "playing", "grok-rage": "playing", gemini: "playing", "gemini-cycle": "playing", "boss-away": "playing", koth: "playing",
+    "big-map": "playing", "pickup-emp": "playing", gpt: "playing", "gpt-rage": "playing", grok: "playing", "grok-rage": "playing", gemini: "playing", "gemini-cycle": "playing", "boss-away": "playing", koth: "playing",
     stress: "playing", sweep: "playing", levelup: "levelup",
-    shop: "shop", "shop-full": "shop", "shop-poor": "shop", victory: "victory",
+    shop: "shop", "shop-full": "shop", "shop-blue": "shop", "shop-poor": "shop", victory: "victory",
     "victory-timeout": "victory", gameover: "gameover", "gameover-boss": "gameover",
   };
   for (const scene of SCENES) {
@@ -128,7 +131,7 @@ test("正常一局：站着不动会阵亡，重开后状态干净", () => {
 test("冲刺：无敌、出事件、进入冷却", () => {
   const s = open(null);
   expect(count([...s.engine.step({ ...idle, dash: true })], "player_dashed")).toBe(1);
-  expect(s.engine.getState().player.x).toBeGreaterThan(900);
+  expect(s.engine.getState().player.x).toBeGreaterThan(1500);
   expect(s.engine.getUiSnapshot().hud.dashCooldownRatio).toBe(1);
   expect(count([...s.engine.step({ ...idle, dash: true })], "player_dashed")).toBe(0);
 });
@@ -431,7 +434,7 @@ test("大地图：贴着墙角时，红叉只在视野框内；从框外不开�
   }
 });
 
-test("大地图：Boss 掉队时按 200px/s 追上，回到 420px 内恢复原速", () => {
+test("大地图：Boss 掉队时按 253px/s 追上，回到 480px 内恢复原速", () => {
   const s = open("boss-away");
   let far = 0;
   let back = 0;
@@ -444,8 +447,8 @@ test("大地图：Boss 掉队时按 200px/s 追上，回到 420px 内恢复原�
       const before = Math.hypot(e.prevX - player.x, e.prevY - player.y);
       const step = Math.hypot(e.x - e.prevX, e.y - e.prevY) * 60;
       if (e.action !== "move") continue;
-      if (before > 421) { far++; expect(step).toBeCloseTo(200, 3); }
-      else if (before < 419) { back++; expect(step).toBeLessThan(100); }
+      if (before > 481) { far++; expect(step).toBeCloseTo(253, 3); }
+      else if (before < 479) { back++; expect(step).toBeLessThan(100); }
     }
   }
   expect(far).toBeGreaterThan(60);
@@ -588,6 +591,11 @@ test("v3 KOTH 场景：预告 → 激活 → 占点里程碑 → 出圈宽限与
   // 回到圈内占满：触发 75 里程碑 + node_captured + 回血 + 6s 超频 + 8 金币 3 经验豆
   state.player.x = state.player.prevX = activeNode.x;
   state.player.y = state.player.prevY = activeNode.y;
+  // 隔离随机冷却液，保证占满时有缺血可恢复。
+  state.player.hp = 50;
+  state.player.invulnTicks = 200;
+  state.weapons.fill(null);
+  state.combatDrops = [];
   const hpBefore = state.player.hp;
   const dmgBefore = s.engine.getUiSnapshot().stats.damagePct;
   const spdBefore = s.engine.getUiSnapshot().stats.attackSpeedPct;
@@ -631,6 +639,9 @@ test.each([[0, 28, 7500], [7500, 29, 5000]])("二波加金百分之十五，初�
   const state = s.engine.getState() as GameState;
   state.player.x = state.dataNode!.x;
   state.player.stats.goldDropPct = 15;
+  // 隔离节点金币结转，避免周围杂兵的真实掉落也进入同一余数。
+  state.enemies = [];
+  state.wave.nextSpawnTicks = 10000;
   state.goldCarry = carry;
   s.run(390);
   expect(s.events.find(e => e.type === "node_captured")).toMatchObject({ gold });

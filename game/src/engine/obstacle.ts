@@ -1,3 +1,4 @@
+import { orb } from "./skills";
 import type {
   ObstacleState,
   ObstacleBreakReason,
@@ -124,13 +125,46 @@ export function removeWall(
   }
 }
 export function clearWalls(f: Frame, reason: "wave_sweep" | "boss_dead") {
-  f.s.telegraphs = f.s.telegraphs.filter((t) => t.kind !== "gpt_wall");
+  f.s.beams = [];
+  f.s.telegraphs = f.s.telegraphs.filter(
+    (t) => t.kind !== "gpt_wall" && t.kind !== "gpt_audit_beam",
+  );
   for (const w of [...(f.s.obstacles ?? [])]) removeWall(f, w, reason);
 }
 export function ageWalls(f: Frame) {
   if (!f.s.obstacles?.length) return;
-  for (const w of [...f.s.obstacles])
-    if (--w.ticksLeft <= 0) removeWall(f, w, "expired");
+  const r = f.c.enemies.gpt_boss.skills?.wallPulse;
+  for (const w of [...f.s.obstacles]) {
+    if (r && w.detonateTicks && !--w.detonateTicks) {
+      const dx = w.x2 - w.x1,
+        dy = w.y2 - w.y1,
+        angle = Math.atan2(dy, dx);
+      for (let i = 0; i < r.shotsPerSide; i++) {
+        const k = (i + 1) / (r.shotsPerSide + 1);
+        const origin = { x: w.x1 + dx * k, y: w.y1 + dy * k };
+        for (const sign of [-1, 1])
+          orb(
+            f.s,
+            "gpt_boss",
+            origin,
+            angle + (sign * Math.PI) / 2,
+            r.shotSpeed,
+            r.shotRadius,
+            r.shotDamage,
+          );
+      }
+      f.events.push({
+        type: "boss_skill_triggered",
+        ownerId: w.ownerId,
+        enemyId: "gpt_boss",
+        skill: "gpt_wall_pulse",
+        x: (w.x1 + w.x2) / 2,
+        y: (w.y1 + w.y2) / 2,
+        count: 2 * r.shotsPerSide,
+      });
+      removeWall(f, w, "detonated");
+    } else if (--w.ticksLeft <= 0) removeWall(f, w, "expired");
+  }
 }
 export function blockShot(f: Frame, b: ProjectileState) {
   if (!f.s.obstacles?.length) return false;
@@ -139,10 +173,12 @@ export function blockShot(f: Frame, b: ProjectileState) {
     (w) => !b.hitIds.includes(w.id) && spacing(w, path) <= w.radius + b.radius,
   );
   for (const w of walls) {
+    delete b.estimate;
     b.hitIds.push(w.id);
     w.hp = Math.max(0, w.hp - b.damage);
     f.events.push({
       type: "obstacle_hit",
+      ...(b.shot && { shot: b.shot }),
       id: w.id,
       ...closest(w, b),
       damage: b.damage,

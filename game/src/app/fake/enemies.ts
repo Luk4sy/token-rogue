@@ -2,6 +2,7 @@
 import type { BossPhase, EnemyId, EnemyState, GameEvent, GameState, TelegraphState } from "../../contract/types";
 import { TICKS_PER_SECOND } from "../../contract/types";
 import type { Battle } from "./battle";
+import { pursuitSpeed } from "./arena";
 import { ENEMIES } from "./catalog";
 import { body, clampToArena, direction, dist, DT, inSight, type Point, reach } from "./geometry";
 import { chaseDirection } from "./walls";
@@ -22,7 +23,6 @@ const PURPLE_RING = { interval: 96, count: 6, stepRad: (30 * Math.PI) / 180, spe
 /** 视野框外开火倒计时停在 0.3 秒 */
 const HOLD_TICKS = 18;
 /** Boss 掉队时加速靠近 */
-const CATCH_UP = { distance: 420, speed: 200 };
 /** Gemini 三态循环常量（设计案 3.2） */
 export const GEMINI_PHASE = {
   firstNormal: Math.round(4.0 * TICKS_PER_SECOND),
@@ -97,6 +97,8 @@ export function addEnemy(battle: Battle, enemyId: EnemyId, p: Point): EnemyState
 export function updateGrokEnrage(e: EnemyState, events: GameEvent[]) {
   if (e.enemyId !== "grok_elite" || e.grokEnraged || e.hp <= 0 || e.hp > e.maxHp * GROK.enrageRatio) return;
   e.grokEnraged = true;
+  e.waveShotTicks = 0;
+  if (e.bossSkill === "grok_dash") e.dashChainLeft = 1;
   events.push({ type: "grok_enraged", id: e.id, x: e.x, y: e.y });
 }
 
@@ -136,8 +138,8 @@ const dash = (e: EnemyState) => {
   walk(e, dir, reach(e, dir, e.dashSpeed * DT) / DT);
 };
 
-const bossSpeed = (e: EnemyState, player: Point) =>
-  dist(e, player) > CATCH_UP.distance ? CATCH_UP.speed : ENEMIES[e.enemyId].speed;
+const bossSpeed = (e: EnemyState, player: GameState["player"], mul = 1) =>
+  pursuitSpeed(dist(e, player), player, ENEMIES[e.enemyId].speed * mul);
 /** 走一格开火倒计时，返回 true 表示这一 tick 开火；视野框外最低停在 0.3 秒，已低于它也退回来 */
 function readyToFire(e: EnemyState, player: Point): boolean {
   if (e.shotCooldownTicks <= HOLD_TICKS && !inSight(player, e)) {
@@ -157,6 +159,8 @@ function startGrokDashAim(battle: Battle, e: EnemyState, ticks: number, skill: "
   e.dirY = dir.y;
   e.dashSpeed = GROK.speed;
   warn(battle, e, "grok_dash", { x: e.x + dir.x * length, y: e.y + dir.y * length }, ticks, events);
+  if (skill === "grok_dash2") events.push({ type: "boss_skill_warned", enemyId: "grok_elite",
+    ownerId: e.id, skill, x: e.x, y: e.y, ticksTotal: ticks, telegraphIds: [battle.state.telegraphs.at(-1)!.id] });
 }
 
 function stepGrok(battle: Battle, e: EnemyState, events: GameEvent[]) {
@@ -164,20 +168,24 @@ function stepGrok(battle: Battle, e: EnemyState, events: GameEvent[]) {
   const { player } = state;
   updateGrokEnrage(e, events);
   if (e.action === "move" && dist(e, player) > 1) {
-    const speed = bossSpeed(e, player) * (e.grokEnraged ? GROK.enrageSpeedMul : 1);
+    const speed = bossSpeed(e, player, e.grokEnraged ? GROK.enrageSpeedMul : 1);
     walk(e, direction(e, player), speed);
   }
   if (e.action === "move" && e.grokEnraged && inSight(player, e)) {
     e.waveShotTicks = (e.waveShotTicks ?? 0) + 1;
-    if (e.waveShotTicks >= GROK.waveInterval) {
-      e.waveShotTicks = 0;
+    if (e.waveShotTicks === GROK.waveInterval - GROK.slamAim) {
+      e.bossSkill = "grok_wave";
+      events.push({ type: "boss_skill_warned", enemyId: "grok_elite", ownerId: e.id, skill: "grok_wave",
+        x: e.x, y: e.y, ticksTotal: GROK.slamAim });
+    }
+    if (e.waveShotTicks === GROK.waveInterval) {
+      e.bossSkill = null;
       const aim = Math.atan2(player.y - e.y, player.x - e.x);
       const step = (25 * Math.PI) / 180;
       for (let i = -1; i <= 1; i++) {
         const shot = addShot(battle, "enemy_orb", e, aim + i * step, 1, GROK.waveSpeed);
         Object.assign(shot, { sourceEnemy: "grok_elite", radius: 12, damage: GROK.waveDamage });
       }
-      events.push({ type: "enemy_fired", id: e.id, enemyId: "grok_elite", x: e.x, y: e.y });
       events.push({ type: "boss_skill_triggered", enemyId: "grok_elite", ownerId: e.id, skill: "grok_wave", x: e.x, y: e.y, count: 3 });
     }
   }
@@ -191,6 +199,11 @@ function stepGrok(battle: Battle, e: EnemyState, events: GameEvent[]) {
       startGrokDashAim(battle, e, GROK.aim, "grok_dash", events);
       break;
     case "aim":
+      if ((e.bossSkill === "grok_slam" || e.bossSkill === "grok_dash2") && !inSight(player, e)) {
+        setAction(e, "rest", e.grokEnraged ? GROK.enrageRest : GROK.rest);
+        e.bossSkill = null;
+        break;
+      }
       if (e.bossSkill === "grok_slam") {
         const count = e.grokEnraged ? 8 : 6;
         for (let i = 0; i < count; i++) {
@@ -208,13 +221,19 @@ function stepGrok(battle: Battle, e: EnemyState, events: GameEvent[]) {
         setAction(e, "rest", e.grokEnraged ? GROK.enrageRest : GROK.rest);
         e.bossSkill = null;
       } else {
+        if (e.bossSkill === "grok_dash2") events.push({ type: "boss_skill_triggered", enemyId: "grok_elite",
+          ownerId: e.id, skill: "grok_dash2", x: e.x, y: e.y });
         setAction(e, "dash", GROK.dash);
         events.push({ type: "boss_dashed", id: e.id, enemyId: "grok_elite" });
       }
       break;
     case "dash":
       e.dashCount = (e.dashCount ?? 0) + 1;
-      if ((e.dashChainLeft ?? 0) > 0) {
+      if (!inSight(player, e)) {
+        e.dashChainLeft = 0;
+        e.bossSkill = null;
+        setAction(e, "rest", e.grokEnraged ? GROK.enrageRest : GROK.rest);
+      } else if ((e.dashChainLeft ?? 0) > 0) {
         e.dashChainLeft = e.dashChainLeft! - 1;
         startGrokDashAim(battle, e, GROK.chainAim, "grok_dash2", events);
       } else if (e.grokEnraged || e.dashCount % 2 === 0) {
@@ -236,6 +255,7 @@ function stepGrok(battle: Battle, e: EnemyState, events: GameEvent[]) {
       }
       break;
     case "rest":
+      e.waveShotTicks = 0;
       setAction(e, "move", GROK.chase);
       e.bossSkill = null;
   }
@@ -462,6 +482,7 @@ function stepTwins(battle: Battle, twins: EnemyState[], events: GameEvent[], fir
 export function stepEnemies(battle: Battle, events: GameEvent[], firstNewId: number) {
   const { state } = battle;
   const { player } = state;
+  let landed = 0;
   state.telegraphs = state.telegraphs.filter((t) => {
     if (t.kind === "gpt_wall" || t.kind === "gpt_audit_beam") {
       t.ticksLeft--;
@@ -470,10 +491,13 @@ export function stepEnemies(battle: Battle, events: GameEvent[], firstNewId: num
     if (--t.ticksLeft > 0) return true;
     if (t.kind === "twin_meteor") {
       const radius = t.width / 2;
-      events.push({
-        type: "boss_skill_triggered", enemyId: "gemini_twin", ownerId: t.ownerId,
-        skill: "twin_meteor", x: t.x1, y: t.y1, radius,
-      });
+      if (++landed === 3) {
+        for (const twin of state.enemies) if (twin.bossSkill === "twin_meteor") twin.bossSkill = null;
+        events.push({
+          type: "boss_skill_triggered", enemyId: "gemini_twin", ownerId: t.ownerId,
+          skill: "twin_meteor", x: t.x1, y: t.y1, radius, count: landed,
+        });
+      }
       if (dist(player, { x: t.x1, y: t.y1 }) <= radius + player.radius) {
         battle.pendingHazardHits.push({ id: state.nextEntityId++, from: { x: t.x1, y: t.y1 }, enemyId: "gemini_twin", damage: METEOR.damage });
       }
@@ -489,13 +513,20 @@ export function stepEnemies(battle: Battle, events: GameEvent[], firstNewId: num
     if (isBoss(e.enemyId)) continue;
     const speed = ENEMIES[e.enemyId].speed;
     if (dist(e, player) > 1) walk(e, chaseDirection(e, player, state.obstacles, speed * DT), speed);
-    if (e.enemyId !== "ad_turret" || battle.mode === "stress" || !readyToFire(e, player)) continue;
+  }
+  stepTwins(battle, state.enemies.filter((e) => e.enemyId === "gemini_twin"), events, firstNewId);
+  pushApart(state);
+}
+
+/** 挤压、墙修正和拾取击退均已完成。只按最终位置推进一次冷却。 */
+export function stepTurretFire(battle: Battle, events: GameEvent[]) {
+  const { enemies, player } = battle.state;
+  for (const e of enemies) {
+    if (e.enemyId !== "ad_turret" || !readyToFire(e, player)) continue;
     e.shotCooldownTicks = ORB_TICKS;
     addShot(battle, "enemy_orb", e, Math.atan2(player.y - e.y, player.x - e.x));
     events.push({ type: "enemy_fired", id: e.id, enemyId: e.enemyId, x: e.x, y: e.y });
   }
-  stepTwins(battle, state.enemies.filter((e) => e.enemyId === "gemini_twin"), events, firstNewId);
-  pushApart(state);
 }
 
 /** 杂兵互相挤开；Boss 不会被挤动，两只双子也互不推开 */

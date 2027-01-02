@@ -39,7 +39,7 @@ function start(legacy = false) {
   }
   return { g, s, until, kill };
 }
-test("同时落地按预警顺序，常规五颗与成神七颗交替星弹", () => {
+test("同时落地按预警顺序，常规五颗、成神金扇形与紫星环", () => {
   const { s, until } = start();
   until(192);
   const points = s.spawnMarkers.map((m) => [m.x, m.y]);
@@ -51,9 +51,9 @@ test("同时落地按预警顺序，常规五颗与成神七颗交替星弹", ()
   expect(s.enemies.map((e) => e.bossIndex)).toEqual([0, 1]);
   for (const [tick, index] of [
     [372, 0],
-    [504, 1],
+    [576, 1],
     [594, 0],
-    [759, 1],
+    [750, 1],
   ] as const) {
     expect(until(tick - 1).some((e) => e.type === "enemy_fired")).toBe(false);
     const boss = s.enemies[index]!;
@@ -62,6 +62,19 @@ test("同时落地按预警顺序，常规五颗与成神七颗交替星弹", ()
         .filter((e) => e.type === "enemy_fired")
         .map((e) => e.id),
     ).toEqual([boss.id]);
+    if (index === 1) {
+      const step = tick === 576 ? 0 : 1;
+      expect(boss.ringRotationStep).toBe(step + 1);
+      expect(boss.shotCooldownTicks).toBe(96);
+      const shots = s.projectiles.slice(-6);
+      expect(shots).toHaveLength(6);
+      shots.forEach((q, i) => {
+        const angle = ((i * 60 + step * 30) * Math.PI) / 180;
+        expect(q.vx).toBeCloseTo(210 * Math.cos(angle));
+        expect(q.vy).toBeCloseTo(210 * Math.sin(angle));
+      });
+      continue;
+    }
     const a = Math.atan2(s.player.y - boss.y, s.player.x - boss.x);
     const count = tick === 372 ? 5 : 7,
       speed = count === 5 ? 210 : 230;
@@ -104,7 +117,7 @@ function align(y = cy, legacy = false) {
   return a;
 }
 test.each([cy, cy + 38, cy + 38.01])(
-  "换位 54+21 tick，换位期间开火计时暂停，线段碰撞 y=%f",
+  "换位 57+21 tick，换位期间开火计时暂停，线段碰撞 y=%f",
   (y) => {
     const { s, until } = align(y);
     const cooldown = s.enemies.map((e) => e.shotCooldownTicks);
@@ -112,13 +125,13 @@ test.each([cy, cy + 38, cy + 38.01])(
     expect(s.telegraphs[0]).toMatchObject({
       x1: cx - 500,
       x2: cx + 500,
-      ticksLeft: 54,
+      ticksLeft: 57,
     });
-    until(683);
+    until(686);
     expect(s.enemies.map((e) => e.x)).toEqual([cx - 500, cx + 500]);
-    expect(until(684).filter((e) => e.type === "boss_dashed")).toHaveLength(2);
+    expect(until(687).filter((e) => e.type === "boss_dashed")).toHaveLength(2);
     expect(s.telegraphs).toEqual([]);
-    const hits = until(704).filter((e) => e.type === "player_hit");
+    const hits = until(707).filter((e) => e.type === "player_hit");
     expect(hits).toHaveLength(y <= cy + 38 ? 1 : 0);
     expect(s.enemies[0]!.x).toBeCloseTo(cx + 500, 6);
     expect(s.enemies[1]!.x).toBeCloseTo(cx - 500, 6);
@@ -243,7 +256,7 @@ test("离框依旧同步聚能和切态，每次只通知一次，歇菜冻结�
         bossPhaseSecondsLeft: sec,
         damageTakenMul: mul,
         invulnerable: phase === "god",
-        maxHp: 2400,
+        maxHp: 3600,
       });
     if (phase === "burnout") {
       expect(s.enemies[0]!.x).toBeCloseTo(150 + (78 * 0.35) / 60);
@@ -262,10 +275,10 @@ test("强制换位独立于常规冷却，成神结束取消预警或等冲完",
     for (const e of s.enemies) e.swapCooldownTicks = 300;
     until(630);
     expect(s.telegraphs).toHaveLength(1);
-    if (dash) until(684);
+    if (dash) until(687);
     for (const e of s.enemies) e.bossPhaseTicks = 1;
     if (dash) {
-      until(704);
+      until(707);
       expect(s.enemies[0]!.x).toBeCloseTo(cx + 500);
       expect(s.enemies[0]!.bossPhase).toBe("god");
     }
@@ -317,7 +330,7 @@ test("单只成神五弹，免疫仍消耗穿透且单只每秒限三次，歇�
   const events = Array.from({ length: 60 }, shoot).flat();
   expect(events.filter((x) => x.type === "enemy_immune")).toHaveLength(3);
   expect(events.some((x) => x.type === "enemy_hit")).toBe(false);
-  expect(e.hp).toBe(2400);
+  expect(e.hp).toBe(3600);
   expect(s.stats.damageByWeapon.whale_gun).toBe(0);
   expect(until(840).some((x) => x.type === "dash_warned")).toBe(false);
   expect(shoot()).toContainEqual(
@@ -327,7 +340,7 @@ test("单只成神五弹，免疫仍消耗穿透且单只每秒限三次，歇�
       vulnerable: true,
     }),
   );
-  expect(e.hp).toBe(2400 - 17);
+  expect(e.hp).toBe(3600 - 17);
   expect(s.stats.damageByWeapon.whale_gun).toBe(17);
 });
 test("延迟落地的双子接续首只时钟，首只阵亡后计时不重启", () => {
@@ -343,4 +356,45 @@ test("延迟落地的双子接续首只时钟，首只阵亡后计时不重启",
   expect(s.enemies).toHaveLength(1);
   until(480);
   expect(s.enemies[0]).toMatchObject({ bossPhase: "god", bossPhaseTicks: 360 });
+});
+test("成神换位沿线四雷，30 tick 后正交弹；三陨星按预告落地", () => {
+  const { s, until } = align();
+  until(687);
+  expect(s.starMines!.map((m) => m.x)).toEqual([
+    cx - 300,
+    cx - 100,
+    cx + 100,
+    cx + 300,
+  ]);
+  until(716);
+  expect(s.starMines![0]!.ticksLeft).toBe(1);
+  expect(
+    until(717).filter((v) => v.type === "star_mine_detonated"),
+  ).toHaveLength(4);
+  expect(s.projectiles.slice(-8).map((q) => q.vy)).toEqual([
+    185, -185, 185, -185, 185, -185, 185, -185,
+  ]);
+  until(719);
+  Object.assign(s.player, { x: cx, y: cy, invulnTicks: 0, knockbackTicks: 0 });
+  expect(until(720)).toContainEqual(
+    expect.objectContaining({
+      type: "boss_skill_warned",
+      skill: "twin_meteor",
+      ticksTotal: 57,
+    }),
+  );
+  expect(
+    s.telegraphs.filter((t) => t.kind === "twin_meteor" && t.width === 136),
+  ).toHaveLength(3);
+  until(776);
+  s.player.invulnTicks = 0;
+  const landed = until(777);
+  expect(
+    landed.filter(
+      (v) => v.type === "boss_skill_triggered" && v.skill === "twin_meteor",
+    ),
+  ).toHaveLength(1);
+  expect(landed).toContainEqual(
+    expect.objectContaining({ type: "player_hit", damage: 16 }),
+  );
 });

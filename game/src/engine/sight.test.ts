@@ -118,7 +118,8 @@ test.each(["ad_turret", "gemini_twin"] as const)(
     const f = frame(),
       e = add(f, id, SIGHT_WIDTH / 2 + 1);
     e.shotCooldownTicks = 19;
-    const step = () => enemyFire(f, f.s.nextEntityId);
+    const step = () =>
+      enemyFire(f, f.s.nextEntityId, id === "ad_turret" ? id : "boss");
     step();
     step();
     expect(e.shotCooldownTicks).toBe(18);
@@ -140,7 +141,7 @@ test("Grok 框外继续追，进框即瞄准，玩家离开不取消冲锋", () 
   e.actionTicks = 1;
   step();
   expect(e).toMatchObject({ action: "move", actionTicks: 1 });
-  expect(e.x).toBeCloseTo(cx + SIGHT_WIDTH / 2 + 1 - 200 / Hz);
+  expect(e.x).toBeCloseTo(cx + SIGHT_WIDTH / 2 + 1 - 253 / Hz);
   step();
   expect(e.action).toBe("aim");
   f.s.player.x = WALKABLE.minX;
@@ -169,16 +170,16 @@ test("一只双子在框外就等，入框立即换位，离框后仍完成", ()
   expect(b.x).toBeCloseTo(ax);
 });
 
-test.each(["grok_elite", "gemini_twin", "popup_bug"] as const)(
-  "%s 在 420 边界正常移动，超出时仅 Boss 加速",
+test.each(["grok_elite", "gemini_twin", "gpt_boss", "popup_bug"] as const)(
+  "%s 在 480 边界正常移动，超出时仅 Boss 加速",
   (id) => {
     const f = frame(6),
-      e = add(f, id, 420);
-    for (const d of [421, 420, 419]) {
+      e = add(f, id, 480);
+    for (const d of [481, 480, 479]) {
       e.x = cx + d;
       chase(f, f.s.nextEntityId);
       const speed =
-        d > 420 && id !== "popup_bug" ? 200 : c.enemies[id].moveSpeed;
+        d > 480 && id !== "popup_bug" ? 253 : c.enemies[id].moveSpeed;
       expect(e.x).toBeCloseTo(cx + d - speed / Hz);
     }
   },
@@ -188,7 +189,7 @@ test("敌弹在地图内离主角 900 时保留，下一步超出即移除", () 
   const f = frame(),
     e = add(f, "ad_turret", 250);
   e.shotCooldownTicks = 1;
-  enemyFire(f, f.s.nextEntityId);
+  enemyFire(f, f.s.nextEntityId, "ad_turret");
   const b = f.s.projectiles[0]!;
   f.s.player.x = WALKABLE.minX;
   b.x = f.s.player.x + 899;
@@ -197,4 +198,68 @@ test("敌弹在地图内离主角 900 时保留，下一步超出即移除", () 
   expect(f.s.projectiles).toHaveLength(1);
   shoot(f);
   expect(f.s.projectiles).toHaveLength(0);
+});
+
+test.each(["grok_elite", "gemini_twin", "gpt_boss"] as const)(
+  "%s 追击不取整，不叠冲刺、击退或狂暴，低速保底",
+  (id) => {
+    const f = frame(6),
+      e = add(f, id, 600);
+    if (id === "grok_elite") e.grokEnraged = true;
+    Object.assign(f.s.player, { dashTicks: 4, knockbackTicks: 3 });
+    for (const pct of [33, -20]) {
+      f.s.player.stats.moveSpeedPct = pct;
+      const x = e.x;
+      chase(f, f.s.nextEntityId);
+      expect((x - e.x) * Hz).toBeCloseTo(
+        Math.max(240, 220 * (1 + pct / 100) * 1.15),
+      );
+    }
+  },
+);
+
+test("红叉正好180不换点，护卫压点保留来源并锁定最后一次坐标", () => {
+  const f = frame(),
+    { s } = f;
+  const marker = {
+    id: s.nextEntityId++,
+    enemyId: "ad_turret" as const,
+    summonerId: 55,
+    x: cx + 179,
+    y: cy,
+    ticksLeft: 1,
+    ticksTotal: 48,
+  };
+  s.spawnMarkers.push(marker);
+  spawn(f);
+  const { x, y, id } = marker;
+  expect(f.events).toContainEqual({
+    type: "spawn_relocated",
+    markerId: id,
+    x,
+    y,
+  });
+  expect(s.spawnMarkers[0]).toMatchObject({
+    id,
+    summonerId: 55,
+    ticksLeft: 48,
+  });
+  s.player.x = WALKABLE.minX;
+  expect(inSight(s.player, marker)).toBe(false);
+  for (let i = 0; i < 47; i++) spawn(f);
+  expect(s.enemies).toHaveLength(0);
+  spawn(f);
+  expect(f.events.at(-1)).toMatchObject({ type: "enemy_spawned", x, y });
+  s.spawnMarkers.push({
+    ...marker,
+    id: s.nextEntityId++,
+    ticksLeft: 1,
+    x: s.player.x + 180,
+    y: cy,
+  });
+  spawn(f);
+  expect(f.events.at(-1)).toMatchObject({
+    type: "enemy_spawned",
+    x: s.player.x + 180,
+  });
 });

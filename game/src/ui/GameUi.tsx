@@ -8,7 +8,7 @@ import { ResultScreen } from "./ResultScreen";
 import { ShopScreen } from "./ShopScreen";
 import { TitleScreen } from "./TitleScreen";
 import { preloadIconAtlas } from "./UiIcon";
-import { BOSS_PHASE_ALERT_TEXT, NODE_ALERT_TEXT, resolveBossPhase, waveBannerText } from "./labels";
+import { BOSS_PHASE_ALERT_TEXT, BOSS_SKILLS, NODE_ALERT_TEXT, resolveBossPhase, waveBannerText } from "./labels";
 import "./styles.css";
 
 const WAVE_BANNER_MS = 1500;
@@ -21,6 +21,8 @@ export const GameUi: FC<GameUiProps> = ({ snapshot, settings, actions, meta }) =
   const bannerText = waveBannerText(snapshot.hud);
   const gptPhase = snapshot.hud.bosses.find(b => b.enemyId === "gpt_boss")?.gptPhase;
 
+  const enraged = snapshot.hud.bosses.some(b => b.grokEnraged);
+  const skill = snapshot.hud.bosses.find(b => b.activeSkill)?.activeSkill ?? null;
   const geminiBoss = snapshot.hud.bosses.find((b) => b.enemyId === "gemini_twin");
   const geminiPhase = geminiBoss ? resolveBossPhase(geminiBoss) : "normal";
   const dataNodeId = snapshot.hud.dataNode?.id ?? null;
@@ -65,6 +67,8 @@ export const GameUi: FC<GameUiProps> = ({ snapshot, settings, actions, meta }) =
   const alertSeqRef = useRef(0);
   const alertTrackerRef = useRef<{
     runId: number;
+    skill: typeof skill;
+    enraged: boolean;
     geminiPhase: BossPhase;
     gptPhase: typeof gptPhase;
     nodeId: number | null;
@@ -82,17 +86,24 @@ export const GameUi: FC<GameUiProps> = ({ snapshot, settings, actions, meta }) =
 
     const previous = alertTrackerRef.current?.runId === runId ? alertTrackerRef.current : null;
     alertTrackerRef.current = {
-      runId, geminiPhase, gptPhase, nodeId: dataNodeId, nodeState: dataNodeState,
+      runId, skill, enraged, geminiPhase, gptPhase, nodeId: dataNodeId, nodeState: dataNodeState,
       nodesCaptured: nodesCaptured ?? previous?.nodesCaptured ?? 0,
     };
     const makeAlert = (tone: HudAlertTone, text: string): HudAlertInfo => ({
       id: ++alertSeqRef.current, tone, text,
     });
-    const boss = gptPhase === 2 && previous?.gptPhase !== 2
+    const skillInfo = skill && skill !== previous?.skill ? BOSS_SKILLS[skill] : null;
+    const danger = skillInfo
+      ? makeAlert("boss-skill", `${skillInfo.name} · ${skillInfo.hint}`)
+      : enraged && !previous?.enraged
+        ? makeAlert("boss-skill", "女王狂暴 · 小心折返连冲")
+        : null;
+    const phaseAlert = gptPhase === 2 && previous?.gptPhase !== 2
       ? makeAlert("boss-gpt", "GPT 全面免责！躲开扇形弹")
       : geminiPhase !== "normal" && geminiPhase !== previous?.geminiPhase
         ? makeAlert(`boss-${geminiPhase}`, BOSS_PHASE_ALERT_TEXT[geminiPhase])
         : null;
+    const boss = danger ?? phaseAlert;
     const captured = previous && nodesCaptured != null && nodesCaptured > previous.nodesCaptured;
     const nodeChanged = dataNodeId !== previous?.nodeId || dataNodeState !== previous?.nodeState;
     const node = captured
@@ -111,7 +122,7 @@ export const GameUi: FC<GameUiProps> = ({ snapshot, settings, actions, meta }) =
       }
       return node ? [node] : queue;
     });
-  }, [phase, runId, geminiPhase, gptPhase, dataNodeId, dataNodeState, nodesCaptured]);
+  }, [phase, runId, skill, enraged, geminiPhase, gptPhase, dataNodeId, dataNodeState, nodesCaptured]);
 
   useEffect(() => {
     if (!hudAlert) return;
@@ -176,6 +187,7 @@ export const GameUi: FC<GameUiProps> = ({ snapshot, settings, actions, meta }) =
         <BattleHud
           phase={phase}
           hud={snapshot.hud}
+          slots={snapshot.slots}
           settings={settings}
           actions={actions}
           inert={phase === "paused" || gameoverWaiting}

@@ -91,9 +91,10 @@ export function hitWalls(battle: Battle, shot: ProjectileState, events: GameEven
   if (shot.faction !== "player") return false;
   for (const w of state.obstacles ?? []) {
     if (shot.hitIds.includes(w.id) || wallDistance(shot, w) > shot.radius + w.radius) continue;
+    delete shot.estimate;
     shot.hitIds.push(w.id);
     w.hp = Math.max(0, w.hp - shot.damage);
-    events.push({ type: "obstacle_hit", id: w.id, x: shot.x, y: shot.y, damage: shot.damage,
+    events.push({ type: "obstacle_hit", ...(shot.shot && { shot: shot.shot }), id: w.id, x: shot.x, y: shot.y, damage: shot.damage,
       hp: w.hp, maxHp: w.maxHp, weaponId: shot.sourceWeapon! });
     if (!w.hp) {
       removeWall(state, w, "destroyed", events);

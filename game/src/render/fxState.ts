@@ -1,3 +1,4 @@
+import { eachRay } from "./volley";
 import type { EnemyId, EntityId, RenderFrame, Tier, WeaponId } from "../contract/types";
 import { ARENA_WIDTH, WEAPON_SLOT_COUNT } from "../contract/types";
 import { getTwinColor, isBossEnemy } from "./visualModel";
@@ -6,7 +7,7 @@ export const MAX_PARTICLES = 220;
 export const MAX_FLOATING_TEXTS = 72;
 export const MAX_FADE_GHOSTS = 64;
 export const MAX_SHOCKWAVES = 32;
-export const MAX_BEAMS = 24;
+export const MAX_BEAMS = 36;
 export const MAX_EXPLOSIONS = 16;
 
 export interface FxParticle {
@@ -59,6 +60,7 @@ export interface FxShockwave {
 }
 
 export interface FxBeam {
+  branch: boolean;
   active: boolean;
   x1: number;
   y1: number;
@@ -166,7 +168,7 @@ export class FxSystem {
     }
     for (let i = 0; i < MAX_BEAMS; i++) {
       this.beams.push({
-        active: false, x1: 0, y1: 0, x2: 0, y2: 0, tier: 1, ageMs: 0, lifeMs: 1,
+        branch: false, active: false, x1: 0, y1: 0, x2: 0, y2: 0, tier: 1, ageMs: 0, lifeMs: 1,
       });
     }
     for (let i = 0; i < MAX_EXPLOSIONS; i++) {
@@ -221,7 +223,7 @@ export class FxSystem {
         case "weapon_fired": {
           this.weaponRecoilMs[ev.slot] = 110;
           if (ev.weaponId === "think_ray") {
-            this.spawnBeam(ev.x, ev.y, ev.targetX, ev.targetY, ev.tier);
+            eachRay(ev, (from, x, y, branch) => this.spawnBeam(from.x, from.y, x, y, ev.tier, branch));
             // 射线落点小闪光粒子
             for (let i = 0; i < 4 && this.simpleSurge; i++) {
               const angle = Math.random() * Math.PI * 2;
@@ -233,13 +235,14 @@ export class FxSystem {
                 Math.sin(angle) * speed,
                 160 + Math.random() * 80,
                 4,
-                ev.tier === 4 ? 0xfb5660 : ev.tier === 3 ? 0xa78bfa : 0x67e8f9,
+                ev.tier === 4 ? 0xffb535 : ev.tier === 3 ? 0xa78bfa : 0x67e8f9,
                 "diamond",
               );
             }
           } else if (ev.weaponId === "mini_turret" && this.simpleSurge) {
             // 炮台放置时的展开青色光圈
-            this.spawnShockwave(ev.x, ev.y, 8, 30, 0x38bdf8, 220);
+            const point = ev.volley?.shots.find(s => s.kind === "deploy") ?? ev;
+            this.spawnShockwave(point.x, point.y, 8, 30, 0x38bdf8, 220);
           }
           break;
         }
@@ -249,7 +252,7 @@ export class FxSystem {
         }
         case "explosion": {
           this.spawnExplosion(ev.x, ev.y, ev.radius);
-          if (this.simpleSurge) this.spawnShockwave(ev.x, ev.y, Math.max(12, ev.radius * 0.25), ev.radius, 0xfb5660, 250);
+          if (this.simpleSurge) this.spawnShockwave(ev.x, ev.y, Math.max(12, ev.radius * 0.25), ev.radius, 0xffb535, 250);
           for (let i = 0; i < 12 && this.simpleSurge; i++) {
             const angle = (Math.PI * 2 * i) / 12 + (Math.random() - 0.5) * 0.25;
             const speed = 110 + Math.random() * 140;
@@ -260,13 +263,17 @@ export class FxSystem {
               Math.sin(angle) * speed,
               220 + Math.random() * 120,
               4.5,
-              i % 2 === 0 ? 0xfb5660 : 0xfde047,
+              i % 2 === 0 ? 0xffb535 : 0xfde047,
               "diamond",
             );
           }
           this.bumpShake(3.2);
           break;
         }
+        case "combat_drop_collected":
+          if (ev.kind === "drop_heal" && ev.heal)
+            this.spawnFloatingText(playerX, playerY - 68, `+${ev.heal}`, "heal");
+          break;
         case "node_captured":
           if (ev.heal > 0) this.spawnFloatingText(playerX, playerY - 68, `+${ev.heal}`, "heal");
           break;
@@ -465,8 +472,9 @@ export class FxSystem {
       }
     }
 
-    // 敌人从状态里消失且无 enemy_killed → 波末撤走淡出（保留自身轮廓与双子编号）
-    if (!restarted && this.prevEnemies.size > 0) {
+    // 远离回收同样没有击杀事件，只有清波才生成淡出残影。
+    const sweep = state.phase === "wave_sweep" || events.some(e => e.type === "wave_cleared");
+    if (!restarted && sweep && this.prevEnemies.size > 0) {
       const aliveIds = new Set<EntityId>();
       for (const e of state.enemies) aliveIds.add(e.id);
       for (const [id, prev] of this.prevEnemies) {
@@ -736,10 +744,11 @@ export class FxSystem {
     slot.lifeMs = lifeMs;
   }
 
-  private spawnBeam(x1: number, y1: number, x2: number, y2: number, tier: Tier): void {
+  private spawnBeam(x1: number, y1: number, x2: number, y2: number, tier: Tier, branch: boolean): void {
     const slot = this.beams[this.beamCursor]!;
     this.beamCursor = (this.beamCursor + 1) % MAX_BEAMS;
     slot.active = true;
+    slot.branch = branch;
     slot.x1 = x1;
     slot.y1 = y1;
     slot.x2 = x2;

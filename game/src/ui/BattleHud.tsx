@@ -3,10 +3,13 @@ import type {
   AppSettings,
   DeepReadonly,
   GamePhase,
+  HudEmpView,
   HudView,
   UiActions,
+  UiSnapshot,
 } from "../contract/types";
-import { bossBarColor, formatPhaseSeconds, resolveBossPhase } from "./labels";
+import { BOSS_SKILLS, TIER_META, bossBarColor, formatPhaseSeconds, resolveBossPhase } from "./labels";
+import { Minimap } from "./Minimap";
 import { UiIcon } from "./UiIcon";
 
 export interface WaveBannerInfo {
@@ -15,6 +18,7 @@ export interface WaveBannerInfo {
 }
 
 export type HudAlertTone =
+  | "boss-skill"
   | "boss-gpt"
   | "boss-god"
   | "boss-burnout"
@@ -30,6 +34,7 @@ export interface HudAlertInfo {
 
 interface BattleHudProps {
   phase: GamePhase;
+  slots?: DeepReadonly<UiSnapshot["slots"]>;
   hud: DeepReadonly<HudView>;
   settings: Readonly<AppSettings>;
   actions: UiActions;
@@ -39,6 +44,53 @@ interface BattleHudProps {
 }
 
 const clampPct = (value: number) => Math.max(0, Math.min(100, value));
+
+// 战斗中只列当前形态。按实际槽号标记空缺，合并后直接跟随新快照。
+const WeaponRack: FC<Pick<BattleHudProps, "slots">> = ({ slots }) => {
+  if (!slots?.some(slot => slot?.form?.label?.trim())) return null;
+  return (
+    <ol className="ui-hud-weapons" aria-label="当前武器" data-testid="hud-weapons">
+      {slots.map(slot => {
+        if (!slot) return null;
+        const tier = TIER_META[slot.tier];
+        const current = slot.form?.label?.trim();
+        const next = slot.tier < 4 && slot.nextForm?.label?.trim();
+        const label = [`槽 ${slot.slot + 1}`, slot.name, tier.label, current, next && `合并后${next}`]
+          .filter(Boolean).join("，");
+        return (
+          <li key={slot.slot} aria-label={label}>
+            <span>{slot.slot + 1}</span>
+            <UiIcon id={slot.weaponId} size={18} />
+            {current && <span className="ui-hud-weapon-name">{slot.name}</span>}
+            <b style={{ color: tier.color }}>{tier.label[0]}</b>
+            <span>{current || slot.name}</span>
+          </li>
+        );
+      })}
+    </ol>
+  );
+};
+
+const EmpMeter: FC<{ emp: DeepReadonly<HudEmpView> }> = ({ emp }) => {
+  const cooling = emp.cooldownSecondsLeft > 0;
+  const progress = cooling && emp.cooldownDurationSec > 0
+    ? emp.cooldownSecondsLeft / emp.cooldownDurationSec
+    : emp.ratio;
+  return (
+    <div className="ui-emp" data-testid="hud-emp">
+      算力充能
+      {emp.capped ? " · 本波已满载" : (
+        <>
+          <div className="ui-meter-track ui-emp-track">
+            <div className={`ui-meter-fill ${cooling ? "is-cooling" : ""}`}
+              style={{ width: `${clampPct(progress * 100)}%` }} />
+          </div>
+          {cooling ? `冷却 ${formatPhaseSeconds(emp.cooldownSecondsLeft)}` : `${emp.charge}/${emp.max}`}
+        </>
+      )}
+    </div>
+  );
+};
 
 const ShieldLockIcon: FC = () => (
   <svg
@@ -94,6 +146,7 @@ const BrokenShieldIcon: FC = () => (
 
 export const BattleHud: FC<BattleHudProps> = ({
   phase,
+  slots,
   hud,
   settings,
   actions,
@@ -109,6 +162,9 @@ export const BattleHud: FC<BattleHudProps> = ({
   const isSweep = phase === "wave_sweep";
   const isTwins = hud.bosses.some((boss) => boss.enemyId === "gemini_twin");
 
+  const shield = hud.shieldSecondsLeft ?? 0;
+  const shieldPct = hud.shieldDurationSec && hud.shieldDurationSec > 0
+    ? clampPct(100 * shield / hud.shieldDurationSec) : 100;
   const overclockSec = hud.overclockSecondsLeft ?? 0;
   const showOverclock = overclockSec > 0;
   const overclockDuration =
@@ -174,6 +230,17 @@ export const BattleHud: FC<BattleHudProps> = ({
             <UiIcon id="gold" size={18} />
             <span>{hud.gold}</span>
           </span>
+          {(hud.emp || shield > 0) && (
+            <div className="ui-pickup-status">
+              {shield > 0 && (
+                <span className="ui-shield" data-testid="hud-shield"
+                  style={{ backgroundSize: `${shieldPct}% 100%` }}>
+                  护盾 {formatPhaseSeconds(shield)}
+                </span>
+              )}
+              {hud.emp && <EmpMeter emp={hud.emp} />}
+            </div>
+          )}
         </div>
 
         <div className="ui-hud-center">
@@ -269,6 +336,9 @@ export const BattleHud: FC<BattleHudProps> = ({
         </div>
       </div>
 
+      <WeaponRack slots={slots} />
+      {hud.minimap && <Minimap map={hud.minimap} />}
+
       <div className="ui-hud-bottom">
         <div
           className={`ui-hud-panel ui-dash-box ${dashReady ? "is-ready" : ""}`}
@@ -312,9 +382,19 @@ export const BattleHud: FC<BattleHudProps> = ({
                 >
                   <div className="ui-boss-head">
                     <div className="ui-boss-title-group">
-                      <span className="ui-boss-name" style={{ color }}>
-                        {boss.name}
+                      <span className="ui-boss-identity" style={{ color }}>
+                        {boss.enemyId === "gemini_twin" && (
+                          <span className="ui-twin-label">{boss.index === 0 ? "金" : "紫"}</span>
+                        )}
+                        <span className="ui-boss-name">{boss.name}</span>
                       </span>
+                      {(boss.grokEnraged || boss.activeSkill) && (
+                        <span className="ui-boss-skill">
+                          {boss.grokEnraged && "狂暴"}
+                          {boss.grokEnraged && boss.activeSkill && " · "}
+                          {boss.activeSkill && BOSS_SKILLS[boss.activeSkill].name}
+                        </span>
+                      )}
                       {isGpt && boss.gptPhase != null && (
                         <span className="ui-boss-phase-badge is-gpt" data-testid="hud-gpt-phase">
                           {boss.gptPhase === 2 ? "二阶段 · 全面免责" : "一阶段 · 甩锅弹"}

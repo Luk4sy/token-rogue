@@ -32,7 +32,7 @@ export class WaterFx extends Pieces {
     this.update(state.phase === "paused" ? 0 : Math.min(50, Math.max(0, deltaMs)));
     let crits = 0;
     for (const e of events.slice(start + 1)) {
-      if (e.type === "weapon_fired" && (e.weaponId === "whale_gun" || e.weaponId === "boom_whale"))
+      if (e.type === "weapon_fired" && !e.volley && (e.weaponId === "whale_gun" || e.weaponId === "boom_whale"))
         this.jet(Math.atan2(e.targetY - e.y, e.targetX - e.x), e.tier);
       if (e.type !== "enemy_hit") continue;
       const radius = state.enemies.find((m) => m.id === e.id)?.radius ?? 15;
@@ -40,8 +40,7 @@ export class WaterFx extends Pieces {
       if (e.crit && crits++ < MAX_CRITS) this.spikes(front?.x ?? e.x, front?.y ?? e.y, Math.atan2(e.y - bodyY, e.x - bodyX), e.id);
       if (e.weaponId !== "whale_gun" && e.weaponId !== "boom_whale") continue;
       const boom = e.weaponId === "boom_whale";
-      const shot = this.shots.striker(boom ? "boomerang" : "whale", e.x, e.y);
-      const angle = shot ? shot.heading : Math.atan2(e.y - bodyY, e.x - bodyX);
+      const angle = this.shots.impact(boom ? "boomerang" : "whale", e.x, e.y, e.shot) ?? Math.atan2(e.y - bodyY, e.x - bodyX);
       const depth = 0.55 * radius;
       const x = front?.x ?? e.x - Math.cos(angle) * depth,
         y = front?.y ?? e.y - Math.sin(angle) * depth;

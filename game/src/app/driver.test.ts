@@ -234,3 +234,26 @@ test("恢复时不补暂停期间的时间，余量保留", () => {
   s.driver.frame(1060 + STEP_MS);
   expect(s.engine.getState().tick).toBe(2);
 });
+
+test.each([30, 60, 144])("v8 %iHz 补帧与空帧只交付实际开火轮次，暂停重开切断旧局", hz => {
+  const s = setup("volley-mixed");
+  s.driver.dispatch({ type: "start_run", config });
+  const ids = (events: readonly GameEvent[]) => events.flatMap(e =>
+    (e.type === "weapon_fired" || e.type === "turret_fired") && e.volley ? [e.volley.volleyId] : []);
+  for (let i = 0; i <= hz; i++) s.driver.frame(i * 1000 / hz);
+  const fired = ids(s.frames.flatMap(f => f.events));
+  expect(fired).toEqual(ids(s.produced));
+  expect(new Set(fired).size).toBe(fired.length);
+  expect(fired[0]).toBe(1);
+  s.driver.togglePause();
+  s.driver.frame(2000);
+  expect(ids(s.frames.at(-1)!.events)).toEqual([]);
+  s.driver.togglePause();
+  s.driver.frame(3000);
+  expect(ids(s.frames.at(-1)!.events)).toEqual([]);
+  s.driver.togglePause();
+  s.driver.dispatch({ type: "start_run", config });
+  s.driver.frame(4000);
+  expect(s.frames.at(-1)!.events.map(e => e.type)).toEqual(["run_started", "phase_changed", "wave_started"]);
+  expect(s.frames.at(-1)!.events[0]).toMatchObject({ runId: 2 });
+});

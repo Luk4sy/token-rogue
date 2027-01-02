@@ -5,6 +5,7 @@ import {
   SIGHT_WIDTH,
   WALKABLE,
   type Rect,
+  type PlayerState,
 } from "../contract/types";
 
 type Point = { x: number; y: number };
@@ -35,4 +36,18 @@ export function spawnBox(player: Point): Rect {
     maxX: Math.min(WALKABLE.maxX, box.maxX),
     maxY: Math.min(WALKABLE.maxY, box.maxY),
   };
+}
+
+// 仅随机刷怪裁掉后沿，护卫阵型与开火视野不跟随朝向。
+export function randomSpawnBox(p: PlayerState, lead = 0): Rect {
+  const box = spawnBox(p);
+  if (p.moving && lead) {
+    const dx = 2 * lead * (p.dashTicks ? p.dashDirX : p.facingX);
+    const dy = 2 * lead * (p.dashTicks ? p.dashDirY : p.facingY);
+    box.minX += Math.max(0, dx);
+    box.maxX += Math.min(0, dx);
+    box.minY += Math.max(0, dy);
+    box.maxY += Math.min(0, dy);
+  }
+  return box;
 }

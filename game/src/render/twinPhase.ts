@@ -13,6 +13,20 @@ export class TwinPhase {
   readonly view = new Graphics();
   private pulse = 0;
 
+  /** 星弹本身保留白芯红边，发射端用金扇面或紫环显示分工。 */
+  volley(e: DeepReadonly<EnemyState>, paired: boolean, aim: number, fired: boolean) {
+    const purple = e.bossIndex === 1;
+    const ring = paired && purple;
+    const count = !paired ? 5 : ring ? 6 : 7;
+    const step = ring ? Math.PI / 3 : 14 * Math.PI / 180;
+    const start = ring ? ((e.ringRotationStep ?? 0) - Number(fired)) * Math.PI / 6 : aim - step * (count - 1) / 2;
+    for (let i=0; i<count; i++) {
+      const a = start + step*i, c=Math.cos(a), s=Math.sin(a);
+      this.view.moveTo(c*39,s*39).lineTo(c*51,s*51)
+        .stroke({color:purple ? VIOLET : GOLD, width:3, cap:"round"});
+    }
+  }
+
   reset() {
     this.pulse = 0;
     this.view.clear().visible = false;

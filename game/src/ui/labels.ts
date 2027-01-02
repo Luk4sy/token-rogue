@@ -1,5 +1,6 @@
 import type {
   BossId,
+  BossSkillId,
   BossPhase,
   HudView,
   DeepReadonly,
@@ -19,7 +20,7 @@ export const TIER_META: Record<Tier, TierMeta> = {
   1: { label: "白 Lv.1", color: "#cbd5e1", bg: "rgba(203, 213, 225, 0.14)" },
   2: { label: "蓝 Lv.2", color: "#38bdf8", bg: "rgba(56, 189, 248, 0.16)" },
   3: { label: "紫 Lv.3", color: "#a78bfa", bg: "rgba(167, 139, 250, 0.18)" },
-  4: { label: "红 Lv.4", color: "#fb5660", bg: "rgba(251, 86, 96, 0.18)" },
+  4: { label: "橙 Lv.4", color: "#ffb454", bg: "rgba(245, 158, 11, 0.18)" },
 };
 
 export const UPGRADE_TIER_META: Record<UpgradeTier, TierMeta> = {
@@ -72,6 +73,19 @@ export const NODE_ALERT_TEXT = {
   captured: "占领成功！算力超频开启",
 } as const;
 
+export const BOSS_SKILLS: Record<BossSkillId, { name: string; hint: string }> = {
+  grok_dash: { name: "直线冲锋", hint: "侧移躲开" },
+  grok_dash2: { name: "折返连冲", hint: "再次侧移" },
+  grok_slam: { name: "战斧重砸", hint: "退出红圈" },
+  grok_wave: { name: "三连飞斧", hint: "穿过弹缝" },
+  twin_swap: { name: "星雷换位", hint: "绕开连线" },
+  twin_meteor: { name: "陨星点名", hint: "避开落点" },
+  gpt_wall: { name: "免责墙", hint: "冲刺穿墙" },
+  gpt_wall_pulse: { name: "条款引爆", hint: "打碎红边墙" },
+  gpt_audit_beam: { name: "审查扫射", hint: "冲刺穿光束" },
+  gpt_summon: { name: "护卫召唤", hint: "小心包围" },
+};
+
 export function formatPhaseSeconds(seconds?: number): string {
   return seconds == null ? "" : `${Math.max(0, seconds).toFixed(1)}s`;
 }
@@ -105,7 +119,8 @@ export interface PlayerStatRow {
   readonly value: string;
 }
 
-export function buildStatRows(stats: DeepReadonly<StatsView>): readonly PlayerStatRow[] {
+export function buildStatRows(stats: DeepReadonly<StatsView>, emp?: DeepReadonly<HudView["emp"]>): readonly PlayerStatRow[] {
+  const efficiency = stats.empChargeEfficiencyPct;
   const signedPct = (n: number) => `${n >= 0 ? "+" : ""}${n}%`;
   return [
     { label: "最大血量", value: `${stats.maxHp}` },
@@ -114,5 +129,10 @@ export function buildStatRows(stats: DeepReadonly<StatsView>): readonly PlayerSt
     { label: "暴击率", value: `${stats.critChance}%` },
     { label: "移动速度", value: `${stats.moveSpeed} px/s` },
     { label: "吸豆范围", value: `${stats.pickupRadius} px` },
+    ...(emp ? [{ label: "脉冲半径", value: `${emp.radius} px` }] : []),
+    ...(efficiency == null ? [] : [{
+      label: "充能效率",
+      value: efficiency === 0 ? "0%" : signedPct(efficiency),
+    }]),
   ];
 }

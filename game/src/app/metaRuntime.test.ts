@@ -3,6 +3,8 @@ import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { createRuntime, type Runtime } from "./runtime";
 import { parseParams } from "./params";
 import { META_KEY } from "./storage";
+import { previewMap } from "./fake/arena";
+import { createRenderer } from "../render";
 import { gameContent } from "../data";
 import { createEngine } from "../engine";
 import type { GameState } from "../contract/types";
@@ -14,7 +16,7 @@ vi.mock("../audio", () => ({
   createSoundPlayer: () => ({ unlock() {}, destroy() {}, handle, playCue: cue, setMuted() {} }),
 }));
 vi.mock("../render", () => ({
-  createRenderer: () => ({ mount: async () => {}, destroy() {}, render() {}, toArena: () => null }),
+  createRenderer: vi.fn(() => ({ mount: async () => {}, destroy() {}, render() {}, toArena: () => null })),
 }));
 
 const data = new Map<string, string>();
@@ -213,4 +215,24 @@ test("相同主键的 sessionStorage 删除和清空不影响成长档", async (
   }
   expect(rt.getMeta()?.storage).toBe("persistent");
   expect(await rt.metaActions!.clearMeta(true)).toBe(true);
+});
+
+test("正式画布接收当前内容的地图，单波沿用正式表，假场景用预览表", async () => {
+  const previous = gameContent.arenaMap;
+  const map = structuredClone(previewMap);
+  map.hub.minX = 1035;
+  map.pois[0]!.x = 1435;
+  try {
+    gameContent.arenaMap = map;
+    for (const query of ["", "?only=8", "?scene=big-map&view=art"]) {
+      await mount(query);
+      expect(vi.mocked(createRenderer).mock.calls.at(-1)?.[0]).toBe(query.includes("scene") ? previewMap : map);
+    }
+    delete gameContent.arenaMap;
+    await mount("");
+    expect(vi.mocked(createRenderer).mock.calls.at(-1)?.[0]).toBeUndefined();
+  } finally {
+    if (previous) gameContent.arenaMap = previous;
+    else delete gameContent.arenaMap;
+  }
 });

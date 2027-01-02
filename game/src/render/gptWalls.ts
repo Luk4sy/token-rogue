@@ -75,6 +75,19 @@ class Wall {
       .clear()
       .roundRect(-width / 2 + 0.75, -r + 0.75, width - 1.5, 2 * r - 1.5, r - 0.75)
       .stroke({ color, width: 1.5, alpha: warning ? 0.95 : 0.55 });
+    // 提示将喷弹的三对出口。局部 y 轴即墙面法线，不改变端帽和实体宽度。
+    if ("radius" in w && (w.detonateTicks ?? 0) > 0) {
+      const ticks = w.detonateTicks!;
+      const progress = 1 - ticks / Math.max(ticks, w.detonateTotal ?? ticks);
+      const pulse = 0.5 + 0.5 * Math.cos(ticks * 0.55);
+      this.edge.roundRect(-width/2+1.5,-r+1.5,width-3,2*r-3,r-1.5)
+        .fill({color:0xff294b,alpha:0.12+0.22*pulse})
+        .stroke({color:0xff294b,width:3,alpha:0.72+0.28*pulse});
+      for (const side of [-1,1]) for (const x of [-50,0,50]) {
+        const y=side*(r+3+6*progress);
+        this.edge.moveTo(x-5,y).lineTo(x,y+side*6).lineTo(x+5,y).stroke({color:0xff4855,width:3});
+      }
+    }
     this.flash.clear();
     if (!this.base) {
       this.flash
@@ -120,6 +133,9 @@ export class GptWalls {
       case "gpt_wall_warned":
         for (const id of ev.telegraphIds) this.flashes.set(id, 0.6);
         break;
+      case "obstacle_charge_started":
+        this.flashes.set(ev.id, 0.5);
+        break;
       case "obstacle_spawned":
         this.flashes.delete(ev.telegraphId);
         this.flashes.set(ev.obstacle.id, 1);
@@ -151,6 +167,15 @@ export class GptWalls {
                 life: 230,
               });
             }
+          }
+          break;
+        }
+        if (ev.reason === "detonated") {
+          // 红弹由快照绘制，只溅出玻璃，不重复生成弹丸或奖励金边。
+          for (let i=0; i<10; i++) {
+            const a = i * Math.PI / 5;
+            this.shards?.add("glass", { x:ev.x, y:ev.y, vx:320*Math.cos(a), vy:320*Math.sin(a),
+              spin: i%2 ? 8 : -8, drag:4, life:300, to:0.25, tint:0xffbc9c });
           }
           break;
         }

@@ -1,12 +1,47 @@
 import { distance } from "./obstacle";
-import type { DataNodeRulesDef } from "../contract/types";
+import { inside, zoneAt } from "./arena";
+import {
+  WALKABLE,
+  type ArenaMapDef,
+  type DataNodeRulesDef,
+} from "../contract/types";
 import { scatter } from "./scatter";
 import { goldAmount } from "./combat";
 import { dist } from "./movement";
 import { random, ticks, type Frame } from "./state";
 
-function position(s: Frame["s"], r: DataNodeRulesDef, clearance: number) {
-  const z = r.safeZone;
+function position(
+  s: Frame["s"],
+  r: DataNodeRulesDef,
+  clearance: number,
+  map?: ArenaMapDef,
+) {
+  const z = map
+    ? {
+        minX: WALKABLE.minX + map.nodeInset,
+        maxX: WALKABLE.maxX - map.nodeInset,
+        minY: WALKABLE.minY + map.nodeInset,
+        maxY: WALKABLE.maxY - map.nodeInset,
+      }
+    : r.safeZone;
+  if (map) {
+    const zone = zoneAt(s.player, map);
+    const candidates = map.pois.filter((q) => {
+      const d = dist(s.player, q);
+      return (
+        inside(q, z) &&
+        zoneAt(q, map) !== zone &&
+        d >= map.poiMinDist &&
+        d <= map.poiMaxDist &&
+        !s.obstacles?.some((w) => distance(w, q) < clearance)
+      );
+    });
+    if (candidates.length) {
+      const { x, y } =
+        candidates[Math.floor(random(s.rng, "spawn") * candidates.length)]!;
+      return { x, y };
+    }
+  }
   let best: { x: number; y: number } | undefined,
     score = Infinity;
   // 即使首点合格也消费全部采样，后续刷怪不依赖玩家走位。
@@ -29,7 +64,7 @@ function position(s: Frame["s"], r: DataNodeRulesDef, clearance: number) {
   return best;
 }
 
-export function advanceNode({ s, c, events }: Frame) {
+export function advanceNode({ s, c, events }: Frame, retry = false) {
   const w = s.wave,
     wave = c.waves[w.wave - 1]?.dataNode,
     r = c.rules.dataNode,
@@ -37,9 +72,14 @@ export function advanceNode({ s, c, events }: Frame) {
   if (!r || !wave) return;
   const n = s.dataNode;
   if (!n) {
-    if (w.ticksTotal - w.ticksLeft !== ticks(wave.warnAtSec)) return;
-    const pos = position(s, r, c.enemies.gpt_boss.wall.nodeClearance);
-    if (!pos) return;
+    if (!retry && w.ticksTotal - w.ticksLeft !== ticks(wave.warnAtSec)) return;
+    const pos = position(
+      s,
+      r,
+      c.enemies.gpt_boss.wall.nodeClearance,
+      c.arenaMap,
+    );
+    if (!pos) return w;
     const id = s.nextEntityId++,
       ttl = ticks(r.warningSec);
     s.dataNode = {
