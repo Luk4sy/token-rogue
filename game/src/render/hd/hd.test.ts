@@ -5,7 +5,7 @@ import { vi } from "vitest";
 
 import { describe, expect, it } from "vitest";
 import * as T from "three";
-import { look, pick, X, Z } from "./camera";
+import { fitCamera, look, pick, X, Z } from "./camera";
 import { resolveClip, tile, type Sheet } from "./actor";
 import { crush } from "./combat";
 import hero from "./hero.json";
@@ -48,11 +48,17 @@ describe("整帧图集", () => {
     expect(crush(0, 1)).toBeCloseTo(1);
   });
 });
+const screens = [
+  [1440, 900],
+  [640, 480],
+  [1920, 1080],
+  [390, 844],
+] as const;
 describe("透视反投影", () => {
-  for (const width of [1440, 640])
+  for (const [width, height] of screens)
     it("中心与四角落点 " + width, () => {
-      const camera = new T.PerspectiveCamera(34, 1200 / 760, 0.12, 145);
-      const rect = { width, height: (width * 760) / 1200, left: 2, top: 44 };
+      const camera = new T.PerspectiveCamera(34, width / height, 0.12, 145);
+      const rect = { width, height, left: 2, top: 44 };
       for (const angle of [0, 21, 115]) {
         look(camera, 18, -12, angle, 44);
         for (const a of [0, 0.5, 1])
@@ -142,14 +148,13 @@ it("即梦跑帧与待机等高、脚线一致，移动施法不中断 14 fps �
   }
 });
 
-import { insetPoint } from "./indicators";
+import { Indicators, edgePoint } from "./indicators";
 import { towers, wells, pebble } from "./finish";
 describe("海台边缘与指示", () => {
   it("悬挑基座和装饰最远外廓都离开行走区", () => {
     for (const [x, z, k] of towers)
       expect(Math.max(Math.abs(x) - 30, Math.abs(z) - 19)).toBeGreaterThan(Math.max(3.55, 4 * k));
-    for (const [x, z, k] of wells)
-      expect(Math.min(30 - Math.abs(x), 19 - Math.abs(z))).toBeGreaterThan(1.9 * k);
+    for (const [x, z, k] of wells) expect(Math.min(30 - Math.abs(x), 19 - Math.abs(z))).toBeGreaterThan(1.9 * k);
   });
   it("岩石具有连续曲面法线", () => {
     const rock = pebble(),
@@ -157,17 +162,74 @@ describe("海台边缘与指示", () => {
     for (let i = 0; i < n.count; i++) expect(Math.hypot(n.getX(i), n.getY(i), n.getZ(i))).toBeCloseTo(1);
     rock.dispose();
   });
-  for (const w of [622, 1285])
-    it("屏外方向投影保留方位与边距 " + w, () => {
-      const h = (w * 760) / 1200;
-      expect(insetPoint(0, 0, w, h, 26)).toBeNull();
-      for (let i = 0; i < 36; i++) {
-        const a = (i * Math.PI) / 18,
-          dx = 3000 * Math.cos(a),
-          dy = 3000 * Math.sin(a),
-          p = insetPoint(dx, dy, w, h, 26)!;
-        expect(Math.min(p.x, p.y, w - p.x, h - p.y)).toBeCloseTo(26);
-        expect(Math.cos(a - p.angle)).toBeCloseTo(1);
+  it("只按射线经过的 HUD 内收，计入箭尖与描边", () => {
+    const boxes = [
+      { left: 220, right: 420, top: 8, bottom: 60 },
+      { left: 555, right: 631, top: 41, bottom: 90 },
+      { left: 180, right: 460, top: 420, bottom: 472 },
+    ];
+    const edge = (x: number, y: number) => edgePoint(x, y, 640, 480, 25, boxes);
+    expect(edge(0, -1)).toEqual({ x: 320, y: 85 });
+    expect(edge(0, 1)).toEqual({ x: 320, y: 395 });
+    expect(edge(1, 0)).toEqual({ x: 615, y: 240 });
+    expect(edge(0.8, -0.6)).toEqual({ x: 530, y: 82.5 });
+  });
+
+  for (const [w, h] of screens)
+    it("全幅投影、DPR 与同向标记避让后瞄准 " + w, () => {
+      const camera = new T.PerspectiveCamera(34, 1, 0.12, 145);
+      const scale = fitCamera(camera, w, h, 1.5);
+      look(camera, 0, 0, 12);
+      const ctx = {
+        setTransform: vi.fn(),
+        translate: vi.fn(),
+        rotate: vi.fn(),
+        fillText: vi.fn(),
+        save: vi.fn(),
+        restore: vi.fn(),
+        scale: vi.fn(),
+        beginPath: vi.fn(),
+        moveTo: vi.fn(),
+        lineTo: vi.fn(),
+        closePath: vi.fn(),
+        stroke: vi.fn(),
+        fill: vi.fn(),
+        arc: vi.fn(),
+      };
+      const view = { getContext: () => ctx, setAttribute: vi.fn(), style: { setProperty: vi.fn() } };
+      vi.stubGlobal("document", { createElement: () => view, querySelector: () => null });
+      try {
+        const layer = new Indicators();
+        layer.resize({
+          width: w * scale,
+          height: h * scale,
+          clientWidth: w,
+          clientHeight: h,
+          style: {},
+        } as HTMLCanvasElement);
+        expect(ctx.setTransform).toHaveBeenCalledWith(scale, 0, 0, scale, 0, 0);
+        expect(layer.view.width).toBe(w * scale);
+        expect(layer.view.height).toBe(h * scale);
+        expect(view.style.setProperty).toHaveBeenCalledWith("height", h + "px", "important");
+        const target = { x: 2900, y: 1300, prevX: 2900, prevY: 1300 };
+        const state = {
+          enemies: ["gpt_boss", "fat_slime"].map((enemyId) => ({ ...target, enemyId })),
+          dataNode: target,
+          combatDrops: [{ ...target, kind: "drop_heal" }],
+          spawnMarkers: [{ x: 1500, y: 950 }],
+        };
+        layer.draw({ state, alpha: 1 } as unknown as Parameters<Indicators["draw"]>[0], camera, true);
+        expect(ctx.fillText.mock.calls.map((c) => c[0])).toEqual(["⬡", "◆", "+", "!"]);
+        const q = new T.Vector3(X(target.x), 0, Z(target.y)).project(camera);
+        const positions = ctx.translate.mock.calls;
+        positions.forEach(([x, y], i) => {
+          const angle = Math.atan2(((1 - q.y) * h) / 2 - y, ((1 + q.x) * w) / 2 - x);
+          expect(ctx.rotate.mock.calls[i * 2]![0]).toBeCloseTo(angle, 9);
+          expect(Math.min(x, w - x, y, h - y)).toBeCloseTo(w >= 1440 ? 35.11 : 24.13);
+          for (const [px, py] of positions.slice(0, i)) expect(Math.hypot(x - px, y - py)).toBeGreaterThan(28);
+        });
+      } finally {
+        vi.unstubAllGlobals();
       }
     });
 });
