@@ -1,6 +1,6 @@
 # AGENTS.md：《Token Rogue：国模战斗爽》协作说明
 
-所有会话（主策、主程、Codex、美术、动作、UI、音效）开工前先读本文件。全程中文。
+所有会话（主策、主程、UI、音效、美术、动作、玩法程序及独立盲审）开工前先读本文件。全程中文。
 
 ## 现行文档
 
@@ -18,14 +18,14 @@
 
 ## 岗位与目录归属（一岗一会话一目录）
 
-当前已收口至 **HD-2D + Three.js 阶段一基线（`feat/hd2d-stage1`）**，严格恢复**「一岗一会话一目录」**正式仓库协同。主策与主程为独立会话，写代码的会话不得自审。
+当前已收口至 **HD-2D + Three.js 阶段一基线（`feat/hd2d-stage1`）**，七个正式岗位及独立盲审统一使用 **Codex**，不再使用 Gemini / Antigravity。每岗独占一个正式 worktree 和一个独立常驻 Codex 会话，严格遵守下表目录边界。写代码的会话不得自审。
 
 | 岗位 | 模型 / 正式工作区 | 负责目录与范围 | 不做 |
 | --- | --- | --- | --- |
-| **主策（`design`）** | Antigravity / Gemini · `workspaces/token-rogue/design` | `docs/`（规则、数值、平衡方案、Spec、策划案） | 不写代码，不定接口 |
-| **主程（`lead`）** | Antigravity / Gemini · `workspaces/token-rogue/lead` | `docs/contract/`、`docs/tasks/`、`docs/workflow/`、`.github/`、`game/src/contract/`、`game/src/app/`（驱动、输入、假引擎、总装）、Three.js 渲染核心底座（`game/src/render/index.ts` 与 `game/src/render/hd/{stage,camera,reef,finish}.ts`）、`game/` 根目录工程配置与 `game/scripts/`、根目录 `开始试玩.command` / `.gitignore` / 本文件；全仓合仓集成与审代码 | 不擅自改玩法规则；**改 `contract/` 或 `app/` 后按规矩交 Codex 独立盲审** |
-| **UI（`ui`）** | Antigravity / Gemini · `workspaces/token-rogue/ui` | **只改 `game/src/ui/` 与界面样式**（HUD、商店、弹窗、布局与交互反馈） | **严禁出图**，不改契约，不在界面里算规则 |
-| **音效（`audio`）** | Antigravity / Gemini · `workspaces/token-rogue/audio` | **只改 `game/src/audio/`**（及需要音频文件时的 `game/public/audio/`）：音效、音乐、混音 | 不改契约 |
+| **主策（`design`）** | Codex · `workspaces/token-rogue/design` | `docs/`（规则、数值、平衡方案、Spec、策划案） | 不写代码，不定接口 |
+| **主程（`lead`）** | Codex · `workspaces/token-rogue/lead` | `docs/contract/`、`docs/tasks/`、`docs/workflow/`、`.github/`、`game/src/contract/`、`game/src/app/`（驱动、输入、假引擎、总装）、Three.js 渲染核心底座（`game/src/render/index.ts` 与 `game/src/render/hd/{stage,camera,reef,finish}.ts`）、`game/` 根目录工程配置与 `game/scripts/`、根目录 `开始试玩.command` / `.gitignore` / 本文件；全仓合仓集成与审代码 | 不擅自改玩法规则；**改 `contract/` 或 `app/` 后交另一独立 Codex 会话盲审** |
+| **UI（`ui`）** | Codex · `workspaces/token-rogue/ui` | **只改 `game/src/ui/` 与界面样式**（HUD、商店、弹窗、布局与交互反馈） | **严禁出图**，不改契约，不在界面里算规则 |
+| **音效（`audio`）** | Codex · `workspaces/token-rogue/audio` | **只改 `game/src/audio/`**（及需要音频文件时的 `game/public/audio/`）：音效、音乐、混音 | 不改契约 |
 | **美术（`art`）** | Codex · `workspaces/token-rogue/art` | 场景美术资产、贴图规范（`game/public/assets/`）与 `concepts/`（角色/怪物/场景/页面背景与图集规范） | 不写渲染或玩法代码 |
 | **动作（`motion`）** | Codex · `workspaces/token-rogue/motion` | 角色 / 怪物 / Boss 动作与战斗动画层（`game/src/render/hd/{actor,mobs,combat,effects,indicators}.ts`、对应精灵表与 `hd.test.ts`） | 不改契约，不影响判定，不擅改 Three.js 场景底座，不审自己代码 |
 | **玩法程序（`gameplay`）** | Codex · `workspaces/token-rogue/gameplay` | **只改 `game/src/engine/`、`game/src/data/`**（及 `game/sim/` 与对应单元测试） | 不改契约、不碰表现层 |
@@ -60,7 +60,7 @@
 
 完整规范见 [版本控制与 CI/CD 规范](docs/workflow/version-control-and-cicd.md)。要点如下：
 
-- 远程仓库：`Luk4sy/token-rogue`。禁止直接向 `main` 推送，所有改动均从 `origin/main` 切出分支（`role/<岗位>` / `feat/<名>` / `fix/<名>`）并通过 PR 合并。
+- 远程仓库：`Luk4sy/token-rogue`。禁止直接向 `main` 推送，本阶段各岗从 `feat/hd2d-stage1` 切出岗位分支，其他改动从 `origin/main` 切出分支（`role/<岗位>` / `feat/<名>` / `fix/<名>`）并通过 PR 合并。
 - 几个会话共用工作区或 worktree 时：先 `git status`，只暂存并提交自己的文件，`git commit -m "…" -- <路径>`。禁止 `git add -A`、`git add .`、`git reset --hard`、`git checkout .`、改写已推送历史。
 - 所有 worktree 共享同一个 `git stash`：暂存半成品统一使用 WIP 提交，**禁止使用 `git stash`（尤其是裸 `git stash pop / drop / clear`）**；如历史已有自己的 stash 条目需恢复，仅允许用 `git stash apply <sha>` 精确恢复。
 - 小步提交，每次提交都能通过类型检查和测试。提交说明用中文，前缀 `feat / fix / docs / art / chore / refactor`。
