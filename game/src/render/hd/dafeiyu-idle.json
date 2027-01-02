@@ -1,0 +1,22 @@
+{
+  "version": 1,
+  "character": "dafeiyu",
+  "facing": "left",
+  "image": "dafeiyu-idle.png",
+  "frameWidth": 320,
+  "frameHeight": 320,
+  "columns": 8,
+  "rows": 2,
+  "anchor": {
+    "x": 0.5,
+    "y": 0.92
+  },
+  "animations": {
+    "idle": {
+      "start": 0,
+      "count": 12,
+      "fps": 7,
+      "loop": true
+    }
+  }
+}

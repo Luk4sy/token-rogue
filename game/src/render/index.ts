@@ -1,4 +1,4 @@
-import type { CreateRenderer, ArenaMapDef } from "../contract/types";
-import { createPixiStage } from "./stage";
+import type { CreateRenderer } from "../contract/types";
+import { hdStage } from "./hd/stage";
 
-export const createRenderer = ((arenaMap?: ArenaMapDef) => createPixiStage({ arenaMap })) satisfies CreateRenderer;
+export const createRenderer: CreateRenderer = () => hdStage();
