@@ -1,0 +1,231 @@
+.ui-root {
+  --song: "Songti SC", "STSong", "Noto Serif CJK SC", serif;
+  --ui-surface-panel: linear-gradient(125deg, #11465abc, #052033d9);
+  --ui-surface-row: #86dbdf0d;
+  --ui-surface-inset: #01203742;
+  --ui-border-rack: #bde7ec47;
+  --ui-border-rack-soft: #bde7ec2b;
+  --ui-text-sub: #b6d5dc;
+  --ui-shadow-panel: 0 8px 24px #011c302b;
+  --ui-outline-deep: 0 0 transparent;
+  --ui-highlight-top: 0 0 transparent;
+}
+.fluke { width: 28px; }
+.whale {
+  position: fixed;
+  left: 0;
+  bottom: -2vh;
+  width: min(54vw, 86vh);
+  color: #bdece8;
+  opacity: .58;
+  pointer-events: none;
+}
+.ui-root :is(.ui-btn,.ui-pill,.ui-tier-badge) {
+  border-radius: 4px;
+  background: #9ffcf509;
+  color: #dff4f4;
+  box-shadow: none;
+  border-color: var(--ui-border-rack);
+  font-weight: 500;
+  text-shadow: none;
+}
+.ui-root .ui-btn-primary, .ui-root .ui-btn-accent, .ui-root .ui-btn.is-active {
+  background: linear-gradient(110deg,#438d8e66,#27797c40);
+  border-color: #9fffea87;
+  color: #e2fffa;
+}
+.ui-root .ui-btn-primary { font: 600 19px var(--song); letter-spacing: .16em; }
+.ui-root .ui-btn-danger { color: #ffb5a7; border-color: #ffa89788; }
+.ui-root .ui-btn:is(:hover,:focus-visible) {
+  background: #92eddf2a;
+  color: ivory;
+  border-color: #acece0;
+  box-shadow: none;
+}
+.ui-root .ui-btn:is(.is-blocked,.ui-btn-blocked,:disabled) { opacity: .58; background: #04213455; cursor: not-allowed; }
+.ui-root :focus-visible { outline: 1px solid #ffedbf; outline-offset: 3px; }
+.ui-root :is(.ui-shop-title,.ui-levelup-title,.ui-meta-header h2,.ui-result-title,.ui-upgrade-name) {
+  font-family: var(--song); letter-spacing: .09em; font-weight: 600; text-shadow: none;
+}
+.ui-root :is(.ui-pill,.ui-tier-badge) { border: 0; padding-inline: 4px; background: none; }
+
+/* 暂停时只在左侧落墨，焦点和悬停共享一条水纹。 */
+.ui-pause-overlay {
+  padding: 0;
+  background: linear-gradient(95deg,#001529ed, #022138ad 27%, #00263b12 68%, #0029400a);
+}
+.pause-menu {
+  position: relative;
+  margin: auto 0 auto 9vw;
+  width: fit-content;
+  padding-block: 24px;
+  color: #fff3dc;
+}
+.pause-menu h2 { margin: 0; font: 500 clamp(44px, 5.3vw, 96px) var(--song); letter-spacing: .14em; }
+.pause-menu p { margin: 8px 0 22px; color: #bfdae3; font-size: clamp(11px, 1vw, 15px); }
+.pause-menu nav { --row: clamp(39px, 6.6vh, 74px); position: relative; display: grid; }
+.pause-menu nav button {
+  height: var(--row);
+  text-align: left;
+  position: relative;
+  border: 0;
+  padding: 0;
+  font: 600 clamp(18px, 1.96vw, 32px) var(--song);
+  letter-spacing: .13em;
+  color: #b7dbe0;
+  cursor: pointer;
+  background: none;
+  text-shadow: 0 1px 9px #002337;
+}
+.pause-menu nav .fluke { opacity: 0; position: absolute; top: 50%; transform: translateY(-50%); right: 106%; width: 1.45em; }
+.pause-menu nav button:is(:hover,:focus,[aria-expanded=true]) { color: ivory; outline: 0; }
+.pause-menu nav button:is(:focus,:hover,[aria-expanded=true]) .fluke { opacity: 1; }
+.pause-menu nav:has(button:hover) button:not(:hover) .fluke { opacity: 0; }
+.ripple { position: absolute; left: -4%; width: 120%; top: calc(var(--row) * var(--line,1) - 6px); pointer-events: none; }
+.pause-menu nav:not(:has(button:hover)):has(button:nth-child(2):is(:focus,[aria-expanded=true])), .pause-menu nav:has(button:nth-child(2):hover) { --line: 2; }
+.pause-menu nav:not(:has(button:hover)):has(button:nth-child(3):is(:focus,[aria-expanded=true])), .pause-menu nav:has(button:nth-child(3):hover) { --line: 3; }
+.pause-menu nav:not(:has(button:hover)):has(button:nth-child(4):is(:focus,[aria-expanded=true])), .pause-menu nav:has(button:nth-child(4):hover) { --line: 4; }
+.drawer {
+  position: fixed;
+  left: max(38vw, 255px);
+  width: min(55vw, 500px);
+  max-height: 90vh;
+  overflow: auto;
+  top: 50%;
+  transform: translateY(-50%);
+  padding: clamp(14px, 2vw, 32px);
+  border: 1px solid #bee8ec55;
+  background: var(--ui-surface-panel);
+  backdrop-filter: blur(14px);
+  color: #e6faff;
+  font-size: clamp(12px,1.08vw,16px);
+}
+.drawer h3 { font: 600 1.35em var(--song); margin: 0 0 .6em; letter-spacing: .12em; }
+.drawer dl { display: grid; grid-template-columns: 1fr 1fr; gap: .7em 1.5em; margin: 0; }
+.drawer dl div { display: flex; justify-content: space-between; }
+.drawer dd { margin: 0; color: #9cf3da; }
+.arsenal { list-style: none; padding: 0; margin: 0 0 1.5em; width: 100%; }
+.arsenal li { display: flex; align-items: center; gap: .5em; padding-block: .5em; border-bottom: 1px solid var(--ui-border-rack-soft); }
+.arsenal small:last-child { margin-left: auto; color: #abdbec; }
+.arsenal.compact { display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); gap: 0 1em; margin: 0; font-size: 13px; }
+.ui-pause-toggles { flex-direction: column; }
+
+/* 保留水族馆原画的角色和水光，淡出烘焙在底图下部的旧字标。 */
+.ui-title-overlay { background: radial-gradient(ellipse at 26% 55%, #0e627b, #052d49 45%, #021528 86%); }
+.ui-title-overlay .ui-page-backdrop-stage {
+  width: 100vw; height: 56.25vw; top: 46%; left: 50%;
+  mask-image: linear-gradient(transparent,black 12% 50%,transparent 60%);
+}
+.ui-title-overlay .ui-page-backdrop.is-title .ui-page-backdrop-scrim {
+  background: linear-gradient(90deg,transparent 33%, #06283a33 47%, #042136cc 64%, transparent);
+  backdrop-filter: none;
+}
+.ui-title-overlay .ui-title-layout {
+  display: flex; flex-direction: column; align-items: center; justify-content: center;
+  width: 49%; margin: auto 4% auto auto; gap: clamp(8px,2vh,24px); min-height: auto;
+}
+.ui-title-overlay .ui-title-main { font: 500 clamp(36px,5vw,84px) Georgia,serif; letter-spacing: .01em; color: ivory; filter: none; }
+.ui-title-overlay .ui-title-tagline { font: 500 clamp(18px,2vw,34px) var(--song); letter-spacing: .36em; }
+.ui-title-overlay .ui-title-card {
+  padding: 12px; gap: clamp(8px,1.6vh,18px); background: none; border: 0; box-shadow: none; backdrop-filter: none;
+}
+.ui-title-card .ui-btn-primary { width: 100%; }
+.ui-title-card .ui-controls-hint { background: none; border: 0; border-top: 1px solid var(--ui-border-rack); border-radius: 0; box-shadow: none; }
+.ui-title-toggles .ui-btn { background: none; border-color: transparent; }
+.ui-title-card .ui-badge-row { border-bottom: 1px solid var(--ui-border-rack-soft); }
+.ui-title-overlay .whale { width: min(45vw, 68vh); opacity: .42; }
+
+/* 暂停推进的页面仅在容器做一次毛玻璃采样。 */
+.ui-root :is(.ui-shop-inner,.ui-levelup-shell,.ui-meta-room,.ui-result-card) {
+  backdrop-filter: blur(10px);
+  background: linear-gradient(130deg,#062437a8,#07324982);
+  border: 1px solid var(--ui-border-rack); border-radius: 8px; box-shadow: var(--ui-shadow-panel);
+}
+.ui-root :is(.ui-shop-inner,.ui-levelup-shell) { padding: clamp(8px,1.5vw,28px); max-width: 1390px; width: 100%; margin: auto; }
+.ui-root .ui-levelup-shell { max-width: 1150px; }
+.ui-root :is(.ui-shop-header,.ui-levelup-header,.ui-shop-slots-section,.ui-shop-stats,.ui-shards,.ui-result-item,.ui-meta-upgrade) {
+  background: #07334942; border: 0; border-radius: 0; border-bottom: 1px solid var(--ui-border-rack); box-shadow: none;
+}
+.ui-root :is(.ui-card,.ui-slot,.ui-upgrade-card) {
+  border-radius: 5px; border-width: 1px; background: var(--ui-surface-panel); box-shadow: none;
+}
+.ui-root :is(.ui-card:not(.is-sold):hover,.ui-upgrade-card:hover,.ui-slot.is-selected,.ui-slot.is-merge-target) {
+  background: #206578a8; box-shadow: none;
+}
+.ui-root :is(.ui-stat-row,.ui-card-stat-line) { border-radius: 0; background: transparent; border: 0; border-bottom: 1px solid var(--ui-border-rack-soft); }
+.ui-meta-room::backdrop { background: #011628ab; }
+.ui-root .ui-meta-room { background: linear-gradient(125deg,#0d4056ed,#052033f5); }
+.ui-root .ui-result-overlay { background: linear-gradient(90deg,#042638e6,#05243650); }
+.ui-result-overlay .ui-page-backdrop { opacity: .32; }
+.ui-root .ui-result-card { width: min(555px, 100%); background: linear-gradient(135deg,#083348de,#021b30cb); }
+.ui-result-card .ui-result-title { font-size: clamp(27px, 4vh, 50px); }
+.ui-result-card .ui-btn-primary { width: 100%; }
+@media (max-width: 960px), (max-height: 620px) {
+  .ui-title-overlay .ui-title-layout { width: 52%; margin-right: 0; gap: 0; }
+  .ui-title-overlay .ui-title-card { padding: 6px; gap: 6px; }
+  .ui-title-card .ui-controls-hint { padding: 6px 0; gap: 4px 10px; }
+  .ui-title-card .ui-title-sub { font-size: 13px; }
+  .ui-title-card .ui-btn { padding: 6px 10px; }
+  .ui-root .ui-shop { padding: 6px; }
+  .ui-root .ui-shop-inner { gap: 6px; padding: 5px; }
+  .ui-root .ui-shop-header { padding: 4px; }
+  .ui-root .ui-shop-main, .ui-root .ui-shop-cards { gap: 6px; }
+  .ui-root .ui-shop-title { font-size: 17px; }
+  .ui-root .ui-shop-header-actions { gap: 6px; }
+  .ui-root .ui-shop .ui-btn { padding: 5px 8px; font-size: 13px; }
+  .ui-root .ui-shop-notice:empty { display: none; }
+  .ui-root .ui-shop .ui-card { gap: 5px; padding: 7px; }
+  .ui-root .ui-card-head { flex-wrap: wrap; gap: 3px; }
+  .ui-root .ui-card-name { font-size: 14px; }
+  .ui-root .ui-shop-stats { padding: 6px; }
+  .ui-root .ui-stat-row { padding: 3px; }
+  .ui-root .ui-stat-row span { font-size: 12px; }
+  .ui-root .ui-shop .ui-card-stat-line { font-size: 12px; padding: 3px; }
+  .ui-root .ui-upgrade-card { padding: 10px; gap: 8px; }
+  .ui-root .ui-levelup-options { gap: 7px; }
+}
+@media (max-width: 560px) {
+  .ui-title-overlay .ui-title-layout { width: 100%; }
+  .ui-title-overlay .ui-page-backdrop { opacity: .25; }
+  .drawer { left: 5vw; width: 90vw; top: auto; bottom: 1vh; transform: none; max-height: 44vh; }
+  .pause-menu:has(.drawer) { margin-top: 0; }
+}
+
+.title-water {
+  position: fixed; inset: 51% 0 0; background-size: 180% 420%; background-position: 100% 100%;
+  mask-image: linear-gradient(transparent, #0009); opacity: .72;
+}
+.ui-root .ui-shop-gold { background: none; border: 0; box-shadow: none; font-weight: 550; }
+.ui-root .ui-upgrade-cta, .ui-root .ui-card-merge-hint {
+  background: #93f1e50c; color: #a3e5e0; border: 1px solid #acece044; box-shadow: none; border-radius: 3px; font-weight: 500;
+}
+.ui-root .ui-upgrade-card:hover .ui-upgrade-cta { background: #afe6dd25; }
+.shop-sections { display: none; }
+@media (max-width: 960px), (max-height: 560px) {
+  .shop-sections { display: flex; gap: 6px; }
+  .shop-sections .ui-btn { flex: 1; }
+  .shop-sections [aria-pressed=true] { background: #5ad9c91f; border-color: #acf8cf99; color: #acf8cf; }
+  .ui-shop:not([data-section="武器"]) .ui-shop-slots-section,
+  .ui-shop:not([data-section="商品"]) .ui-shop-cards,
+  .ui-shop:not([data-section="属性"]) .ui-shop-stats,
+  .ui-shop[data-section="武器"] .ui-shop-main { display: none; }
+  .ui-root .ui-shop .ui-shop-slots-section { padding: 0; }
+  .ui-root .ui-shop .ui-slots-grid { gap: 5px; }
+  .ui-root .ui-shop .ui-slot { padding: 4px 6px; gap: 3px; }
+  .ui-root .ui-shop .ui-slot-select { gap: 1px; }
+  .ui-root .ui-slot:not(.is-selected) .ui-form-detail { display: none; }
+  .ui-root .ui-shop .ui-slot-forms { gap: 2px; }
+  .ui-root .ui-slots-tip { font-size: 11px; }
+  .ui-root .ui-shop-inner { min-height: min(92vh, 450px); }
+  .ui-root .ui-shop[data-section="商品"] .ui-shop-main { flex: 1; }
+  .ui-root .ui-shop-stats .ui-stat-list { grid-template-columns: repeat(2, minmax(0,1fr)); }
+  .ui-levelup-overlay .ui-levelup-stats .ui-stat-list { grid-template-columns: repeat(3,minmax(0,1fr)); }
+  .ui-root .ui-shop .ui-stat-row { padding: 14px 8px; }
+  .ui-root .ui-shop .ui-stat-row span { font-size: 15px; }
+  .ui-root .ui-shop-title-group { flex-wrap: wrap; }
+  .ui-root .ui-result-card.has-meta { gap: 4px; padding: 7px 12px; }
+  .ui-root .ui-shard-grid { grid-template-columns: repeat(4,minmax(0,1fr)); font-size: 12px; }
+  .ui-root .ui-shards { padding: 4px; }
+  .arsenal.compact { grid-template-columns: repeat(3,minmax(0,1fr)); font-size: 11px; }
+  .arsenal.compact li { padding-block: 1px; }
+}

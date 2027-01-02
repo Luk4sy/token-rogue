@@ -1,14 +1,24 @@
-import { type FC, type KeyboardEvent, useEffect, useRef } from "react";
-import type { AppSettings, DeepReadonly, HudView, UiActions } from "../contract/types";
+import { type FC, type KeyboardEvent, useEffect, useState, useRef } from "react";
+import type { StatsView, AppSettings, DeepReadonly, HudView, UiActions } from "../contract/types";
 import { UiIcon } from "./UiIcon";
 
+import { Arsenal, Fluke, Whale, type Loadout } from "./Tide";
+import { buildStatRows } from "./labels";
+
 interface PauseModalProps {
+  slots?: Loadout;
+  stats?: DeepReadonly<StatsView>;
   hud: DeepReadonly<HudView>;
   settings: Readonly<AppSettings>;
   actions: UiActions;
 }
 
-export const PauseModal: FC<PauseModalProps> = ({ hud, settings, actions }) => {
+export const PauseModal: FC<PauseModalProps> = ({ hud, settings, actions, slots, stats }) => {
+  const [panel, setPanel] = useState<"gear" | "settings" | null>(null);
+  const toggle = (name: "gear" | "settings") => {
+    actions.cue("click");
+    setPanel(panel === name ? null : name);
+  };
   const modalRef = useRef<HTMLDivElement>(null);
   const resumeRef = useRef<HTMLButtonElement>(null);
 
@@ -63,35 +73,36 @@ export const PauseModal: FC<PauseModalProps> = ({ hud, settings, actions }) => {
     <div className="ui-overlay ui-pause-overlay" data-testid="pause-root" onKeyDown={onKeyDown}>
       <div
         ref={modalRef}
-        className="ui-modal ui-pause-card"
+        className="pause-menu"
         role="dialog"
         aria-modal="true"
         aria-label="暂停菜单"
       >
-        <h2 className="ui-modal-title">已暂停</h2>
-        <p className="ui-modal-sub">
-          第 {hud.wave} / {hud.lastWave} 波 · 生命 {hud.hp}/{hud.maxHp} · 金币 {hud.gold}
-        </p>
-        <div className="ui-modal-actions">
-          <button
-            ref={resumeRef}
-            type="button"
-            className="ui-btn ui-btn-primary ui-btn-lg"
-            data-testid="pause-resume"
-            onClick={onResume}
-          >
-            继续战斗
+        <Whale />
+        <h2>暂停</h2>
+        <p>第 {hud.wave} / {hud.lastWave} 波 · 生命 {hud.hp}/{hud.maxHp} · 金币 {hud.gold}</p>
+        <nav aria-label="暂停操作">
+          <button ref={resumeRef} data-testid="pause-resume" onClick={onResume}><Fluke />继续战斗</button>
+          <button aria-expanded={panel === "gear"} data-testid="pause-gear" onClick={() => toggle("gear")}>
+            <Fluke />查看装备与属性
           </button>
-          <button
-            type="button"
-            className="ui-btn ui-btn-danger ui-btn-lg"
-            data-testid="pause-restart"
-            onClick={onRestart}
-          >
-            重新开始
+          <button aria-expanded={panel === "settings"} data-testid="pause-settings" onClick={() => toggle("settings")}>
+            <Fluke />设置
           </button>
-        </div>
-        <div className="ui-pause-toggles">
+          <button data-testid="pause-restart" onClick={onRestart}><Fluke />重新开始</button>
+          <svg className="ripple" viewBox="0 0 240 12" aria-hidden="true">
+            <path fill="none" stroke="currentColor" d="M0 6C54 17 48-6 102 6S175-6 238 8M26 9Q67 1 101 8T212 5"/>
+          </svg>
+        </nav>
+        {panel === "gear" && <section className="drawer" aria-label="装备与属性">
+          <h3>当前武器</h3>
+          <Arsenal slots={slots} />
+          <h3>角色属性</h3>
+          <dl>{stats && buildStatRows(stats, hud.emp).map(row =>
+            <div key={row.label}><dt>{row.label}</dt><dd>{row.value}</dd></div>
+          )}</dl>
+        </section>}
+        {panel === "settings" && <section className="drawer ui-pause-toggles" aria-label="设置">
           <button
             type="button"
             className={`ui-btn ui-btn-sm ${settings.followPointer ? "ui-btn-accent" : "ui-btn-ghost"}`}
@@ -111,7 +122,7 @@ export const PauseModal: FC<PauseModalProps> = ({ hud, settings, actions }) => {
             <UiIcon id={settings.muted ? "sound_off" : "sound_on"} size={18} />
             <span>{settings.muted ? "已静音" : "音效开"}</span>
           </button>
-        </div>
+        </section>}
       </div>
     </div>
   );

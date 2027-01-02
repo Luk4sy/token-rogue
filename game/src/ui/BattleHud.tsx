@@ -1,3 +1,4 @@
+import { Fluke, Star, LineIcon } from "./Tide";
 import type { FC, MouseEvent } from "react";
 import type {
   AppSettings,
@@ -45,9 +46,9 @@ interface BattleHudProps {
 
 const clampPct = (value: number) => Math.max(0, Math.min(100, value));
 
-// 战斗中只列当前形态。按实际槽号标记空缺，合并后直接跟随新快照。
+// 图标下方的点数表示阶数，完整形态与槽号保留在读屏标签中。
 const WeaponRack: FC<Pick<BattleHudProps, "slots">> = ({ slots }) => {
-  if (!slots?.some(slot => slot?.form?.label?.trim())) return null;
+  if (!slots?.some(Boolean)) return null;
   return (
     <ol className="ui-hud-weapons" aria-label="当前武器" data-testid="hud-weapons">
       {slots.map(slot => {
@@ -58,11 +59,10 @@ const WeaponRack: FC<Pick<BattleHudProps, "slots">> = ({ slots }) => {
         const label = [`槽 ${slot.slot + 1}`, slot.name, tier.label, current, next && `合并后${next}`]
           .filter(Boolean).join("，");
         return (
-          <li key={slot.slot} aria-label={label}>
-            <span>{slot.slot + 1}</span>
+          <li data-merge={slot.mergeWith.length > 0} key={slot.slot} aria-label={label}>
             <UiIcon id={slot.weaponId} size={18} />
-            {current && <span className="ui-hud-weapon-name">{slot.name}</span>}
-            <b style={{ color: tier.color }}>{tier.label[0]}</b>
+            <span className="ui-hud-weapon-name">{slot.name.slice(0, 1)}</span>
+            <b style={{ color: tier.color }}>{"•".repeat(slot.tier)}</b>
             <span>{current || slot.name}</span>
           </li>
         );
@@ -78,7 +78,7 @@ const EmpMeter: FC<{ emp: DeepReadonly<HudEmpView> }> = ({ emp }) => {
     : emp.ratio;
   return (
     <div className="ui-emp" data-testid="hud-emp">
-      算力充能
+      <span className="sr">算力充能</span>
       {emp.capped ? " · 本波已满载" : (
         <>
           <div className="ui-meter-track ui-emp-track">
@@ -200,47 +200,33 @@ export const BattleHud: FC<BattleHudProps> = ({
   });
 
   return (
-    <div className="ui-hud" data-testid="hud-root" inert={inert} aria-hidden={inert || undefined}>
+    <div className="ui-hud" data-paused={phase === "paused"} data-testid="hud-root" inert={inert} aria-hidden={inert || undefined}>
       <div className="ui-hud-top">
         <div className="ui-hud-panel ui-hud-vitals" data-testid="hud-vitals">
-          <div className="ui-meter-inline">
-            <span className="ui-meter-label">生命</span>
-            <div className="ui-meter-track ui-meter-track-hp">
-              <div className="ui-meter-fill ui-meter-hp" style={{ width: `${hpPct}%` }} />
-            </div>
-            <span className="ui-meter-val" data-testid="hud-hp">
-              {hud.hp} / {hud.maxHp}
-            </span>
+          <Fluke />
+          <div className="ui-meter-track ui-meter-track-hp" aria-label="生命" role="meter" aria-valuemin={0} aria-valuemax={hud.maxHp} aria-valuenow={hud.hp}>
+            <div className="ui-meter-fill ui-meter-hp" data-low={hpPct <= 25} style={{ width: `${hpPct}%` }} />
           </div>
-          <span className="ui-hud-sep" aria-hidden="true" />
-          <div className="ui-meter-inline">
-            <UiIcon id="xp" size={18} />
-            <span className="ui-meter-label" data-testid="hud-level">
-              Lv.{hud.level}
-            </span>
-            <div className="ui-meter-track ui-meter-track-xp">
-              <div className="ui-meter-fill ui-meter-xp" style={{ width: `${xpPct}%` }} />
-            </div>
-            <span className="ui-meter-val" data-testid="hud-xp">
-              {hud.xp} / {hud.xpNeed}
-            </span>
+          <span className="ui-meter-val" data-testid="hud-hp">{hud.hp}<small> / {hud.maxHp}</small></span>
+          <div className="ui-meter-track ui-meter-track-xp">
+            <div className="ui-meter-fill ui-meter-xp" style={{ width: `${xpPct}%` }} />
+            <span className="sr" data-testid="hud-xp">经验 {hud.xp} / {hud.xpNeed}</span>
           </div>
-          <span className="ui-hud-sep" aria-hidden="true" />
-          <span className="ui-gold-badge" data-testid="hud-gold">
-            <UiIcon id="gold" size={18} />
-            <span>{hud.gold}</span>
-          </span>
-          {(hud.emp || shield > 0) && (
-            <div className="ui-pickup-status">
-              {shield > 0 && (
-                <span className="ui-shield" data-testid="hud-shield"
-                  style={{ backgroundSize: `${shieldPct}% 100%` }}>
-                  护盾 {formatPhaseSeconds(shield)}
-                </span>
-              )}
-              {hud.emp && <EmpMeter emp={hud.emp} />}
-            </div>
-          )}
+          <div className="hud-meta">
+            <span data-testid="hud-level">Lv.{hud.level}</span>
+            <span className="ui-gold-badge" data-testid="hud-gold"><LineIcon id="gold" />{hud.gold}</span>
+            {(hud.emp || shield > 0) && (
+              <div className="ui-pickup-status">
+                {shield > 0 && (
+                  <span className="ui-shield" data-testid="hud-shield"
+                    style={{ backgroundSize: `${shieldPct}% 100%` }}>
+                    <LineIcon id="shield" />{formatPhaseSeconds(shield)}
+                  </span>
+                )}
+                {hud.emp && <EmpMeter emp={hud.emp} />}
+              </div>
+            )}
+          </div>
         </div>
 
         <div className="ui-hud-center">
@@ -249,7 +235,7 @@ export const BattleHud: FC<BattleHudProps> = ({
             data-testid="hud-wave-panel"
           >
             <span className="ui-wave-label" data-testid="hud-wave">
-              第 {hud.wave} / {hud.lastWave} 波
+              {String(hud.wave).padStart(2, "0")} / {String(hud.lastWave).padStart(2, "0")}
             </span>
             <span className="ui-wave-timer" data-testid="hud-timer">
               {hud.secondsLeft}s
@@ -303,33 +289,33 @@ export const BattleHud: FC<BattleHudProps> = ({
             <button
               type="button"
               className={`ui-btn ui-btn-sm ${settings.followPointer ? "ui-btn-accent" : "ui-btn-ghost"}`}
-              data-testid="hud-follow"
+              title="自动跟鼠标" data-testid="hud-follow"
               aria-pressed={settings.followPointer}
               tabIndex={inert ? -1 : undefined}
               onClick={onToggleFollow}
             >
-              跟鼠标：{settings.followPointer ? "开" : "关"}
+              <LineIcon id="follow" /><span>跟鼠标：{settings.followPointer ? "开" : "关"}</span>
             </button>
             <button
               type="button"
               className={`ui-btn ui-btn-sm ${settings.muted ? "ui-btn-muted" : "ui-btn-ghost"}`}
-              data-testid="hud-mute"
+              title="切换声音" data-testid="hud-mute"
               aria-pressed={settings.muted}
               tabIndex={inert ? -1 : undefined}
               onClick={onToggleMute}
             >
-              <UiIcon id={settings.muted ? "sound_off" : "sound_on"} size={18} />
+              <LineIcon id={settings.muted ? "sound_off" : "sound_on"} />
               <span>{settings.muted ? "静音" : "声音"}</span>
             </button>
             <button
               type="button"
               className={`ui-btn ui-btn-sm ui-btn-ghost ${isSweep ? "is-blocked" : ""}`}
-              data-testid="hud-pause"
+              title="暂停 (Esc)" data-testid="hud-pause"
               aria-disabled={isSweep}
               tabIndex={inert ? -1 : undefined}
               onClick={onPause}
             >
-              <UiIcon id="pause" size={18} />
+              <LineIcon id="pause" />
               <span>暂停</span>
             </button>
           </div>
@@ -433,9 +419,10 @@ export const BattleHud: FC<BattleHudProps> = ({
                     </span>
                   </div>
                   <div className="ui-meter-track ui-boss-track">
+                    <Star /><Star />
                     <div
                       className="ui-meter-fill"
-                      style={{ width: `${pct}%`, backgroundColor: color }}
+                      style={{ width: `${pct}%`, backgroundColor: isTwins ? color : undefined }}
                     />
                   </div>
                 </div>

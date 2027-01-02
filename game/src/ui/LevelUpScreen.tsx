@@ -171,7 +171,7 @@ export const LevelUpScreen: FC<LevelUpScreenProps> = ({ hud, stats, upgrade, act
                   }}
                   type="button"
                   className="ui-upgrade-card"
-                  style={{ borderColor: tierMeta.color }}
+                  style={{ borderTopColor: tierMeta.color }}
                   data-testid={`levelup-option-${opt.index}`}
                   onClick={() => onChoose(opt.index)}
                 >
@@ -183,7 +183,7 @@ export const LevelUpScreen: FC<LevelUpScreenProps> = ({ hud, stats, upgrade, act
                     />
                     <span
                       className="ui-tier-badge"
-                      style={{ color: tierMeta.color, backgroundColor: tierMeta.bg }}
+                      style={{ color: tierMeta.color }}
                     >
                       {tierMeta.label}
                     </span>

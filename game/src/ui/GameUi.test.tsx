@@ -222,9 +222,9 @@ describe("GameUi 各阶段、HUD、Boss 血条与每波横幅", () => {
 
     expect(screen.getByTestId("hud-hp").textContent).toBe("55 / 80");
     expect(screen.getByTestId("hud-level").textContent).toBe("Lv.3");
-    expect(screen.getByTestId("hud-xp").textContent).toBe("10 / 45");
+    expect(screen.getByTestId("hud-xp").textContent).toBe("经验 10 / 45");
     expect(screen.getByTestId("hud-gold").textContent).toContain("42");
-    expect(screen.getByTestId("hud-wave").textContent).toBe("第 4 / 5 波");
+    expect(screen.getByTestId("hud-wave").textContent).toBe("04 / 05");
     expect(screen.getByTestId("hud-timer").textContent).toBe("12s");
     expect(screen.getByTestId("hud-dash").textContent).toContain("冷却中");
     expect(screen.getByTestId("hud-boss-0").textContent).toContain("Grok 精英");
@@ -410,13 +410,13 @@ describe("GameUi 各阶段、HUD、Boss 血条与每波横幅", () => {
     expect(screen.getByTestId("hud-pause").getAttribute("tabindex")).toBe("-1");
 
     const resumeBtn = screen.getByTestId("pause-resume");
-    const muteBtn = screen.getByTestId("pause-mute");
+    const restartBtn = screen.getByTestId("pause-restart");
     const pauseRoot = screen.getByTestId("pause-root");
 
     expect(document.activeElement).toBe(resumeBtn);
 
     fireEvent.keyDown(pauseRoot, { key: "Tab", shiftKey: true });
-    expect(document.activeElement).toBe(muteBtn);
+    expect(document.activeElement).toBe(restartBtn);
 
     fireEvent.keyDown(pauseRoot, { key: "Tab" });
     expect(document.activeElement).toBe(resumeBtn);
@@ -1664,7 +1664,7 @@ describe("v5 八波进度与合规总裁", () => {
     expect(screen.getByText("8 波生存挑战")).toBeTruthy();
     for (const [wave, text] of [[5, "占领节点"], [6, "黑心双子"], [7, "混战"], [8, "合规总裁 GPT"]] as const) {
       update(makeSnapshot({ hud: { ...hud, wave } }));
-      expect(screen.getByTestId("hud-wave").textContent).toBe(`第 ${wave} / 8 波`);
+      expect(screen.getByTestId("hud-wave").textContent).toBe(`0${wave} / 08`);
       expect(screen.getByTestId("wave-banner").textContent).toContain(text);
     }
     update(makeSnapshot({ phase: "paused", hud }));
@@ -1962,6 +1962,18 @@ describe("v8 商店形态预览", () => {
     return { cards, slots, dispatch, update: () => rerender(view()) };
   }
 
+  test("切换商店分区不发经济指令，保留当前选槽", () => {
+    const { dispatch } = shopView();
+    const tabs = within(screen.getByLabelText("切换商店内容")).getAllByRole("button");
+    fireEvent.click(tabs[1]!);
+    fireEvent.click(screen.getByTestId("shop-slot-select-0"));
+    fireEvent.click(tabs[2]!);
+    expect(screen.getByTestId("shop-root").dataset.section).toBe("属性");
+    fireEvent.click(tabs[1]!);
+    expect(screen.getByTestId("shop-slot-select-0").getAttribute("aria-pressed")).toBe("true");
+    expect(dispatch).not.toHaveBeenCalled();
+  });
+
   test("六槽与满槽直购展示两阶完整说明，购买后只按新快照更新", () => {
     const { cards, slots, dispatch, update } = shopView();
     const card = screen.getByTestId("shop-card-0");
@@ -2081,7 +2093,19 @@ describe("战斗武器栏", () => {
     expect(rack.textContent).not.toMatch(/0\s*发|主束伤害/);
     expect(rack.textContent).toContain("迷你分身炮台");
     rerender(view(makeSlots()));
-    expect(screen.queryByTestId("hud-weapons")).toBeNull();
+    expect(screen.getByTestId("hud-weapons").textContent).toContain(gun.name);
     expect(screen.getByTestId("hud-pause")).toBeTruthy();
   });
+});
+
+test("暂停抽屉切换时保留快照属性，设置按需挂载", () => {
+  const { actions } = makeActions();
+  render(<GameUi snapshot={makeSnapshot({ phase: "paused", slots: makeSlots() })}
+    settings={defaultSettings} actions={actions} />);
+  fireEvent.click(screen.getByTestId("pause-gear"));
+  expect(screen.getByLabelText("装备与属性").textContent).toContain("暴击率");
+  expect(screen.getByLabelText("武器构筑").textContent).toContain(makeSlots()[0]!.name);
+  fireEvent.click(screen.getByTestId("pause-settings"));
+  expect(screen.queryByLabelText("装备与属性")).toBeNull();
+  expect(screen.getByTestId("pause-mute")).toBeTruthy();
 });

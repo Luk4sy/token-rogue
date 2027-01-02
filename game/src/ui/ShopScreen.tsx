@@ -78,6 +78,7 @@ export const ShopScreen: FC<ShopScreenProps> = ({
   actions,
   entryGuardUntil = 0,
 }) => {
+  const [section, setSection] = useState("商品");
   const [selectedSlot, setSelectedSlot] = useState<SlotIndex | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
   const slotButtons = useRef<(HTMLButtonElement | null)[]>([]);
@@ -85,6 +86,7 @@ export const ShopScreen: FC<ShopScreenProps> = ({
   const ignoreNextSpaceClickRef = useRef(false);
 
   useEffect(() => {
+    setSection("商品");
     setSelectedSlot(null);
     setNotice(null);
     allowedSpaceDownRef.current = false;
@@ -260,7 +262,7 @@ export const ShopScreen: FC<ShopScreenProps> = ({
   return (
     <div
       className="ui-shop"
-      data-testid="shop-root"
+      data-testid="shop-root" data-section={section}
       onKeyDown={onShopKeyDown}
       onKeyUp={onShopKeyUp}
     >
@@ -307,6 +309,18 @@ export const ShopScreen: FC<ShopScreenProps> = ({
         </div>
       </header>
 
+      <nav className="shop-sections" aria-label="切换商店内容">
+        {["商品", "武器", "属性"].map(name =>
+          <button type="button" key={name} className="ui-btn" aria-pressed={section === name}
+            onClick={() => {
+              if (isEntryGuarded()) return;
+              setSection(name);
+              actions.cue("click");
+            }}>
+            {name}{name === "武器" && ` · ${equippedCount}/6`}
+          </button>
+        )}
+      </nav>
       <div className="ui-shop-main">
         <section className="ui-shop-cards" aria-label="商品列表">
           {shop.cards.map((card) => {
@@ -328,7 +342,7 @@ export const ShopScreen: FC<ShopScreenProps> = ({
               <article
                 key={card.index}
                 className={`ui-card ${card.sold ? "is-sold" : ""} ${blocked ? "is-blocked" : ""}`}
-                style={tierMeta ? { borderColor: tierMeta.color } : undefined}
+                style={tierMeta ? { borderTopColor: tierMeta.color } : undefined}
                 data-testid={`shop-card-${card.index}`}
               >
                 <div className="ui-card-head">
@@ -339,7 +353,7 @@ export const ShopScreen: FC<ShopScreenProps> = ({
                   {tierMeta ? (
                     <span
                       className="ui-tier-badge"
-                      style={{ color: tierMeta.color, backgroundColor: tierMeta.bg }}
+                      style={{ color: tierMeta.color }}
                     >
                       {tierMeta.label}
                     </span>
@@ -459,7 +473,7 @@ export const ShopScreen: FC<ShopScreenProps> = ({
               <div
                 key={idx}
                 className={`ui-slot ${isSelected ? "is-selected" : ""} ${isTarget ? "is-merge-target" : ""}`}
-                style={{ borderColor: isSelected || isTarget ? "#22d3ee" : tierMeta.color }}
+                style={{ borderTopColor: isSelected || isTarget ? "#22d3ee" : tierMeta.color }}
                 data-testid={`shop-slot-${idx}`}
                 onClick={() => onSlotActivate(slot)}
               >
@@ -480,7 +494,7 @@ export const ShopScreen: FC<ShopScreenProps> = ({
                     <span className="ui-slot-idx">槽 {slot.slot + 1}</span>
                     <span
                       className="ui-tier-badge ui-tier-badge-sm"
-                      style={{ color: tierMeta.color, backgroundColor: tierMeta.bg }}
+                      style={{ color: tierMeta.color }}
                     >
                       {tierMeta.label}
                     </span>

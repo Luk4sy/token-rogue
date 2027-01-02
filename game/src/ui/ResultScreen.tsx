@@ -1,3 +1,4 @@
+import { Arsenal, Fluke, type Loadout } from "./Tide";
 import { type FC, type KeyboardEvent, useEffect, useRef, useState } from "react";
 import type { DeepReadonly, GameUiProps, MetaView, ResultView, UiActions } from "../contract/types";
 import { formatDuration } from "./labels";
@@ -19,6 +20,7 @@ const settlementLabels: Record<NonNullable<MetaView["settlement"]>["status"], st
 };
 
 interface ResultScreenProps {
+  slots?: Loadout;
   runId?: number;
   lastWave?: number;
   result: DeepReadonly<ResultView>;
@@ -26,7 +28,7 @@ interface ResultScreenProps {
   meta?: GameUiProps["meta"];
 }
 
-export const ResultScreen: FC<ResultScreenProps> = ({ runId, lastWave, result, actions, meta }) => {
+export const ResultScreen: FC<ResultScreenProps> = ({ slots, runId, lastWave, result, actions, meta }) => {
   // 旧局事务可以迟到，不能从余额或产出推断本局已到账。
   const incoming = meta?.settlement;
   const [lastMatch, setLastMatch] = useState<MetaView["settlement"]>();
@@ -183,6 +185,7 @@ export const ResultScreen: FC<ResultScreenProps> = ({ runId, lastWave, result, a
             </dd>
           </div>
         </dl>
+        <Arsenal slots={slots} compact />
 
         {result.shardsEarned != null && (
           <section className="ui-shards" aria-label="本局结晶明细">
@@ -209,7 +212,7 @@ export const ResultScreen: FC<ResultScreenProps> = ({ runId, lastWave, result, a
           data-testid="result-restart"
           onClick={onRestart}
         >
-          再来一局
+          <Fluke />再来一局
         </button>
       </div>
     </div>

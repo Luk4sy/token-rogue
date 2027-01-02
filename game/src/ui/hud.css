@@ -1,0 +1,144 @@
+/* 拾取使用 WebGL 画布的实际 DOMRect。提示层单独收进上下读数之间，避免压住边缘警示。 */
+.stage > canvas[data-testid="pixi-stage"] {
+  inset: 0 !important;
+  width: 100vw !important;
+  height: 100vh !important;
+}
+.stage > canvas[data-testid="pixi-stage"] + canvas[aria-hidden] {
+  --band: clamp(60px, 9vh, 90px);
+  inset: var(--band) 0 !important;
+  width: 100vw !important;
+  height: calc(100vh - 2 * var(--band)) !important;
+}
+
+.ui-gameover-hold { position: fixed; inset: 0; pointer-events: auto; }
+.ui-hud {
+  --edge: clamp(10px, 2vw, 36px);
+  --top: clamp(8px, 2vh, 24px);
+  position: fixed;
+  inset: 0;
+  background: linear-gradient(#00192c99, transparent 17%, transparent 82%, #001529a6);
+  font: 550 clamp(12px, 1vw, 16px) system-ui, sans-serif;
+  font-variant-numeric: tabular-nums;
+  text-shadow: 0 1px 4px #001023, 0 0 10px #002b3e;
+  pointer-events: none;
+}
+.ui-hud[data-paused=true] { opacity: .35; }
+.ui-hud-vitals {
+  position: absolute;
+  left: var(--edge);
+  top: var(--top);
+  display: grid;
+  grid-template-columns: 3.4em min(16vw, 290px) auto;
+  grid-template-rows: 1.2em .35em auto;
+  align-items: center;
+  column-gap: .65em;
+}
+.ui-hud-vitals .fluke { width: 100%; grid-row: 1 / 4; align-self: start; }
+.ui-meter-track { height: 4px; background: #d9f9ff52; border-radius: 6px; box-shadow: 0 1px 4px #001f33a1; }
+.ui-meter-fill { height: 100%; border-radius: inherit; background: linear-gradient(90deg,#51e3c1,#acf8cf); }
+.ui-meter-track-hp { height: .52em; }
+.ui-meter-hp[data-low=true] { background: #ff8078; }
+.ui-meter-val { font: 600 1.14em ui-monospace, monospace; }
+.ui-meter-val small { font-size: .74em; opacity: .78; }
+.ui-meter-track-xp { height: .22em; }
+.ui-meter-xp, .ui-meter-dash { background: #90e4ff; }
+.hud-meta, .hud-meta span, .ui-pickup-status, .ui-emp, .ui-dash-box, .ui-node-box, .ui-overclock-head {
+  display: flex; align-items: center; gap: .35em;
+}
+.hud-meta { grid-column: 2 / 4; margin-top: .3em; white-space: nowrap; gap: .8em; }
+.hud-meta svg { width: 1.1em; height: 1.1em; }
+.ui-gold-badge { color: #ffe5ab; border-left: 1px solid #deffff7a; padding-left: .8em; }
+.ui-shield { background: linear-gradient(#85ddff44,#85ddff44) no-repeat; }
+.ui-emp-track { width: 3em; height: 3px; }
+.ui-emp-track .is-cooling { background: #ffce97; }
+.ui-hud-center {
+  position: absolute;
+  left: 50%;
+  transform: translateX(-50%);
+  top: var(--top);
+  display: grid;
+  justify-items: center;
+  gap: .45em;
+}
+.ui-hud-wave { display: flex; align-items: center; font-size: 1.36em; letter-spacing: .06em; }
+.ui-wave-timer { font-size: 1.3em; line-height: 1; margin-left: 1em; padding-left: 1em; border-left: 1px solid #ffffffa6; }
+.is-urgent .ui-wave-timer, .ui-boss-skill, .is-decaying, .ui-hud-alert[class*="is-boss"] { color: #ffb18c; }
+.ui-hud-alert, .ui-sweep-banner, .ui-node-box {
+  background: linear-gradient(90deg, transparent, #03293fbc 12% 88%, transparent);
+  padding: .24em 1.6em;
+  border-block: 1px solid #bbf2ff55;
+  font-size: .94em;
+  text-align: center;
+}
+.ui-hud-right, .ui-minimap { position: absolute; right: var(--edge); top: var(--top); }
+.ui-hud-actions { display: flex; pointer-events: auto; gap: 4px; }
+.ui-hud-actions .ui-btn {
+  color: white; background: none; border: 0; box-shadow: none; width: 36px; height: 34px; padding: 0;
+  filter: drop-shadow(0 1px 3px #001728);
+}
+.ui-hud-actions .ui-btn:is(:hover,[aria-pressed=true]) { color: #97ffec; background: #86fff429; }
+.ui-hud-actions .ui-btn-muted[aria-pressed=true] { color: #ffcd98; }
+.ui-minimap { top: calc(var(--top) + 40px); width: clamp(76px, 8vw, 132px); height: auto; }
+.ui-overclock-bar { position: absolute; right: 125px; white-space: nowrap; color: #ffc581; }
+.ui-meter-overclock { background: currentColor; }
+.ui-overclock-track { margin-top: 4px; }
+.ui-dash-box, .ui-hud-weapons, .ui-boss-list, .ui-node-box { position: absolute; bottom: var(--top); }
+.ui-dash-box { left: var(--edge); gap: .7em; }
+.ui-meter-track-dash { width: 7vw; }
+.is-ready .ui-dash-state, .is-inside { color: #8effe9; }
+.ui-hud-weapons { right: var(--edge); display: flex; gap: 4px; list-style: none; padding: 0; margin: 0; }
+.ui-hud-weapons li {
+  background: #03233882; border: 1px solid #c3f4ff45; border-radius: 5px;
+  width: clamp(23px, 2.5vw, 38px); display: grid; justify-items: center; padding: 3px 0;
+}
+.ui-hud-weapons li[data-merge=true] { border-bottom-color: #8fffe5; }
+.ui-hud-weapons b { line-height: 6px; font-size: 11px; }
+.ui-icon + .ui-hud-weapon-name { display: none; }
+.sr, .ui-hud-actions span, .ui-hud-weapons li > span:last-child, .ui-wave-banner-tag, .ui-boss-hp {
+  position: absolute; width: 1px; height: 1px; clip-path: inset(50%); overflow: hidden; white-space: nowrap;
+}
+.ui-node-box { right: var(--edge); bottom: calc(var(--top) + 39px); padding: 2px 12px; }
+.ui-meter-track-node { width: 6vw; }
+.ui-boss-list {
+  left: 50%; transform: translateX(-50%); width: 35vw; display: grid; gap: 30px;
+  bottom: calc(var(--top) + 7px);
+}
+.ui-boss-list.is-twins { grid-template-columns: repeat(2,minmax(0,1fr)); width: 45vw; }
+.ui-boss-title-group {
+  display: flex; align-items: center; justify-content: center; gap: .2em .65em;
+  flex-wrap: wrap; margin-bottom: .55em; font-size: .88em;
+}
+.ui-boss-identity { font: 600 1.65em var(--song); letter-spacing: .11em; }
+.is-single .ui-boss-identity { color: ivory !important; }
+.ui-boss-phase-badge { display: flex; align-items: center; gap: 3px; color: #ffdfa7; }
+.is-burnout { color: #abf5ff; }
+.is-twins .ui-boss-track .ui-meter-fill { background-image: none; }
+.ui-boss-identity { text-align: center; }
+.ui-boss-track { position: relative; }
+.star { position: absolute; width: 1.25em; top: 50%; transform: translateY(-50%); color: ivory; }
+.star:first-child { right: calc(100% + 3px); }
+.star:nth-child(2) { left: calc(100% + 3px); }
+@media (max-width: 1000px) {
+  .ui-hud { --top: 8px; --edge: 9px; font-size: 11px; }
+  .ui-hud-vitals { grid-template-columns: 2.7em 16vw auto; column-gap: .45em; }
+  .ui-hud-center { max-width: 31vw; }
+  .ui-hud-alert, .ui-sweep-banner { padding: 2px 5px; line-height: 1.2; }
+  .ui-wave-timer { padding-left: .65em; margin-left: .65em; }
+  .ui-hud-actions .ui-btn { width: 30px; height: 28px; }
+  .ui-minimap { top: 41px; }
+  .ui-overclock-label span, .ui-dash-label span, .ui-meter-val small { display: none; }
+  .ui-overclock-bar { right: 105px; }
+  .ui-boss-list, .ui-boss-list.is-twins { width: 44vw; gap: 22px; }
+  .ui-boss-identity { font-size: 14px; }
+  .is-twins .ui-boss-identity { font-size: 12px; letter-spacing: .025em; }
+  .is-twins .star { width: 9px; }
+  .ui-hud-vitals:has(.ui-shield) .ui-emp { position: absolute; left: 3.15em; top: 3.4em; }
+  .ui-boss-title-group { font-size: 10px; gap: 1px 4px; }
+  .ui-hud-weapons { gap: 2px; }
+  .ui-hud-weapons li { width: 21px; padding: 1px 0; }
+  .ui-hud-weapons .ui-icon { zoom: .85; }
+  .ui-node-box { bottom: 35px; padding: 1px 6px; }
+  .hud-meta { gap: .45em; }
+  .ui-emp-track { width: 2em; }
+}

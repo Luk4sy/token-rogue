@@ -10,6 +10,8 @@ import { TitleScreen } from "./TitleScreen";
 import { preloadIconAtlas } from "./UiIcon";
 import { BOSS_PHASE_ALERT_TEXT, BOSS_SKILLS, NODE_ALERT_TEXT, resolveBossPhase, waveBannerText } from "./labels";
 import "./styles.css";
+import "./glass.css";
+import "./hud.css";
 
 const WAVE_BANNER_MS = 1500;
 export const HUD_ALERT_MS = 1200;
@@ -199,7 +201,7 @@ export const GameUi: FC<GameUiProps> = ({ snapshot, settings, actions, meta }) =
       {gameoverWaiting && <div className="ui-gameover-hold" data-testid="gameover-hold" />}
 
       {phase === "paused" && (
-        <PauseModal hud={snapshot.hud} settings={settings} actions={actions} />
+        <PauseModal slots={snapshot.slots} stats={snapshot.stats} hud={snapshot.hud} settings={settings} actions={actions} />
       )}
 
       {phase === "levelup" && snapshot.upgrade && (
@@ -224,7 +226,7 @@ export const GameUi: FC<GameUiProps> = ({ snapshot, settings, actions, meta }) =
       )}
 
       {showResult && snapshot.result && (
-        <ResultScreen key={runId} lastWave={lastWave} runId={runId} meta={meta} result={snapshot.result} actions={actions} />
+        <ResultScreen slots={snapshot.slots} key={runId} lastWave={lastWave} runId={runId} meta={meta} result={snapshot.result} actions={actions} />
       )}
     </div>
   );
