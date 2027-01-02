@@ -1,16 +1,3 @@
-/* 拾取使用 WebGL 画布的实际 DOMRect。提示层单独收进上下读数之间，避免压住边缘警示。 */
-.stage > canvas[data-testid="pixi-stage"] {
-  inset: 0 !important;
-  width: 100vw !important;
-  height: 100vh !important;
-}
-.stage > canvas[data-testid="pixi-stage"] + canvas[aria-hidden] {
-  --band: clamp(60px, 9vh, 90px);
-  inset: var(--band) 0 !important;
-  width: 100vw !important;
-  height: calc(100vh - 2 * var(--band)) !important;
-}
-
 .ui-gameover-hold { position: fixed; inset: 0; pointer-events: auto; }
 .ui-hud {
   --edge: clamp(10px, 2vw, 36px);
