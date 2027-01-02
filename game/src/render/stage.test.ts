@@ -3,6 +3,46 @@ import { Application } from "pixi.js";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { GameEvent, RenderFrame } from "../contract/types";
 import { createPixiStage } from "./stage";
+import { hdStage } from "./hd/stage";
+
+describe("HD 占位画布仅供 Vitest 使用", () => {
+  afterEach(() => {
+    vi.unstubAllEnvs();
+    vi.restoreAllMocks();
+  });
+
+  it.each([
+    ["test", true, "true", undefined, true],
+    ["test", true, "true", true, true],
+    ["test", true, "true", false, false],
+    ["test", true, "", true, false],
+    ["test", false, "true", true, false],
+    ["development", true, "", true, false],
+    ["production", false, "", true, false],
+  ] as const)("MODE=%s DEV=%s VITEST=%s 显式选项 %s", async (mode, dev, runner, option, fallback) => {
+    vi.stubEnv("MODE", mode);
+    vi.stubEnv("DEV", dev);
+    vi.stubEnv("VITEST", runner);
+    const context = vi.spyOn(HTMLCanvasElement.prototype, "getContext").mockImplementation(() => {
+      throw new Error("WebGL probe");
+    });
+    const host = document.createElement("div");
+    const stage = hdStage({ headlessTestMode: option });
+    try {
+      if (fallback) {
+        await stage.mount(host);
+        expect(host.querySelectorAll("canvas")).toHaveLength(1);
+        expect(context).not.toHaveBeenCalled();
+      } else {
+        vi.spyOn(console, "error").mockImplementation(() => {});
+        await expect(stage.mount(host)).rejects.toThrow("WebGL probe");
+        expect(context.mock.calls[0]?.[0]).toBe("webgl2");
+      }
+    } finally {
+      stage.destroy();
+    }
+  });
+});
 
 describe("createPixiStage 初始化与错误传播", () => {
   afterEach(() => {

@@ -5,7 +5,33 @@ import {
 } from "../contract/types";
 import { Camera, type Point } from "./camera";
 import { PerspectiveCamera, Vector3 } from "three";
-import { fitCamera, look, pick, X, Z } from "./hd/camera";
+import { fitCamera, followView, look, pick, X, Z } from "./hd/camera";
+import { sightBox } from "../engine/sight";
+
+it.each([[1440, 900], [1280, 720], [640, 480], [390, 844], [240, 1080]])(
+  "HD %i×%i 中心、四边、四角及快速移动时，开火视野四角可见且可反投",
+  (width, height) => {
+    const camera = new PerspectiveCamera(34, 1, 0.12, 145);
+    const tracker = new Camera();
+    const rect = { left: 7, top: 11, width, height };
+    fitCamera(camera, width, height, 2);
+    for (const x of [1500, WALKABLE.minX, WALKABLE.maxX, 1800]) {
+      for (const y of [950, WALKABLE.minY, WALKABLE.maxY, 1200]) {
+        const player = { x, y };
+        tick(tracker, player, 16);
+        followView(camera, tracker);
+        const box = sightBox(player);
+        for (const px of [box.minX, box.maxX]) for (const py of [box.minY, box.maxY]) {
+          const q = new Vector3(X(px), 0, Z(py)).project(camera);
+          expect(Math.max(Math.abs(q.x), Math.abs(q.y), Math.abs(q.z))).toBeLessThanOrEqual(1);
+          const hit = pick(camera, rect, rect.left + (1 + q.x) * width / 2, rect.top + (1 - q.y) * height / 2)!;
+          expect(hit.x).toBeCloseTo(px, 7);
+          expect(hit.y).toBeCloseTo(py, 7);
+        }
+      }
+    }
+  },
+);
 
 it("HD 镜头连续变更尺寸后，像素等比且反投与地面投影互逆", () => {
   const camera = new PerspectiveCamera(34, 1, 0.12, 145);

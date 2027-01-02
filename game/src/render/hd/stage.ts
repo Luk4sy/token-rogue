@@ -4,7 +4,8 @@ import type { StageRenderer } from "../../contract/types";
 import { Book } from "./actor";
 import { Battle } from "./combat";
 import { Reef } from "./reef";
-import { fitCamera, look, pick, X, Z } from "./camera";
+import { Camera } from "../camera";
+import { fitCamera, followView, look, pick, X, Z } from "./camera";
 
 export interface HdStageOptions {
   /** 仅在 Vitest 无 WebGL 测试模式下挂载占位画布；真实浏览器（dev/prod）恒为 false */
@@ -12,10 +13,12 @@ export interface HdStageOptions {
 }
 
 export function hdStage(options: HdStageOptions = {}): StageRenderer {
-  const headlessTestMode = options.headlessTestMode ?? import.meta.env.MODE === "test";
+  const headlessTestMode = import.meta.env.DEV && import.meta.env.MODE === "test" &&
+    typeof process !== "undefined" && process.env.VITEST === "true" && options.headlessTestMode !== false;
   const scene = new T.Scene(),
     camera = new T.PerspectiveCamera(34, 1, 0.12, 145);
-  const arrows = new Indicators();
+  const tracker = new Camera();
+  let arrows: Indicators | undefined;
   const book = new Book();
   let host: HTMLElement | undefined,
     gl: T.WebGLRenderer | undefined,
@@ -32,6 +35,21 @@ export function hdStage(options: HdStageOptions = {}): StageRenderer {
     radius = 25,
     focus = "follow";
   let width = 0, height = 0, dpr = 0;
+  let baseFogDensity: number | undefined;
+  const updateView = () => {
+    if (import.meta.env.DEV && panel) {
+      const [cx, cz]: [number, number] =
+        focus === "tank" ? [-8, 23.5] : focus === "edge" ? [2, 22] : [X(tracker.x), Z(tracker.y)];
+      look(camera, cx, cz, yaw, pitch, radius);
+      return;
+    }
+    const distance = followView(camera, tracker);
+    // 拉远时保持战斗平面上的雾浓度，避免竖屏看不清炮台。
+    if (scene.fog instanceof T.FogExp2) {
+      baseFogDensity ??= scene.fog.density;
+      scene.fog.density = baseFogDensity * 25 / distance;
+    }
+  };
   const resize = () => {
     if (destroyed || !host || !gl) return;
     const w = host.clientWidth, h = host.clientHeight;
@@ -40,8 +58,9 @@ export function hdStage(options: HdStageOptions = {}): StageRenderer {
     height = h;
     dpr = window.devicePixelRatio;
     gl.setDrawingBufferSize(w, h, fitCamera(camera, w, h, dpr));
+    updateView();
     // 指示层可从同一画布读取 CSS 尺寸与缓冲尺寸，draw 共享更新后的相机。
-    arrows.resize(gl.domElement);
+    arrows?.resize(gl.domElement);
   };
   const drop = async (files: FileList | null) => {
     if (!files?.length || !panel) return;
@@ -103,7 +122,7 @@ export function hdStage(options: HdStageOptions = {}): StageRenderer {
     gl?.dispose();
     gl?.domElement.remove();
     fallbackCanvas?.remove();
-    arrows.view.remove();
+    arrows?.view.remove();
   }
   return {
     async mount(target) {
@@ -116,6 +135,7 @@ export function hdStage(options: HdStageOptions = {}): StageRenderer {
         return;
       }
       gl = new T.WebGLRenderer({ antialias: true, alpha: false, powerPreference: "high-performance" });
+      arrows = new Indicators();
       gl.domElement.style.cssText = "position:absolute;inset:0;width:100%;height:100%;display:block";
       gl.domElement.dataset.testid = "pixi-stage";
       host.append(gl.domElement, arrows.view);
@@ -132,21 +152,23 @@ export function hdStage(options: HdStageOptions = {}): StageRenderer {
       }
       // Load all default sheets before play, including the large legacy attack/dash atlas.
       for (const sheet of book.images.values()) gl.initTexture(sheet);
-      if (new URLSearchParams(location.search).has("inspect")) controls();
+      if (import.meta.env.DEV && new URLSearchParams(location.search).has("inspect")) controls();
     },
     render(frame) {
-      if (destroyed || !gl || !reef || !battle) return;
+      if (destroyed || !gl || !reef || !battle || !arrows) return;
       const { state: s, alpha } = frame;
       if (run !== s.runId) {
         run = s.runId;
         t = 0;
       }
       if (s.phase !== "paused") t += Math.min(70, frame.deltaMs) / 1000;
-      const x = X(T.MathUtils.lerp(s.player.prevX, s.player.x, alpha)),
-        z = Z(T.MathUtils.lerp(s.player.prevY, s.player.y, alpha));
-      const [cx, cz] =
-        focus === "tank" ? ([-8, 23.5] as const) : focus === "edge" ? ([2, 22] as const) : ([x, z] as const);
-      look(camera, cx, cz, yaw, pitch, radius);
+      const hero = {
+        x: T.MathUtils.lerp(s.player.prevX, s.player.x, alpha),
+        y: T.MathUtils.lerp(s.player.prevY, s.player.y, alpha),
+      };
+      tracker.update(frame, hero);
+      updateView();
+      const x = X(hero.x), z = Z(hero.y);
       reef.step(t, x, z);
       battle.draw(frame, t, x, z);
       gl.render(scene, camera);
