@@ -4,6 +4,29 @@ import {
   type GameEvent, type GamePhase,
 } from "../contract/types";
 import { Camera, type Point } from "./camera";
+import { PerspectiveCamera, Vector3 } from "three";
+import { fitCamera, look, pick, X, Z } from "./hd/camera";
+
+it("HD 镜头连续变更尺寸后，像素等比且反投与地面投影互逆", () => {
+  const camera = new PerspectiveCamera(34, 1, 0.12, 145);
+  look(camera, 2, -3);
+  for (const [width, height, dpr] of [
+    [1440, 900, 2], [1920, 1080, 1.25], [640, 480, 1], [375, 813, 3], [1365, 768, 1.25],
+  ] as const) {
+    const scale = fitCamera(camera, width, height, dpr);
+    expect(scale).toBeLessThanOrEqual(Math.min(dpr, 1.5));
+    expect(scale).toBeGreaterThanOrEqual(1);
+    expect(Math.floor(width * scale) * height).toBe(Math.floor(height * scale) * width);
+    expect(camera.projectionMatrix.elements[0]! * width).toBeCloseTo(camera.projectionMatrix.elements[5]! * height, 9);
+    const rect = { left: 13, top: 27, width, height };
+    for (const [u, v] of [[0, 0], [1, 1], [0.5, 0.5], [0.8, 0.2]] as const) {
+      const point = pick(camera, rect, rect.left + width * u, rect.top + height * v)!;
+      const ndc = new Vector3(X(point.x), 0, Z(point.y)).project(camera);
+      expect(ndc.x).toBeCloseTo(2 * u - 1, 10);
+      expect(ndc.y).toBeCloseTo(1 - 2 * v, 10);
+    }
+  }
+});
 
 const MID = { x: 900, y: 570 };
 const tick = (

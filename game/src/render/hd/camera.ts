@@ -1,5 +1,13 @@
 import * as T from "three";
 export const UNIT = 50;
+/** 以 CSS 尺寸更新视锥。只用双轴都能整分的倍率，避免缓冲区取整引入拉伸。 */
+export function fitCamera(camera: T.PerspectiveCamera, width: number, height: number, dpr: number) {
+  camera.aspect = width / height;
+  camera.updateProjectionMatrix();
+  const scale = Math.min(dpr, 1.5);
+  return Number.isInteger(width * scale) && Number.isInteger(height * scale) ? scale : 1;
+}
+
 export const X = (x: number) => (x - 1500) / UNIT,
   Z = (y: number) => (y - 950) / UNIT;
 export function look(camera: T.PerspectiveCamera, x: number, z: number, yaw = 0, pitch = 45, distance = 25) {

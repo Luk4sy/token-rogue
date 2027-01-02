@@ -1,11 +1,10 @@
 import { Indicators } from "./indicators";
 import * as T from "three";
 import type { StageRenderer } from "../../contract/types";
-import { computeViewport } from "../viewport";
 import { Book } from "./actor";
 import { Battle } from "./combat";
 import { Reef } from "./reef";
-import { look, pick, X, Z } from "./camera";
+import { fitCamera, look, pick, X, Z } from "./camera";
 
 export interface HdStageOptions {
   /** 仅在 Vitest 无 WebGL 测试模式下挂载占位画布；真实浏览器（dev/prod）恒为 false */
@@ -15,7 +14,7 @@ export interface HdStageOptions {
 export function hdStage(options: HdStageOptions = {}): StageRenderer {
   const headlessTestMode = options.headlessTestMode ?? import.meta.env.MODE === "test";
   const scene = new T.Scene(),
-    camera = new T.PerspectiveCamera(34, 1200 / 760, 0.12, 145);
+    camera = new T.PerspectiveCamera(34, 1, 0.12, 145);
   const arrows = new Indicators();
   const book = new Book();
   let host: HTMLElement | undefined,
@@ -32,11 +31,16 @@ export function hdStage(options: HdStageOptions = {}): StageRenderer {
     pitch = 45,
     radius = 25,
     focus = "follow";
+  let width = 0, height = 0, dpr = 0;
   const resize = () => {
-    if (!host || !gl) return;
-    const v = computeViewport(host.clientWidth, host.clientHeight);
-    gl.setSize(Math.max(1, v.arenaPixelWidth), Math.max(1, v.arenaPixelHeight));
-    Object.assign(gl.domElement.style, { position: "absolute", left: v.offsetX + "px", top: v.offsetY + "px" });
+    if (destroyed || !host || !gl) return;
+    const w = host.clientWidth, h = host.clientHeight;
+    if (!w || !h || (w === width && h === height && dpr === window.devicePixelRatio)) return;
+    width = w;
+    height = h;
+    dpr = window.devicePixelRatio;
+    gl.setDrawingBufferSize(w, h, fitCamera(camera, w, h, dpr));
+    // 指示层可从同一画布读取 CSS 尺寸与缓冲尺寸，draw 共享更新后的相机。
     arrows.resize(gl.domElement);
   };
   const drop = async (files: FileList | null) => {
@@ -112,12 +116,13 @@ export function hdStage(options: HdStageOptions = {}): StageRenderer {
         return;
       }
       gl = new T.WebGLRenderer({ antialias: true, alpha: false, powerPreference: "high-performance" });
-      gl.setPixelRatio(Math.min(devicePixelRatio, 1.5));
+      gl.domElement.style.cssText = "position:absolute;inset:0;width:100%;height:100%;display:block";
       gl.domElement.dataset.testid = "pixi-stage";
       host.append(gl.domElement, arrows.view);
       resize();
       observer = new ResizeObserver(resize);
       observer.observe(host);
+      window.addEventListener("resize", resize);
       reef = new Reef(scene);
       battle = new Battle(scene, book, reef.glow);
       await Promise.all([book.init(), reef.init(), battle.init()]);
@@ -148,11 +153,15 @@ export function hdStage(options: HdStageOptions = {}): StageRenderer {
       arrows.draw(frame, camera, focus === "follow");
     },
     toArena(x, y) {
-      return gl ? pick(camera, gl.domElement.getBoundingClientRect(), x, y) : null;
+      if (destroyed || !gl) return null;
+      // 输入事件可能早于 ResizeObserver。
+      resize();
+      return pick(camera, gl.domElement.getBoundingClientRect(), x, y);
     },
     destroy() {
       destroyed = true;
       observer?.disconnect();
+      window.removeEventListener("resize", resize);
       panel?.remove();
       release();
     },
