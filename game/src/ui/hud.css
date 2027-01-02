@@ -10,6 +10,13 @@
   text-shadow: 0 1px 4px #001023, 0 0 10px #002b3e;
   pointer-events: none;
 }
+/* 输入层每步命中测试。只拦截实际内容，保留各区之间的海面可操作。 */
+.ui-hud-vitals, .ui-hud-wave, .ui-hud-alert, .ui-sweep-banner,
+.ui-hud-actions, .ui-minimap, .ui-overclock-bar, .ui-dash-box,
+.ui-boss-list, .ui-node-box, .ui-hud-weapons {
+  pointer-events: auto;
+  cursor: default;
+}
 .ui-hud[data-paused=true] { opacity: .35; }
 .ui-hud-vitals {
   position: absolute;
@@ -59,7 +66,7 @@
   text-align: center;
 }
 .ui-hud-right, .ui-minimap { position: absolute; right: var(--edge); top: var(--top); }
-.ui-hud-actions { display: flex; pointer-events: auto; gap: 4px; }
+.ui-hud-actions { display: flex; gap: 4px; }
 .ui-hud-actions .ui-btn {
   color: white; background: none; border: 0; box-shadow: none; width: 36px; height: 34px; padding: 0;
   filter: drop-shadow(0 1px 3px #001728);
@@ -128,4 +135,26 @@
   .ui-node-box { bottom: 35px; padding: 1px 6px; }
   .hud-meta { gap: .45em; }
   .ui-emp-track { width: 2em; }
+}
+
+/* 竖屏下，波次和警示排在生命区下方，右侧留给雷达与超频。
+   Boss 独占一行，按节点是否出现给底部预留空间。 */
+@media (max-width: 599px) {
+  .ui-hud-center {
+    left: var(--edge);
+    top: 65px;
+    transform: none;
+    justify-items: start;
+    max-width: calc(100vw - 119px);
+  }
+  .ui-hud-alert, .ui-sweep-banner { text-align: left; }
+  .ui-overclock-bar { right: 0; top: 88px; }
+  .ui-boss-list, .ui-boss-list.is-twins {
+    width: calc(100% - 56px);
+    bottom: 45px;
+    gap: 28px;
+  }
+  .ui-hud-bottom:has(.ui-node-box) .ui-boss-list { bottom: 65px; }
+  .ui-node-box { bottom: 37px; }
+  .ui-meter-track-node { width: 12vw; }
 }

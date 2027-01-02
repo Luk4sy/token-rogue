@@ -14,6 +14,7 @@ import type {
 } from "../contract/types";
 import { META_UPGRADE_IDS } from "../contract/types";
 import { GameUi } from "./index";
+import { readFileSync } from "node:fs";
 import { UPGRADE_INPUT_GUARD_MS } from "./LevelUpScreen";
 import { resetPageBackdropCache } from "./PageBackdrop";
 import { gameContent } from "../data";
@@ -430,22 +431,28 @@ describe("GameUi 各阶段、HUD、Boss 血条与每波横幅", () => {
     expect(cue).toHaveBeenCalledTimes(2);
   });
 
-  test("HUD 纯信息面板不接收鼠标，操作按钮容器仍保留可点击按钮", () => {
-    const { actions } = makeActions();
-    render(
-      <GameUi
-        snapshot={makeSnapshot({ phase: "playing" })}
-        settings={defaultSettings}
-        actions={actions}
-      />,
-    );
-
-    for (const id of ["hud-vitals", "hud-wave-panel", "hud-dash"]) {
-      expect(screen.getByTestId(id).classList.contains("ui-hud-panel")).toBe(true);
+  test("HUD 背景穿透，实际内容拦截画布输入，按钮仍可操作", () => {
+    const snapshot = makeSnapshot({ slots: makeSlots() });
+    snapshot.hud.minimap = {
+      width: 3000, height: 1900, zone: "hub", player: { x: 1500, y: 950 },
+      hub: { minX: 1100, maxX: 1900, minY: 650, maxY: 1250 }, bosses: [], node: null, drops: [],
+    };
+    snapshot.hud.bosses = [{ id: 1, index: 0, enemyId: "grok_elite", name: "Grok", hp: 30, maxHp: 80 }];
+    snapshot.hud.dataNode = { id: 2, state: "active", progress: .5, playerInside: true, decaying: false, secondsLeft: 5 };
+    snapshot.hud.overclockSecondsLeft = 3;
+    // Vitest 默认不注入样式。使用实际样式验证继承，坐标命中另由 Chrome 验证。
+    render(<><style>{readFileSync("src/ui/hud.css", "utf8")}</style>
+      <GameUi snapshot={snapshot} settings={defaultSettings} actions={makeActions().actions} />
+    </>);
+    const hud = screen.getByTestId("hud-root");
+    for (const el of [hud, ...hud.querySelectorAll(".ui-hud-top, .ui-hud-bottom")]) {
+      expect(getComputedStyle(el).pointerEvents, el.className).toBe("none");
     }
-    const actionsBox = screen.getByTestId("hud-actions");
-    expect(actionsBox.classList.contains("ui-hud-panel")).toBe(false);
-    expect(within(actionsBox).getAllByRole("button")).toHaveLength(3);
+    for (const name of ["vitals", "wave-panel", "alert-banner", "actions", "minimap", "overclock",
+      "dash", "boss-list", "weapons", "data-node"]) {
+      expect(getComputedStyle(screen.getByTestId(`hud-${name}`)).pointerEvents, name).toBe("auto");
+    }
+    expect(within(screen.getByTestId("hud-actions")).getAllByRole("button")).toHaveLength(3);
   });
 });
 
