@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import fs from "node:fs";
 import path from "node:path";
-import { act, cleanup, render, screen } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, describe, expect, test, vi } from "vitest";
 import type {
   AppSettings,
@@ -307,7 +307,7 @@ describe("UiIcon 图集组件与全界面表情替换", () => {
     const hudView = render(
       <BattleHud phase="playing" hud={hud} settings={settings} actions={actions} />,
     );
-    expect(screen.getByTestId("ui-icon-xp")).toBeTruthy();
+    expect(screen.getByTestId("hud-xp").textContent).toContain("经验");
     expect(screen.getByTestId("ui-icon-gold")).toBeTruthy();
     expect(screen.getByTestId("ui-icon-sound_on")).toBeTruthy();
     expect(screen.getByTestId("ui-icon-pause")).toBeTruthy();
@@ -335,6 +335,7 @@ describe("UiIcon 图集组件与全界面表情替换", () => {
         actions={actions}
       />,
     );
+    fireEvent.click(screen.getByTestId("pause-settings"));
     expect(screen.getByTestId("ui-icon-sound_off")).toBeTruthy();
     expect(screen.getByRole("button", { name: "已静音" })).toBeTruthy();
     expect(EMOJI_RE.test(pauseView.container.textContent ?? "")).toBe(false);
@@ -379,6 +380,7 @@ describe("UiIcon 图集组件与全界面表情替换", () => {
     // 无系统表情残留
     expect(EMOJI_RE.test(container.textContent ?? "")).toBe(false);
     // 关键文字与按钮名称完整保留
+    fireEvent.click(screen.getByTestId("pause-settings"));
     expect(screen.getAllByRole("button", { name: "音效开" }).length).toBe(2);
     expect(screen.getByRole("button", { name: "声音" })).toBeTruthy();
     expect(screen.getByRole("button", { name: "暂停" })).toBeTruthy();

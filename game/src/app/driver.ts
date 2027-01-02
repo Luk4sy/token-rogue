@@ -45,7 +45,11 @@ export class GameDriver {
   readonly dispatch = (command: GameCommand): CommandResult => {
     const result = this.options.engine.dispatch(command);
     if (result.ok) {
-      if (command.type === "start_run") this.accumulator = 0;
+      if (command.type === "start_run") {
+        // 同一显示帧内重开时，旧局尚未交给表现层的事件不能进入新局命名空间。
+        this.accumulator = 0;
+        this.pending = [];
+      }
       this.pending.push(...result.events);
       this.checkPhase();
       this.refreshSnapshot();
@@ -66,18 +70,33 @@ export class GameDriver {
   }
 
   frame(now: number): void {
+    // dispatch 已同步刷新，仍保留它的事件供本帧画面和声音消费。
+    const firstStepEvent = this.pending.length;
     const deltaMs = this.lastNow === null ? 0 : Math.max(0, now - this.lastNow);
     this.lastNow = now;
     if (!this.hidden) this.advance(this.resync ? 0 : deltaMs);
     this.resync = false;
 
     this.sinceSnapshot += deltaMs;
-    if (this.sinceSnapshot >= SNAPSHOT_MS) this.refreshSnapshot();
+    const state = this.options.engine.getState();
+    // 护卫落地或预警撤销时没有独立的技能结束事件，短暂重叠的墙充能须当帧接替。
+    const summonEnded = this.snapshot.hud.bosses.some(b => b.activeSkill === "gpt_summon" &&
+      !state.spawnMarkers.some(m => m.summonerId === b.id && m.ticksLeft > 0));
+    // 阶段回调逐步执行，快照只在补步结束后读取一次，避免发布中间态。
+    if (summonEnded || this.sinceSnapshot >= SNAPSHOT_MS || this.snapshot.phase !== this.phase ||
+        this.pending.some((e, i) => i >= firstStepEvent &&
+          (e.type === "boss_phase_changed" || e.type === "gpt_phase_changed" || e.type === "grok_enraged" ||
+            e.type === "boss_skill_warned" || e.type === "boss_skill_triggered" ||
+            e.type === "emp_triggered" || e.type === "combat_drop_collected" || e.type === "shield_blocked" ||
+            e.type === "obstacle_spawned" || e.type === "obstacle_charge_started" || e.type === "obstacle_broken" ||
+            e.type.startsWith("node_")))) {
+      this.refreshSnapshot();
+    }
 
     const events = this.pending;
     this.pending = [];
     this.options.onFrame({
-      state: this.options.engine.getState(),
+      state,
       events,
       alpha: Math.min(1, this.accumulator / STEP_MS),
       deltaMs,
@@ -107,7 +126,6 @@ export class GameDriver {
     this.phase = phase;
     if (!wasAdvancing && this.advancing) this.resync = true;
     this.options.onPhaseChange?.(phase);
-    this.refreshSnapshot();
   }
 
   private refreshSnapshot(): void {

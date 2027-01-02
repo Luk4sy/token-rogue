@@ -1,7 +1,7 @@
-import type { EnemyId } from "../contract/types";
+import type { EnemyId, MobId } from "../contract/types";
 import { loadAtlas, PartAtlas } from "./partAtlas";
 
-export type MobId = Exclude<EnemyId, "grok_elite" | "gemini_twin">;
+export type { MobId };
 
 export const isMob = (id: EnemyId): id is MobId => id === "popup_bug" || id === "fat_slime" || id === "ad_turret";
 

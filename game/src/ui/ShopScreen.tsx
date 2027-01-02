@@ -8,8 +8,10 @@ import type {
   ShopView,
   SlotIndex,
   SlotView,
+  StatLineView,
   StatsView,
   UiActions,
+  WeaponFormView,
 } from "../contract/types";
 import { buildStatRows, REJECT_LABEL, TIER_META } from "./labels";
 import { PageBackdrop } from "./PageBackdrop";
@@ -28,6 +30,45 @@ interface ShopScreenProps {
 
 type ShopActionCommand = Exclude<GameCommand, { type: "start_run" }>;
 
+function visibleForm(form?: DeepReadonly<WeaponFormView>) {
+  return form?.label?.trim() || form?.description?.trim() || form?.projectileCount
+    ? form : undefined;
+}
+
+/** 完整说明已含发数。仅在说明缺失时补发数，瞬时射线不显示零发。 */
+function WeaponForm({ form, preview = false }: {
+  form: DeepReadonly<WeaponFormView>;
+  preview?: boolean;
+}) {
+  // 有些射线说明已完整包含带倍率的形态名，避免再列一次倍率。
+  const embeddedLabel = form.label && form.description?.includes(form.label);
+  return (
+    <span className={`ui-weapon-form${preview ? " is-preview" : ""}`}>
+      <span className="ui-form-heading">
+        {preview && <span className="ui-form-caption">合并后</span>}
+        {!embeddedLabel && <strong>{form.label}</strong>}
+        {!form.description?.trim() && form.projectileCount > 0 && (
+          <span className="ui-form-count">{form.projectileCount} 发/轮</span>
+        )}
+      </span>
+      {form.description && <span className="ui-form-detail">{form.description}</span>}
+    </span>
+  );
+}
+
+function CardStats({ lines }: { lines: DeepReadonly<StatLineView[]> }) {
+  return (
+    <ul className="ui-card-stats">
+      {lines.map((line, lineIdx) => (
+        <li key={`${line.label}-${lineIdx}`} className="ui-card-stat-line">
+          <span className="ui-statline-label">{line.label}</span>
+          <span className="ui-statline-val">{line.value}</span>
+        </li>
+      ))}
+    </ul>
+  );
+}
+
 export const ShopScreen: FC<ShopScreenProps> = ({
   runId,
   hud,
@@ -37,12 +78,15 @@ export const ShopScreen: FC<ShopScreenProps> = ({
   actions,
   entryGuardUntil = 0,
 }) => {
+  const [section, setSection] = useState("商品");
   const [selectedSlot, setSelectedSlot] = useState<SlotIndex | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
+  const slotButtons = useRef<(HTMLButtonElement | null)[]>([]);
   const allowedSpaceDownRef = useRef(false);
   const ignoreNextSpaceClickRef = useRef(false);
 
   useEffect(() => {
+    setSection("商品");
     setSelectedSlot(null);
     setNotice(null);
     allowedSpaceDownRef.current = false;
@@ -91,6 +135,10 @@ export const ShopScreen: FC<ShopScreenProps> = ({
           : undefined;
       deny(res.reason, msg);
       return;
+    }
+    if (command.type === "merge_weapons") {
+      // 合并可能移除当前聚焦的按钮，继续从保留槽操作。
+      slotButtons.current[Math.min(command.slotA, command.slotB)]?.focus();
     }
     setSelectedSlot(null);
     setNotice(null);
@@ -206,13 +254,15 @@ export const ShopScreen: FC<ShopScreenProps> = ({
     runEconomyCommand({ type: "sell_weapon", slot: slot.slot });
   };
 
-  const statRows = buildStatRows(stats);
+  const statRows = buildStatRows(stats, hud.emp);
   const equippedCount = slots.filter(Boolean).length;
+  const hasForms = slots.some(slot => visibleForm(slot?.form) || visibleForm(slot?.nextForm))
+    || shop.cards.some(card => visibleForm(card.form) || visibleForm(card.nextForm));
 
   return (
     <div
       className="ui-shop"
-      data-testid="shop-root"
+      data-testid="shop-root" data-section={section}
       onKeyDown={onShopKeyDown}
       onKeyUp={onShopKeyUp}
     >
@@ -259,10 +309,25 @@ export const ShopScreen: FC<ShopScreenProps> = ({
         </div>
       </header>
 
+      <nav className="shop-sections" aria-label="切换商店内容">
+        {["商品", "武器", "属性"].map(name =>
+          <button type="button" key={name} className="ui-btn" aria-pressed={section === name}
+            onClick={() => {
+              if (isEntryGuarded()) return;
+              setSection(name);
+              actions.cue("click");
+            }}>
+            {name}{name === "武器" && ` · ${equippedCount}/6`}
+          </button>
+        )}
+      </nav>
       <div className="ui-shop-main">
         <section className="ui-shop-cards" aria-label="商品列表">
           {shop.cards.map((card) => {
             const tierMeta = card.tier !== null ? TIER_META[card.tier] : null;
+            const form = card.kind === "weapon" ? visibleForm(card.form) : undefined;
+            const nextForm = card.kind === "weapon" && card.tier !== 4 && !card.sold
+              ? visibleForm(card.nextForm) : undefined;
             const blocked = card.buyBlock !== null;
             const blockReason = card.buyBlock !== null ? REJECT_LABEL[card.buyBlock] : null;
             const buyActionText = card.sold
@@ -277,7 +342,7 @@ export const ShopScreen: FC<ShopScreenProps> = ({
               <article
                 key={card.index}
                 className={`ui-card ${card.sold ? "is-sold" : ""} ${blocked ? "is-blocked" : ""}`}
-                style={tierMeta ? { borderColor: tierMeta.color } : undefined}
+                style={tierMeta ? { borderTopColor: tierMeta.color } : undefined}
                 data-testid={`shop-card-${card.index}`}
               >
                 <div className="ui-card-head">
@@ -288,7 +353,7 @@ export const ShopScreen: FC<ShopScreenProps> = ({
                   {tierMeta ? (
                     <span
                       className="ui-tier-badge"
-                      style={{ color: tierMeta.color, backgroundColor: tierMeta.bg }}
+                      style={{ color: tierMeta.color }}
                     >
                       {tierMeta.label}
                     </span>
@@ -297,17 +362,30 @@ export const ShopScreen: FC<ShopScreenProps> = ({
                   )}
                 </div>
 
-                <p className="ui-card-desc">{card.description}</p>
+                {form ? (
+                  <WeaponForm form={form} />
+                ) : (
+                  <p className="ui-card-desc">
+                    {card.description}
+                    {card.id === "big_magnet" && hud.emp && (
+                      <small className="ui-pickup-hint">扩大脉冲半径，提高充能效率</small>
+                    )}
+                  </p>
+                )}
 
-                <ul className="ui-card-stats">
-                  {card.statLines.map((line, lineIdx) => (
-                    <li key={`${line.label}-${lineIdx}`} className="ui-card-stat-line">
-                      <span className="ui-statline-label">{line.label}</span>
-                      <span className="ui-statline-val">{line.value}</span>
-                    </li>
-                  ))}
-                </ul>
+                {form?.description?.trim() && card.statLines.length > 0 ? (
+                  <details className="ui-form-stats" key={`${card.id}-${card.tier}`}>
+                    <summary aria-label={`${card.name}分项数值`}>分项数值</summary>
+                    <CardStats lines={card.statLines} />
+                  </details>
+                ) : (
+                  <CardStats lines={card.statLines} />
+                )}
 
+                {nextForm && <WeaponForm form={nextForm} preview />}
+                {form && card.tier === 4 && !card.sold && (
+                  <span className="ui-card-max-tier">最高品阶</span>
+                )}
                 {card.mergeIntoSlot !== null && !card.sold && (
                   <div className="ui-card-merge-hint" data-testid={`shop-card-merge-${card.index}`}>
                     满槽直购：与槽 {card.mergeIntoSlot + 1} 合并升阶
@@ -351,7 +429,8 @@ export const ShopScreen: FC<ShopScreenProps> = ({
             <span className="ui-slots-tip">
               {activeSelected !== null
                 ? `已选槽 ${activeSelected + 1}，点击或按回车/空格选同款同阶槽位合并（Esc 取消）`
-                : "点选或 Tab + 回车/空格选两把同款同阶武器合并，或点一键合并"}
+                : "点选或用 Tab + 回车/空格合并两把同款同阶武器"}
+              {hasForms && " · 弹体按基础伤害 × 发数展示，以实际命中为准"}
             </span>
           </div>
           <button
@@ -379,6 +458,8 @@ export const ShopScreen: FC<ShopScreenProps> = ({
             }
 
             const tierMeta = TIER_META[slot.tier];
+            const form = visibleForm(slot.form);
+            const nextForm = slot.tier !== 4 ? visibleForm(slot.nextForm) : undefined;
             const isSelected = activeSelected === slot.slot;
             const isTarget =
               selectedView !== null &&
@@ -392,15 +473,17 @@ export const ShopScreen: FC<ShopScreenProps> = ({
               <div
                 key={idx}
                 className={`ui-slot ${isSelected ? "is-selected" : ""} ${isTarget ? "is-merge-target" : ""}`}
-                style={{ borderColor: isSelected || isTarget ? "#22d3ee" : tierMeta.color }}
+                style={{ borderTopColor: isSelected || isTarget ? "#22d3ee" : tierMeta.color }}
                 data-testid={`shop-slot-${idx}`}
                 onClick={() => onSlotActivate(slot)}
               >
                 <button
                   type="button"
                   className="ui-slot-select"
+                  ref={button => { slotButtons.current[slot.slot] = button; }}
                   data-testid={`shop-slot-select-${slot.slot}`}
                   aria-pressed={isSelected}
+                  aria-describedby={form || nextForm ? `slot-forms-${idx}` : undefined}
                   aria-label={`槽 ${slot.slot + 1} ${slot.name} ${tierMeta.label}${isSelected ? "，已选中" : isTarget ? "，可合并目标" : ""}`}
                   onClick={(e) => {
                     e.stopPropagation();
@@ -411,7 +494,7 @@ export const ShopScreen: FC<ShopScreenProps> = ({
                     <span className="ui-slot-idx">槽 {slot.slot + 1}</span>
                     <span
                       className="ui-tier-badge ui-tier-badge-sm"
-                      style={{ color: tierMeta.color, backgroundColor: tierMeta.bg }}
+                      style={{ color: tierMeta.color }}
                     >
                       {tierMeta.label}
                     </span>
@@ -421,6 +504,13 @@ export const ShopScreen: FC<ShopScreenProps> = ({
                     <UiIcon id={slot.weaponId} size={18} className="ui-slot-icon" />
                     <span className="ui-slot-name">{slot.name}</span>
                   </div>
+
+                  {(form || nextForm) && (
+                    <span id={`slot-forms-${idx}`} className="ui-slot-forms">
+                      {form && <WeaponForm form={form} />}
+                      {nextForm && <WeaponForm form={nextForm} preview />}
+                    </span>
+                  )}
 
                   <div className="ui-slot-status">
                     {isSelected

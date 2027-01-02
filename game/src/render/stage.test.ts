@@ -3,6 +3,46 @@ import { Application } from "pixi.js";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { GameEvent, RenderFrame } from "../contract/types";
 import { createPixiStage } from "./stage";
+import { hdStage } from "./hd/stage";
+
+describe("HD 占位画布仅供 Vitest 使用", () => {
+  afterEach(() => {
+    vi.unstubAllEnvs();
+    vi.restoreAllMocks();
+  });
+
+  it.each([
+    ["test", true, "true", undefined, true],
+    ["test", true, "true", true, true],
+    ["test", true, "true", false, false],
+    ["test", true, "", true, false],
+    ["test", false, "true", true, false],
+    ["development", true, "", true, false],
+    ["production", false, "", true, false],
+  ] as const)("MODE=%s DEV=%s VITEST=%s 显式选项 %s", async (mode, dev, runner, option, fallback) => {
+    vi.stubEnv("MODE", mode);
+    vi.stubEnv("DEV", dev);
+    vi.stubEnv("VITEST", runner);
+    const context = vi.spyOn(HTMLCanvasElement.prototype, "getContext").mockImplementation(() => {
+      throw new Error("WebGL probe");
+    });
+    const host = document.createElement("div");
+    const stage = hdStage({ headlessTestMode: option });
+    try {
+      if (fallback) {
+        await stage.mount(host);
+        expect(host.querySelectorAll("canvas")).toHaveLength(1);
+        expect(context).not.toHaveBeenCalled();
+      } else {
+        vi.spyOn(console, "error").mockImplementation(() => {});
+        await expect(stage.mount(host)).rejects.toThrow("WebGL probe");
+        expect(context.mock.calls[0]?.[0]).toBe("webgl2");
+      }
+    } finally {
+      stage.destroy();
+    }
+  });
+});
 
 describe("createPixiStage 初始化与错误传播", () => {
   afterEach(() => {
@@ -70,8 +110,8 @@ describe("createPixiStage 初始化与错误传播", () => {
     expect(middle()).toEqual(moved);
     show(52, 68, [{ type: "run_started", runId: 1 }]);
     expect(stage.toArena(0, 44)).toEqual({ x: 0, y: 0 });
-    show(1748, 1092, [{ type: "wave_started", wave: 2 }]);
-    expect(stage.toArena(1200, 804)).toEqual({ x: 1800, y: 1140 });
+    show(2948, 1852, [{ type: "wave_started", wave: 2 }]);
+    expect(stage.toArena(1200, 804)).toEqual({ x: 3000, y: 1900 });
     stage.destroy();
   });
 });

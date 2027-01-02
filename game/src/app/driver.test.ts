@@ -1,5 +1,7 @@
 import { expect, test, vi } from "vitest";
-import type { GameEngine, GameEvent, RenderFrame } from "../contract/types";
+import type { GameEngine, GameEvent, GameState, RenderFrame } from "../contract/types";
+import { gameContent } from "../data";
+import { createEngine } from "../engine";
 import { GameDriver, STEP_MS } from "./driver";
 import { createFakeEngine } from "./fake/FakeEngine";
 import type { Scene } from "./params";
@@ -83,6 +85,93 @@ test("快照最高 15Hz；操作和阶段变化后立即更新", () => {
   expect(s.driver.getSnapshot().phase).toBe("paused");
 });
 
+test("节点激活和双子切态在渲染帧送达前已更新 HUD", () => {
+  for (const scene of ["koth", "gemini-cycle"] as const) {
+    const engine = createFakeEngine(scene);
+    const seen: string[] = [];
+    const driver = new GameDriver({
+      engine, takeInput: () => NO_INPUT,
+      onFrame({ events }) {
+        for (const event of events) {
+          if (event.type !== "boss_phase_changed" && event.type !== "node_spawned") continue;
+          seen.push(event.type === "node_spawned" ? "active" : event.to);
+          expect.soft(driver.getSnapshot().hud).toEqual(engine.getUiSnapshot().hud);
+        }
+      },
+    });
+    driver.dispatch({ type: "start_run", config: { ...config, lastWave: 5, seed: 3 } });
+    for (let tick = 0; tick <= (scene === "koth" ? 90 : 978); tick++) driver.frame(tick * STEP_MS);
+    expect(seen).toEqual(scene === "koth" ? ["active"] : ["god", "burnout", "normal"]);
+  }
+});
+
+test("一帧补三步时节点里程碑和占满只触发一次快照，普通事件不触发", () => {
+  const s = setup();
+  s.driver.dispatch({ type: "start_run", config });
+  s.driver.frame(0);
+  const read = vi.spyOn(s.engine, "getUiSnapshot");
+  const node = { nodeId: 1, x: 200, y: 300 };
+  vi.spyOn(s.engine, "step")
+    .mockReturnValueOnce([{ type: "node_progress", ...node, progress: 0.75, milestone: 75 }])
+    .mockReturnValueOnce([{ type: "node_captured", ...node, radius: 115, gold: 25, xp: 5, heal: 0, overclockSec: 6 }])
+    .mockReturnValue([{ type: "explosion", x: 300, y: 300, radius: 10 }]);
+  s.driver.frame(STEP_MS * 3);
+  expect(read).toHaveBeenCalledTimes(1);
+  expect(s.frames.at(-1)!.events.map(e => e.type)).toEqual(["node_progress", "node_captured", "explosion"]);
+  s.driver.frame(STEP_MS * 4);
+  expect(read).toHaveBeenCalledTimes(1);
+});
+
+test("开局同步发布节点预告，下一帧只转交事件，不重复读快照", () => {
+  const s = setup("koth");
+  const read = vi.spyOn(s.engine, "getUiSnapshot");
+  s.driver.dispatch({ type: "start_run", config });
+  expect(s.driver.getSnapshot().hud.dataNode?.state).toBe("warning");
+  s.driver.frame(0);
+  expect(read).toHaveBeenCalledTimes(1);
+  expect(s.frames[0]!.events.filter(e => e.type === "node_warned")).toHaveLength(1);
+});
+
+test("占满后跨入吸豆的三步帧只发布末态，阶段回调仍在切换当步执行", () => {
+  const content = structuredClone(gameContent);
+  content.waves = [{ ...content.waves[1]!, wave: 1, firstSpawnSec: 100 }];
+  const engine = createEngine(content);
+  const events: GameEvent[] = [];
+  const phaseChange = vi.fn((phase: string) => [phase, engine.getState().tick]);
+  const driver = new GameDriver({
+    engine, takeInput: () => NO_INPUT, onPhaseChange: phaseChange,
+    onFrame(frame) { events.push(...frame.events); },
+  });
+  const read = vi.spyOn(engine, "getUiSnapshot");
+  driver.dispatch({ type: "start_run", config: { ...config, lastWave: 1 } });
+  const state = engine.getState() as GameState;
+  for (let tick = 0; tick <= 1798; tick++) {
+    if (tick === 1500) {
+      state.player.x = state.dataNode!.x;
+      state.player.y = state.dataNode!.y;
+    }
+    if (tick === 1790) state.player.dashCooldownTicks = 50;
+    driver.frame(tick * STEP_MS);
+  }
+  expect(state.dataNode?.progressTicks).toBe(299);
+  read.mockClear();
+  phaseChange.mockClear();
+  events.length = 0;
+  const notified = vi.fn(() => driver.getSnapshot());
+  driver.subscribe(notified);
+  driver.frame(1801 * STEP_MS);
+  expect(state.tick).toBe(1801);
+  expect(state.player.dashCooldownTicks).toBe(38);
+  expect(phaseChange.mock.results.map(r => r.value)).toEqual([["wave_sweep", 1800]]);
+  expect.soft(read).toHaveBeenCalledTimes(1);
+  expect.soft(notified).toHaveBeenCalledTimes(1);
+  expect(driver.getSnapshot()).toBe(engine.getUiSnapshot());
+  expect(driver.getSnapshot()).toMatchObject({ phase: "wave_sweep", hud: { nodesCaptured: 1, dataNode: null } });
+  driver.frame(1802 * STEP_MS);
+  expect(events.map(e => e.type).filter(t => ["node_captured", "wave_cleared", "phase_changed"].includes(t)))
+    .toEqual(["node_captured", "wave_cleared", "phase_changed"]);
+});
+
 test("隐藏时暂停，暂停中不推进且 alpha 不变", () => {
   const s = setup();
   s.driver.dispatch({ type: "start_run", config });
@@ -144,4 +233,27 @@ test("恢复时不补暂停期间的时间，余量保留", () => {
   expect(s.frames.at(-1)!.alpha).toBeCloseTo(0.5);
   s.driver.frame(1060 + STEP_MS);
   expect(s.engine.getState().tick).toBe(2);
+});
+
+test.each([30, 60, 144])("v8 %iHz 补帧与空帧只交付实际开火轮次，暂停重开切断旧局", hz => {
+  const s = setup("volley-mixed");
+  s.driver.dispatch({ type: "start_run", config });
+  const ids = (events: readonly GameEvent[]) => events.flatMap(e =>
+    (e.type === "weapon_fired" || e.type === "turret_fired") && e.volley ? [e.volley.volleyId] : []);
+  for (let i = 0; i <= hz; i++) s.driver.frame(i * 1000 / hz);
+  const fired = ids(s.frames.flatMap(f => f.events));
+  expect(fired).toEqual(ids(s.produced));
+  expect(new Set(fired).size).toBe(fired.length);
+  expect(fired[0]).toBe(1);
+  s.driver.togglePause();
+  s.driver.frame(2000);
+  expect(ids(s.frames.at(-1)!.events)).toEqual([]);
+  s.driver.togglePause();
+  s.driver.frame(3000);
+  expect(ids(s.frames.at(-1)!.events)).toEqual([]);
+  s.driver.togglePause();
+  s.driver.dispatch({ type: "start_run", config });
+  s.driver.frame(4000);
+  expect(s.frames.at(-1)!.events.map(e => e.type)).toEqual(["run_started", "phase_changed", "wave_started"]);
+  expect(s.frames.at(-1)!.events[0]).toMatchObject({ runId: 2 });
 });

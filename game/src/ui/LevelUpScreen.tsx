@@ -128,7 +128,7 @@ export const LevelUpScreen: FC<LevelUpScreenProps> = ({ hud, stats, upgrade, act
     allowedSpaceDownRef.current = false;
   };
 
-  const statRows = buildStatRows(stats);
+  const statRows = buildStatRows(stats, hud.emp);
 
   return (
     <div
@@ -171,7 +171,7 @@ export const LevelUpScreen: FC<LevelUpScreenProps> = ({ hud, stats, upgrade, act
                   }}
                   type="button"
                   className="ui-upgrade-card"
-                  style={{ borderColor: tierMeta.color }}
+                  style={{ borderTopColor: tierMeta.color }}
                   data-testid={`levelup-option-${opt.index}`}
                   onClick={() => onChoose(opt.index)}
                 >
@@ -183,7 +183,7 @@ export const LevelUpScreen: FC<LevelUpScreenProps> = ({ hud, stats, upgrade, act
                     />
                     <span
                       className="ui-tier-badge"
-                      style={{ color: tierMeta.color, backgroundColor: tierMeta.bg }}
+                      style={{ color: tierMeta.color }}
                     >
                       {tierMeta.label}
                     </span>
@@ -192,6 +192,9 @@ export const LevelUpScreen: FC<LevelUpScreenProps> = ({ hud, stats, upgrade, act
                   <div className="ui-upgrade-value" style={{ color: tierMeta.color }}>
                     {opt.valueText}
                   </div>
+                  {opt.stat === "pickupRadius" && hud.emp && (
+                    <small className="ui-pickup-hint">扩大道具吸引范围和脉冲半径</small>
+                  )}
                   <span className="ui-upgrade-cta">选择此项</span>
                 </button>
               );

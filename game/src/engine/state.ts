@@ -1,7 +1,10 @@
+import { resetSlots } from "./formation";
 import {
   ARENA_WIDTH,
   ARENA_HEIGHT,
   TICKS_PER_SECOND as Hz,
+  type BossId,
+  type BossCatchUp,
   type GameContent,
   type GameEvent,
   type GameState,
@@ -9,6 +12,7 @@ import {
   type RunConfig,
   type GamePhase,
   type StatBlock,
+  type StatKey,
   type WeaponSlots,
   type WaveDef,
   type WaveRuntime,
@@ -17,10 +21,23 @@ export interface Frame {
   s: GameState;
   c: GameContent;
   events: GameEvent[];
+  // 当帧落地的伤害区域，和碰撞、弹丸一起择最高伤。
+  impacts?: {
+    id: number;
+    ownerId: number;
+    enemyId: BossId;
+    x: number;
+    y: number;
+    radius: number;
+    damage: number;
+  }[];
 }
 export const ticks = (sec: number) => Math.round(sec * Hz);
 export const speed = (c: GameContent, stats: StatBlock) =>
   c.hero.baseMoveSpeed * (1 + stats.moveSpeedPct / 100);
+export function pursuit(c: GameContent, stats: StatBlock, boost: BossCatchUp) {
+  return Math.max(boost.speed, speed(c, stats) * (boost.speedPlayerMul ?? 0));
+}
 export function xpNeed(c: GameContent, lv: number) {
   const { base, linear, power, powerMul } = c.rules.xpCurve;
   return Math.round(base + (lv - 1) * linear + (lv - 1) ** power * powerMul);
@@ -56,11 +73,14 @@ function waveState(wave?: WaveDef): WaveRuntime {
     bossesSpawned: 0,
     clearReason: null,
     sweepTicksLeft: 0,
+    combatDropCooldownTicks: 0,
   };
 }
 
 export function nextWave(f: Frame) {
   const { s, c, events } = f;
+  s.dataNode = null;
+  resetPower(s, c);
   s.wave = waveState(c.waves[s.wave.wave]!);
   const x = ARENA_WIDTH / 2,
     y = ARENA_HEIGHT / 2;
@@ -72,6 +92,8 @@ export function nextWave(f: Frame) {
     hp: s.player.stats.maxHp,
     moving: false,
     invulnTicks: 0,
+    overclockTicks: 0,
+    overclockTotal: 0,
     knockbackTicks: 0,
     knockbackDirX: 0,
     knockbackDirY: 0,
@@ -80,9 +102,7 @@ export function nextWave(f: Frame) {
     dashDirY: 0,
     dashCooldownTicks: 0,
   });
-  s.weapons.forEach((w, i) => {
-    if (w) w.cooldownTicks = ticks(c.rules.slotFireStaggerSec * i);
-  });
+  resetSlots(s, c);
   // 敌人和弹丸已在过波时清空，掉落已全部结算。
   change(f, "playing");
   events.push({ type: "wave_started", wave: s.wave.wave });
@@ -95,24 +115,34 @@ export function fresh(
   const seed = config?.seed ?? 0,
     x = ARENA_WIDTH / 2,
     y = ARENA_HEIGHT / 2;
+  const stats = { ...c.hero.baseStats };
+  const runConfig = config && { ...config };
+  if (runConfig?.metaBonuses) {
+    const bonuses = { ...runConfig.metaBonuses };
+    runConfig.metaBonuses = bonuses;
+    for (const key of Object.keys(stats) as StatKey[]) {
+      stats[key] += bonuses[key] ?? 0;
+    }
+  }
   const counts = {
     popup_bug: 0,
     ad_turret: 0,
     fat_slime: 0,
     grok_elite: 0,
     gemini_twin: 0,
+    gpt_boss: 0,
   };
   const weapons: WeaponSlots = [null, null, null, null, null, null];
   c.hero.startingWeapons.forEach(
     (w, i) =>
       (weapons[i] = {
         ...w,
-        cooldownTicks: ticks(c.rules.slotFireStaggerSec * i),
+        cooldownTicks: 0,
       }),
   );
-  return {
+  const state: GameState = {
     runId,
-    config: config && { ...config },
+    config: runConfig,
     tick: 0,
     phase: "title",
     rng: {
@@ -129,12 +159,14 @@ export function fresh(
       prevX: x,
       prevY: y,
       radius: c.hero.hitRadius,
-      hp: c.hero.baseStats.maxHp,
-      stats: { ...c.hero.baseStats },
+      hp: stats.maxHp,
+      stats,
       facingX: 1,
       facingY: 0,
       moving: false,
       invulnTicks: 0,
+      overclockTicks: 0,
+      overclockTotal: 0,
       knockbackTicks: 0,
       knockbackDirX: 0,
       knockbackDirY: 0,
@@ -152,7 +184,7 @@ export function fresh(
       light_shoes: 0,
       big_magnet: 0,
     },
-    gold: 0,
+    gold: config?.metaStartGold ?? 0,
     goldCarry: 0,
     level: 1,
     xp: 0,
@@ -163,11 +195,20 @@ export function fresh(
     projectiles: [],
     turrets: [],
     pickups: [],
+    combatDrops: [],
+    starMines: [],
+    beams: [],
     spawnMarkers: [],
     telegraphs: [],
+    obstacles: [],
     upgradeOptions: null,
     shop: null,
+    dataNode: null,
     stats: {
+      nodesCaptured: 0,
+      empTriggered: 0,
+      combatDropsCollected: 0,
+      wallsDestroyed: 0,
       ticksPlayed: 0,
       kills: 0,
       killsByEnemy: { ...counts },
@@ -184,5 +225,64 @@ export function fresh(
       dashCount: 0,
       killedBy: null,
     },
+  };
+  state.nextVolleyId = 1;
+  resetSlots(state, c);
+  resetPower(state, c);
+  return state;
+}
+
+export function pickupRadius(s: GameState, c: GameContent) {
+  return Math.min(
+    c.rules.pickupRadiusCap ?? Infinity,
+    s.player.stats.pickupRadius,
+  );
+}
+export function empChargeEfficiencyPct(s: GameState, c: GameContent) {
+  const r = c.rules.emp;
+  return r
+    ? Math.min(r.magnetMaxStacks, s.items.big_magnet) * r.magnetEfficiencyPct
+    : 0;
+}
+export function syncPower(s: GameState, c: GameContent) {
+  const p = s.player,
+    r = c.rules.emp;
+  if (!r) return;
+  const efficiency = empChargeEfficiencyPct(s, c);
+  p.empMax = Math.max(
+    r.minChargeThreshold,
+    Math.floor(r.chargeThreshold / (1 + efficiency / 100)),
+  );
+  p.empRadius =
+    r.baseRadius +
+    Math.min(
+      r.maxRadiusBonus,
+      Math.floor(
+        Math.max(0, pickupRadius(s, c) - c.hero.baseStats.pickupRadius) *
+          r.pickupRadiusScale,
+      ),
+    );
+  p.empWaveCap = r.waveCap;
+  p.empCooldownTotal = ticks(r.cooldownSec);
+}
+function resetPower(s: GameState, c: GameContent) {
+  Object.assign(s.player, {
+    empCharge: 0,
+    empCooldownTicks: 0,
+    empWaveTriggers: 0,
+    shieldTicks: 0,
+    shieldTotal: 0,
+  });
+  syncPower(s, c);
+}
+
+export function combatStats(s: GameState, c: GameContent) {
+  const p = s.player,
+    r = c.rules.dataNode;
+  if (!p.overclockTicks || !r) return p.stats;
+  return {
+    ...p.stats,
+    damagePct: p.stats.damagePct + r.overclockDamagePct,
+    attackSpeedPct: p.stats.attackSpeedPct + r.overclockAttackSpeedPct,
   };
 }

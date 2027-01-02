@@ -1,4 +1,6 @@
-import { spawnBox } from "./sight";
+import { gpt } from "./gpt";
+import { mobWalls, playerWalls } from "./obstacle";
+import { randomSpawnBox } from "./sight";
 import {
   WALKABLE as bounds,
   TICKS_PER_SECOND as Hz,
@@ -7,7 +9,7 @@ import {
   type InputFrame,
   type MobId,
 } from "../contract/types";
-import { random, speed, ticks, weighted, type Frame } from "./state";
+import { pursuit, random, speed, ticks, weighted, type Frame } from "./state";
 import { twins, grok, isBoss, segmentDistance } from "./boss";
 type Point = { x: number; y: number };
 export const dist = (a: Point, b: Point) => Math.hypot(a.x - b.x, a.y - b.y);
@@ -66,13 +68,14 @@ export function move({ s, c, events }: Frame, input: InputFrame) {
     p.knockbackTicks--;
   }
   clamp(p);
+  playerWalls({ s, c, events });
 }
 export function spawn({ s, c, events }: Frame) {
   const w = s.wave,
     def = c.waves[w.wave - 1]!,
     r = c.rules,
     p = s.player;
-  const area = spawnBox(p);
+  const area = randomSpawnBox(p, c.arenaMap?.spawnLead);
   const roll = () => random(s.rng, "spawn");
   const point = () => ({
     x: area.minX + roll() * (area.maxX - area.minX),
@@ -120,11 +123,7 @@ export function spawn({ s, c, events }: Frame) {
     const { enemyId, x, y } = m,
       id = s.nextEntityId++,
       enemy = c.enemies[enemyId],
-      hp =
-        enemy.hp *
-        (enemyId === "grok_elite" || enemyId === "gemini_twin"
-          ? 1
-          : def.mobHpMul);
+      hp = enemy.hp * (isBoss(enemyId) ? 1 : def.mobHpMul);
     const bossIndex = isBoss(enemyId) ? w.bossesSpawned++ : 0;
     s.enemies.push({
       id,
@@ -137,20 +136,45 @@ export function spawn({ s, c, events }: Frame) {
       maxHp: hp,
       radius: enemy.radius,
       bossIndex,
+      ...(!isBoss(enemyId) && c.arenaMap && { farTicks: 0 }),
+      bossPhase: "normal",
+      bossPhaseTicks: 0,
+      bossPhaseTotal: 0,
+      phaseCharging: false,
+      invulnerable: false,
+      damageTakenMul: 1,
+      immuneNotifyCooldownTicks: 0,
       action: "move",
-      actionTicks: enemy.id === "grok_elite" ? ticks(enemy.chaseSec) : 0,
-      shotCooldownTicks:
-        enemy.id === "ad_turret"
-          ? ticks(enemy.shot.intervalSec / 2)
-          : enemy.id === "gemini_twin"
-            ? ticks((enemy.shot.intervalSec * (bossIndex + 1)) / 2)
+      ...(enemy.id === "gpt_boss" ? { gptPhase: 1 as const } : {}),
+      actionTicks:
+        enemy.id === "gpt_boss"
+          ? ticks(enemy.moveSec)
+          : enemy.id === "grok_elite"
+            ? ticks(enemy.chaseSec)
             : 0,
+      shotCooldownTicks:
+        enemy.id === "gpt_boss"
+          ? ticks(enemy.phases[0].shot.intervalSec)
+          : enemy.id === "ad_turret"
+            ? ticks(enemy.shot.intervalSec / 2)
+            : enemy.id === "gemini_twin"
+              ? ticks((enemy.shot.intervalSec * (bossIndex + 1)) / 2)
+              : 0,
       dirX: 0,
       dirY: 0,
       dashSpeed: 0,
       swapCooldownTicks: 0,
     });
-    s.stats.spawnedByEnemy[enemyId]++;
+    const count = ++s.stats.spawnedByEnemy[enemyId];
+    const mvt = r.mobMovement;
+    if (enemyId === "popup_bug" && mvt && count % mvt.flankEvery === 0) {
+      const side = (count / mvt.flankEvery) % 2 ? 1 : -1;
+      s.enemies.at(-1)!.flank = {
+        x: -p.facingY * side * mvt.flankOffset || 0,
+        y: p.facingX * side * mvt.flankOffset || 0,
+        ticks: ticks(mvt.flankSec),
+      };
+    }
     events.push({ type: "enemy_spawned", id, enemyId, x, y });
     return false;
   });
@@ -189,6 +213,29 @@ export function spawn({ s, c, events }: Frame) {
       weighted(Object.values(def.mobWeights), roll())
     ]!;
     const pos = safePoint();
+    // 同一随机点在刷怪框内作镜像，不额外消耗随机流，也不改变批次与数量。
+    if (pos && r.mobMovement) {
+      const { x: startX, y: startY } = pos;
+      const occupied = [...s.enemies, ...s.spawnMarkers];
+      const clearance = (q: Point) => {
+        let gap = Infinity;
+        for (const e of occupied) gap = Math.min(gap, dist(q, e) - c.enemies[e.enemyId].radius);
+        if (s.dataNode) gap = Math.min(gap, dist(q, s.dataNode) - s.dataNode.radius);
+        return gap;
+      };
+      let best = clearance(pos);
+      for (const x of [startX, area.minX + area.maxX - startX]) {
+        for (const y of [startY, area.minY + area.maxY - startY]) {
+          const q = { x, y };
+          if (dist(p, q) < r.spawnMinPlayerDist) continue;
+          const gap = clearance(q);
+          if (gap > best) {
+            best = gap;
+            Object.assign(pos, q);
+          }
+        }
+      }
+    }
     if (!pos) break;
     const id = s.nextEntityId++;
     s.spawnMarkers.push({
@@ -201,24 +248,125 @@ export function spawn({ s, c, events }: Frame) {
     events.push({ type: "spawn_warned", markerId: id, enemyId, ...pos });
   }
 }
+// 返回 null 表示本帧站定。重击沿用史莱姆触伤，蓄力和恢复期间没有额外触伤。
+function mobTarget({ s, c }: Frame, e: EnemyState, d: number): Point | null {
+  const p = s.player, m = c.rules.mobMovement;
+  if (!m || isBoss(e.enemyId)) return p;
+  if (e.flank) {
+    const q = { x: p.x + e.flank.x, y: p.y + e.flank.y };
+    clamp(q);
+    if (d > m.flankClose && e.flank.ticks-- > 0 && dist(q, p) >= m.flankClose - p.radius - e.radius)
+      return q;
+    delete e.flank;
+  }
+  if (e.enemyId === "ad_turret") {
+    if (d < m.turretBack) e.turretMode = "back";
+    else if (d >= m.turretResume) e.turretMode = "chase";
+    else if (e.turretMode === "back" ? d >= m.turretHold : d <= m.turretStop)
+      e.turretMode = "hold";
+    if (e.turretMode === "hold") return null;
+    if (e.turretMode === "back") {
+      const q = { x: 2 * e.x - p.x, y: 2 * e.y - p.y };
+      clamp(q);
+      if (dist(q, e) < 1) {
+        const sign = e.id % 2 ? 1 : -1;
+        q.x = e.x + sign * (p.y - e.y);
+        q.y = e.y - sign * (p.x - e.x);
+        clamp(q);
+      }
+      return q;
+    }
+  }
+  if (e.enemyId !== "fat_slime") return p;
+  if (e.action === "aim") {
+    if (--e.actionTicks === 0) {
+      e.action = "rest";
+      e.actionTicks = ticks(m.restSec);
+    }
+    return null;
+  }
+  if (e.action === "rest") {
+    delete e.slam;
+    if (--e.actionTicks > 0) return null;
+    e.action = "move";
+    e.slamCooldown = ticks(m.cooldownSec);
+  } else if (e.slamCooldown) e.slamCooldown--;
+  if (d <= m.slamRange && !e.slamCooldown && !s.telegraphs.length &&
+      !s.enemies.some(other => other.action === "aim" || other.action === "dash" || other.slam)) {
+    e.action = "aim";
+    e.actionTicks = ticks(m.aimSec);
+    e.slam = { radius: m.slamRadius, aimTicks: e.actionTicks };
+    return null;
+  }
+  if (p.dashTicks || p.knockbackTicks || !p.moving) return p;
+  const lead = Math.min(m.leadLimit, speed(c, p.stats) * m.leadSec);
+  const q = { x: p.x + lead * p.facingX, y: p.y + lead * p.facingY };
+  clamp(q);
+  return q;
+}
+
+function fixed(e: EnemyState) {
+  return isBoss(e.enemyId) || !!e.slam;
+}
+
+function spread({ s, c }: Frame) {
+  const m = c.rules.mobMovement;
+  if (!m) return;
+  const push = s.enemies.map(() => ({ x: 0, y: 0 }));
+  for (const [i, a] of s.enemies.entries()) {
+    for (let j = i + 1; j < s.enemies.length; j++) {
+      const b = s.enemies[j]!, r = a.radius + b.radius + m.softGap;
+      if (Math.abs(a.x - b.x) >= r || Math.abs(a.y - b.y) >= r) continue;
+      const d = dist(a, b);
+      if (d >= r) continue;
+      const k = (r - d) * m.softRatio;
+      const x = d ? (a.x - b.x) * k / d : k, y = d ? (a.y - b.y) * k / d : 0;
+      push[i]!.x += x;
+      push[i]!.y += y;
+      push[j]!.x -= x;
+      push[j]!.y -= y;
+    }
+  }
+  for (const [i, e] of s.enemies.entries()) {
+    if (fixed(e)) continue;
+    const { x, y } = push[i]!;
+    const k = m.maxPush / Math.max(m.maxPush, Math.hypot(x, y));
+    e.x += x * k;
+    e.y += y * k;
+    clamp(e);
+  }
+}
+
 export function chase(f: Frame, firstNewId: number) {
   const { s, c } = f;
   for (const e of s.enemies) {
+    if (e.immuneNotifyCooldownTicks) e.immuneNotifyCooldownTicks--;
     e.prevX = e.x;
     e.prevY = e.y;
+    if (e.enemyId === "gpt_boss") {
+      if (e.id < firstNewId) gpt(f, e);
+      clamp(e);
+      continue;
+    }
     if (e.enemyId === "gemini_twin") continue;
     if (e.enemyId === "grok_elite") {
       grok(f, e, e.id >= firstNewId);
       if (e.action !== "move") continue;
     }
-    const d = dist(e, s.player);
+    const target = mobTarget(f, e, dist(e, s.player));
+    if (!target) continue;
+    const d = dist(e, target);
     if (!d) continue;
     const def = c.enemies[e.enemyId];
     const boost = "catchUp" in def ? def.catchUp : undefined;
-    const speed = boost && d > boost.distance ? boost.speed : def.moveSpeed;
+    const speed =
+      boost && d > boost.distance
+        ? pursuit(c, s.player.stats, boost)
+        : def.moveSpeed * (e.grokEnraged ? (c.enemies.grok_elite.skills?.enrageSpeedMul ?? 1) : 1);
     const k = Math.min(1, speed / Hz / d);
-    e.x += (s.player.x - e.x) * k;
-    e.y += (s.player.y - e.y) * k;
+    e.x += (target.x - e.x) * k;
+    e.y += (target.y - e.y) * k;
+    if (s.obstacles?.length && !isBoss(e.enemyId)) mobWalls(s, e, true);
   }
   if (
     s.wave.bossesSpawned &&
@@ -227,6 +375,18 @@ export function chase(f: Frame, firstNewId: number) {
     twins(f, firstNewId);
     for (const e of s.enemies) if (e.enemyId === "gemini_twin") clamp(e);
   }
+  // Boss 抢占路径时撤掉重击，绝不把预警圆推到玩家脚下。
+  for (const e of s.enemies) {
+    if (e.slam && (s.telegraphs.length || s.enemies.some(b => isBoss(b.enemyId) &&
+        (b.action === "dash" || dist(e, b) < e.radius + b.radius)))) {
+      delete e.slam;
+      e.action = "rest";
+      e.actionTicks = ticks(c.rules.mobMovement!.restSec);
+    }
+  }
+  spread(f);
+  if (s.obstacles?.length)
+    for (const e of s.enemies) if (!isBoss(e.enemyId)) mobWalls(s, e, false);
   // 实体按编号追加，移除时保序。挤开一对可能影响相邻对，迭代消除残余重叠。
   for (let pass = 0; pass < 16; pass++) {
     let overlap = false;
@@ -237,8 +397,8 @@ export function chase(f: Frame, firstNewId: number) {
         if (Math.abs(a.x - b.x) >= r || Math.abs(a.y - b.y) >= r) continue;
         const d = dist(a, b);
         if (d >= r - 1e-6) continue;
-        const fixedA = isBoss(a.enemyId),
-          fixedB = isBoss(b.enemyId);
+        const fixedA = fixed(a),
+          fixedB = fixed(b);
         if (fixedA && fixedB) continue;
         overlap = true;
         const dx = d ? (a.x - b.x) / d : 1,
@@ -256,14 +416,18 @@ export function chase(f: Frame, firstNewId: number) {
         }
       }
     if (!overlap) break;
+    if (s.obstacles?.length)
+      for (const e of s.enemies) if (!isBoss(e.enemyId)) mobWalls(s, e, false);
   }
 }
-export function hurt({ s, c, events }: Frame, clearing = false) {
+export function hurt({ s, c, events, impacts }: Frame, clearing = false) {
   const p = s.player;
   if (p.dashTicks || p.invulnTicks) return;
-  let source: EnemyState | ProjectileState | undefined,
+  type Source =
+    EnemyState | ProjectileState | NonNullable<Frame["impacts"]>[number];
+  let source: Source | undefined,
     damage = 0;
-  function consider(body: EnemyState | ProjectileState, value: number) {
+  function consider(body: Source, value: number, radius = body.radius) {
     if (
       value <= 0 ||
       value < damage ||
@@ -274,34 +438,72 @@ export function hurt({ s, c, events }: Frame, clearing = false) {
       "action" in body && body.action === "dash"
         ? segmentDistance(body, p)
         : dist(body, p);
-    if (distance <= body.radius + p.radius) {
+    if (distance <= radius + p.radius) {
       source = body;
       damage = value;
     }
   }
-  for (const e of s.enemies)
+  for (const e of s.enemies) {
+    if (e.enemyId === "fat_slime" && e.action !== "move") {
+      if (e.action === "rest" && e.slam)
+        consider(e, c.enemies.fat_slime.contactDamage, e.slam.radius);
+      continue;
+    }
     consider(
       e,
       e.enemyId === "grok_elite" && e.action === "dash"
         ? c.enemies.grok_elite.dashDamage
         : c.enemies[e.enemyId].contactDamage,
     );
+  }
   for (const b of s.projectiles)
     if (b.faction === "enemy") consider(b, b.damage);
+  for (const area of impacts ?? [])
+    if (s.enemies.some((e) => e.id === area.ownerId && e.hp > 0))
+      consider(area, area.damage);
+  for (const b of s.beams ?? []) {
+    const dx = Math.cos(b.angle),
+      dy = Math.sin(b.angle);
+    const t = Math.max(
+      0,
+      Math.min(b.length, (p.x - b.x) * dx + (p.y - b.y) * dy),
+    );
+    consider(
+      {
+        id: b.id,
+        ownerId: b.ownerId,
+        enemyId: b.enemyId,
+        x: b.x + t * dx,
+        y: b.y + t * dy,
+        radius: b.width / 2,
+        damage: b.damage,
+      },
+      b.damage,
+    );
+  }
   if (!source) return;
-  // 现有弹种与发射者种类一一对应，即使发射者已撤出也可回溯死因。
+  // 旧弹丸无来源字段时按原弹种回退。
   const killer =
     "enemyId" in source
       ? source.enemyId
-      : source.kind === "enemy_orb"
-        ? "ad_turret"
-        : "gemini_twin";
+      : (source.sourceEnemy ??
+        (source.kind === "enemy_orb" ? "ad_turret" : "gemini_twin"));
   if ("kind" in source) s.projectiles.splice(s.projectiles.indexOf(source), 1);
   const d = dist(p, source);
   p.knockbackDirX = d ? (p.x - source.x) / d : 1;
   p.knockbackDirY = d ? (p.y - source.y) / d : 0;
   p.knockbackTicks = ticks(c.rules.hitKnockback.durationSec);
   p.invulnTicks = ticks(c.rules.hitInvulnSec);
+  if (p.shieldTicks) {
+    p.shieldTicks = p.shieldTotal = 0;
+    events.push({
+      type: "shield_blocked",
+      blockedDamage: damage,
+      x: p.x,
+      y: p.y,
+    });
+    return;
+  }
   p.hp = Math.max(0, p.hp - damage);
   s.stats.damageTaken += damage;
   if (!p.hp && !clearing) s.stats.killedBy = killer;

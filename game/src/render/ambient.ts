@@ -180,7 +180,7 @@ export class Ambient {
   readonly view = new Container();
   private time = 0;
   private runId = -1;
-  private readonly groups: { view: Container; movers: Mover[]; x: number; y: number; reach: number }[] = [];
+  private readonly groups: { view: Container; movers: Mover[]; vertical: number; x: number; y: number; reach: number }[] = [];
   private readonly lamps: { shade: Sprite; reach: number; period: number; start: number }[] = [];
 
   constructor({ atlas, groups }: AmbientArt, { layout, textures }: AquariumArt) {
@@ -203,7 +203,7 @@ export class Ambient {
       });
       view.addChild(back, ...movers);
       this.view.addChild(view);
-      this.groups.push({ view, movers, x: x + w / 2, y: y + h / 2, reach: Math.max(w, h) / 2 + BLEED });
+      this.groups.push({ view, movers, x: x + w / 2, y: y + h / 2, reach: w / 2 + BLEED, vertical: h / 2 + BLEED });
     });
     for (const [type, x, y, w, h, degrees] of layout?.lights ?? []) {
       if (type === "tank") continue;
@@ -231,8 +231,8 @@ export class Ambient {
     } else if (state.phase === "playing" || state.phase === "wave_sweep") {
       this.time += Math.min(50, Math.max(0, deltaMs)) * 0.001;
     }
-    for (const { view, movers, x, y, reach } of this.groups) {
-      view.visible = camera.sees(x, y, reach);
+    for (const { view, movers, x, y, reach, vertical } of this.groups) {
+      view.visible = camera.sees(x, y, reach, vertical);
       if (view.visible) for (const mover of movers) mover.move(this.time, boss);
     }
     for (const { shade, reach, period, start } of this.lamps) {

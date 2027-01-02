@@ -192,3 +192,109 @@ describe("回旋大肥鱼", () => {
     for (const other of [b!, c!]) other.end.forEach((v, i) => expect(Math.abs(v - a!.end[i]!)).toBeLessThan(0.12));
   });
 });
+
+describe("v8 逐弹渲染", () => {
+  it("一蓝五白同帧七粒，蓝弹相同轴向、不同偏置，不因同轮合并", () => {
+    const list = ([0, 1, 2, 3, 4, 5] as const).flatMap((slot) =>
+      (slot === 3 ? [-6, 6] : [0]).map((dy, shotIndex) =>
+        flying(slot * 2 + shotIndex, 430, 0, {
+          tier: slot === 3 ? 2 : 1,
+          y: 380 + dy,
+          prevY: 380 + dy,
+          shot: { slot, volleyId: slot + 11, shotIndex },
+        }),
+      ),
+    );
+    const { shots, show } = world(list);
+    show(16);
+    expect(shots.live.size).toBe(7);
+    expect([shots.live.get(6)!.view.y, shots.live.get(7)!.view.y]).toEqual([374, 386]);
+  });
+
+  it("六橙三十颗同帧同点，按槽、轮、弹号找命中方向，离场只保留一帧", () => {
+    const list = Array.from({ length: 30 }, (_, i) => {
+      const a = i * 0.19;
+      return flying(i + 1, Math.cos(a) * 430, Math.sin(a) * 430, {
+        tier: 4,
+        radius: 14,
+        shot: { slot: Math.floor(i / 5) as 0 | 1 | 2 | 3 | 4 | 5, volleyId: 11 + Math.floor(i / 5), shotIndex: i % 5 },
+      });
+    });
+    const { shots, state, show } = world(list);
+    show(16);
+    expect(shots.live.size).toBe(30);
+    for (const p of list) {
+      expect(shots.live.get(p.id)!.view.position).toMatchObject({ x: 600, y: 380 });
+      expect(shots.impact("whale", 600, 380, p.shot)).toBeCloseTo(Math.atan2(p.vy, p.vx));
+    }
+    state.projectiles = [];
+    show(16);
+    expect(shots.impact("whale", 600, 380, list[9]!.shot)).toBeCloseTo(1.71);
+    show(16);
+    expect(shots.impact("whale", 600, 380, list[9]!.shot)).toBeUndefined();
+  });
+
+  it("蓝双弹按快照 ±6 平行，回旋交叉只插值真实位置，重开清理身份", () => {
+    const list = [-6, 6].map((offset, i) =>
+      flying(i + 1, 430, 0, {
+        y: 380 + offset,
+        prevY: 380 + offset,
+        tier: 2,
+        shot: { slot: 3, volleyId: 4, shotIndex: i },
+      }),
+    );
+    list.push(
+      flying(5, 380, 0, { kind: "boomerang", tier: 4, shot: { slot: 4, volleyId: 5, shotIndex: 0 }, prevY: 372, y: 384 }),
+    );
+    const { shots, show, state } = world(list);
+    show(16, [], 0.5);
+    expect([...shots.live.values()].map((p) => p.view.y)).toEqual([374, 386, 378]);
+    list[2]!.returning = true;
+    list[2]!.vx = -460;
+    show(16);
+    expect(shots.live.get(5)!.heading).toBeCloseTo(Math.PI);
+    state.runId++;
+    state.projectiles = [];
+    show(16);
+    expect(shots.live.size).toBe(0);
+    expect(shots.impact("boomerang", 600, 380, list[2]!.shot)).toBeUndefined();
+  });
+
+  it("贴脸瞬时命中没有实体快照时按 volley 找方向，不补弹，不串到重开的同号弹", () => {
+    const { shots, show } = world([]);
+    const ref = { slot: 2, volleyId: 8, shotIndex: 1 } as const;
+    const fire: GameEvent = {
+      type: "weapon_fired",
+      weaponId: "whale_gun",
+      tier: 2,
+      slot: 2,
+      x: 600,
+      y: 380,
+      targetX: 600,
+      targetY: 398,
+      volley: {
+        weaponId: "whale_gun",
+        tier: 2,
+        slot: 2,
+        volleyId: 8,
+        tick: 3,
+        targetId: 7,
+        shots: [606, 594].map((x, i) => ({
+          kind: "projectile",
+          shotIndex: i,
+          projectileId: 61 + i,
+          x,
+          y: 380,
+          vx: 0,
+          vy: 430,
+        })),
+      },
+    };
+    show(16, [fire]);
+    expect(shots.live.size).toBe(0);
+    expect(shots.impact("whale", 600, 398, ref)).toBeCloseTo(Math.PI / 2);
+    expect(shots.impact("whale", 600, 398, { ...ref, slot: 0 })).toBeUndefined();
+    show(16, [fire, { type: "run_started", runId: 2 }]);
+    expect(shots.impact("whale", 600, 398, ref)).toBeUndefined();
+  });
+});

@@ -2,6 +2,7 @@ import { test, expect } from "vitest";
 import type { EnemyState, Tier, WeaponId } from "../contract/types";
 import { gameContent } from "../data";
 import { fresh, type Frame } from "./state";
+import { formation } from "./formation";
 import { fire, shoot } from "./combat";
 import { ARENA_WIDTH, ARENA_HEIGHT, WALKABLE } from "../contract/types";
 const cx = ARENA_WIDTH / 2,
@@ -51,13 +52,14 @@ test("同帧射线按当前血量、距离、出场顺序索敌，跳过死者�
     second = enemy(f, cx - 120, 24),
     outside = enemy(f, cx + 500, 200);
   f.s.weapons[1] = { ...f.s.weapons[0]! };
+  formation(f.s).active.add("think_ray");
   fire(f);
   expect(
     f.events.filter((e) => e.type === "enemy_hit").map((e) => e.id),
   ).toEqual([first.id, second.id]);
   expect([near.hp, far.hp, outside.hp]).toEqual([10, 24, 200]);
 });
-test("红射线击杀仍爆破，133 取半为 67，命中相切的圆", () => {
+test("橙射线击杀仍爆破，133 取半为 67，命中相切的圆", () => {
   const f = setup("think_ray", 4);
   f.s.player.stats.damagePct = 11;
   const main = enemy(f, cx + 200, 130),
@@ -156,21 +158,27 @@ test.each(["whale_gun", "think_ray", "boom_whale", "mini_turret"] as const)(
     fire(f);
     f.s.weapons[0]!.tier = 4;
     for (let i = 0; i < 12; i++) shoot(f);
-    expect(f.events.filter((e) => e.type === "enemy_hit")).toMatchObject([
-      { weaponId, tier: 2 },
-    ]);
+    expect(f.events.filter((e) => e.type === "enemy_hit")).toMatchObject(
+      Array.from(
+        {
+          length: weaponId === "whale_gun" || weaponId === "boom_whale" ? 2 : 1,
+        },
+        () => ({ weaponId, tier: 2 }),
+      ),
+    );
   },
 );
 
 test("同帧两把水炮分别报告各自品阶", () => {
   const f = setup("whale_gun", 1);
   f.s.weapons[1] = { ...f.s.weapons[0]!, tier: 3 };
+  formation(f.s).active.add("whale_gun");
   enemy(f, cx + 30, 200);
   fire(f);
   shoot(f);
   expect(f.events.filter((e) => e.type === "enemy_hit")).toMatchObject([
     { tier: 1, damage: 18 },
-    { tier: 3, damage: 48 },
+    ...Array(3).fill({ tier: 3, damage: 18 }),
   ]);
 });
 
@@ -180,8 +188,21 @@ test("炮台放置后再升槽位品阶，后续炮弹仍报告放置时的品�
   f.s.weapons[0]!.tier = 4;
   enemy(f, cx + 25, 200);
   fire(f);
-  shoot(f);
+  for (let i = 0; i < 12; i++) shoot(f);
   expect(f.events.filter((e) => e.type === "enemy_hit")).toMatchObject([
     { weaponId: "mini_turret", tier: 3 },
+    { weaponId: "mini_turret", tier: 3 },
   ]);
+});
+test("超频按百分点与永久属性相加，伤害与攻速各自取整", () => {
+  const f = setup("think_ray");
+  const p = f.s.player;
+  p.stats.damagePct = 25;
+  p.stats.attackSpeedPct = 25;
+  p.overclockTicks = 360;
+  const target = enemy(f, cx + 100, 200);
+  fire(f);
+  expect(target.hp).toBe(158);
+  expect(f.s.weapons[0]!.cooldownTicks).toBe(45);
+  expect(p.stats).toMatchObject({ damagePct: 25, attackSpeedPct: 25 });
 });

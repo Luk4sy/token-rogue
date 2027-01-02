@@ -4,6 +4,55 @@ import {
   type GameEvent, type GamePhase,
 } from "../contract/types";
 import { Camera, type Point } from "./camera";
+import { PerspectiveCamera, Vector3 } from "three";
+import { fitCamera, followView, look, pick, X, Z } from "./hd/camera";
+import { sightBox } from "../engine/sight";
+
+it.each([[1440, 900], [1280, 720], [640, 480], [390, 844], [240, 1080]])(
+  "HD %i×%i 中心、四边、四角及快速移动时，开火视野四角可见且可反投",
+  (width, height) => {
+    const camera = new PerspectiveCamera(34, 1, 0.12, 145);
+    const tracker = new Camera();
+    const rect = { left: 7, top: 11, width, height };
+    fitCamera(camera, width, height, 2);
+    for (const x of [1500, WALKABLE.minX, WALKABLE.maxX, 1800]) {
+      for (const y of [950, WALKABLE.minY, WALKABLE.maxY, 1200]) {
+        const player = { x, y };
+        tick(tracker, player, 16);
+        followView(camera, tracker);
+        const box = sightBox(player);
+        for (const px of [box.minX, box.maxX]) for (const py of [box.minY, box.maxY]) {
+          const q = new Vector3(X(px), 0, Z(py)).project(camera);
+          expect(Math.max(Math.abs(q.x), Math.abs(q.y), Math.abs(q.z))).toBeLessThanOrEqual(1);
+          const hit = pick(camera, rect, rect.left + (1 + q.x) * width / 2, rect.top + (1 - q.y) * height / 2)!;
+          expect(hit.x).toBeCloseTo(px, 7);
+          expect(hit.y).toBeCloseTo(py, 7);
+        }
+      }
+    }
+  },
+);
+
+it("HD 镜头连续变更尺寸后，像素等比且反投与地面投影互逆", () => {
+  const camera = new PerspectiveCamera(34, 1, 0.12, 145);
+  look(camera, 2, -3);
+  for (const [width, height, dpr] of [
+    [1440, 900, 2], [1920, 1080, 1.25], [640, 480, 1], [375, 813, 3], [1365, 768, 1.25],
+  ] as const) {
+    const scale = fitCamera(camera, width, height, dpr);
+    expect(scale).toBeLessThanOrEqual(Math.min(dpr, 1.5));
+    expect(scale).toBeGreaterThanOrEqual(1);
+    expect(Math.floor(width * scale) * height).toBe(Math.floor(height * scale) * width);
+    expect(camera.projectionMatrix.elements[0]! * width).toBeCloseTo(camera.projectionMatrix.elements[5]! * height, 9);
+    const rect = { left: 13, top: 27, width, height };
+    for (const [u, v] of [[0, 0], [1, 1], [0.5, 0.5], [0.8, 0.2]] as const) {
+      const point = pick(camera, rect, rect.left + width * u, rect.top + height * v)!;
+      const ndc = new Vector3(X(point.x), 0, Z(point.y)).project(camera);
+      expect(ndc.x).toBeCloseTo(2 * u - 1, 10);
+      expect(ndc.y).toBeCloseTo(1 - 2 * v, 10);
+    }
+  }
+});
 
 const MID = { x: 900, y: 570 };
 const tick = (
@@ -44,7 +93,9 @@ describe("镜头", () => {
   it("停在地图四边，走到边上时真的贴到边，贴着墙小动时不动", () => {
     for (const [hero, x, y] of [
       [{ x: WALKABLE.minX, y: WALKABLE.minY }, 600, 380],
-      [{ x: WALKABLE.maxX, y: WALKABLE.maxY }, 1200, 760],
+      [{ x: WALKABLE.maxX, y: WALKABLE.maxY }, 2400, 1520],
+      [{ x: WALKABLE.maxX, y: WALKABLE.minY }, 2400, 380],
+      [{ x: WALKABLE.minX, y: WALKABLE.maxY }, 600, 1520],
     ] as const) {
       const camera = at(MID);
       let last = MID;

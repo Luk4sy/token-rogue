@@ -89,7 +89,7 @@ test.each([48, 49])("波末剩余 %i tick 时检查改点预警截止时间", (l
   );
 });
 
-test("第 1 波从第 30 tick 开始每 60 tick 发起一批预警", () => {
+test("第 1 波从第 30 tick 开始每 57 tick 发起一批预警", () => {
   const g = begin();
   const batches: number[] = [];
   for (let tick = 1; tick <= 1500; tick++) {
@@ -97,7 +97,7 @@ test("第 1 波从第 30 tick 开始每 60 tick 发起一批预警", () => {
       batches.push(tick);
     }
   }
-  expect(batches).toEqual(Array.from({ length: 24 }, (_, i) => 30 + 60 * i));
+  expect(batches).toEqual(Array.from({ length: 25 }, (_, i) => 30 + 57 * i));
 });
 
 test("01 同种子同输入两次完整灰盒逐字段一致", () => {

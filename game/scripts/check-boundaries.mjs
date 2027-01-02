@@ -25,7 +25,7 @@ function moduleOf(file) {
 
 function allowedImport(owner, file, specifier) {
   if (!specifier.startsWith(".") && !path.isAbsolute(specifier)) {
-    // 表现层需要 React、Pixi 等外部依赖。
+    // 表现层需要 React、Three.js、Pixi 等外部依赖。
     return owner !== "contract" && !pure.has(owner);
   }
   const target = path.relative(process.cwd(), path.resolve(path.dirname(file), specifier));

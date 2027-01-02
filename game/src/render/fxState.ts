@@ -1,3 +1,4 @@
+import { eachRay } from "./volley";
 import type { EnemyId, EntityId, RenderFrame, Tier, WeaponId } from "../contract/types";
 import { ARENA_WIDTH, WEAPON_SLOT_COUNT } from "../contract/types";
 import { getTwinColor, isBossEnemy } from "./visualModel";
@@ -6,7 +7,7 @@ export const MAX_PARTICLES = 220;
 export const MAX_FLOATING_TEXTS = 72;
 export const MAX_FADE_GHOSTS = 64;
 export const MAX_SHOCKWAVES = 32;
-export const MAX_BEAMS = 24;
+export const MAX_BEAMS = 36;
 export const MAX_EXPLOSIONS = 16;
 
 export interface FxParticle {
@@ -22,7 +23,7 @@ export interface FxParticle {
   shape: "dot" | "diamond";
 }
 
-export type FloatingTextKind = "normal" | "crit" | "player_hit";
+export type FloatingTextKind = "normal" | "crit" | "player_hit" | "immune" | "heal" | "break";
 
 export interface FxFloatingText {
   active: boolean;
@@ -59,6 +60,7 @@ export interface FxShockwave {
 }
 
 export interface FxBeam {
+  branch: boolean;
   active: boolean;
   x1: number;
   y1: number;
@@ -122,6 +124,7 @@ export class FxSystem {
 
   shakeMagnitude = 0;
   /** 女王有自己的动作和特效时，这里不再画她的冲击波和碎片，数字从她头顶冒出。 */
+  gptTop: number | null = null;
   queenTop: number | null = null;
   /** 双子同上，按编号各记各的。 */
   twinTops: readonly [number, number] | null = null;
@@ -165,7 +168,7 @@ export class FxSystem {
     }
     for (let i = 0; i < MAX_BEAMS; i++) {
       this.beams.push({
-        active: false, x1: 0, y1: 0, x2: 0, y2: 0, tier: 1, ageMs: 0, lifeMs: 1,
+        branch: false, active: false, x1: 0, y1: 0, x2: 0, y2: 0, tier: 1, ageMs: 0, lifeMs: 1,
       });
     }
     for (let i = 0; i < MAX_EXPLOSIONS; i++) {
@@ -220,7 +223,7 @@ export class FxSystem {
         case "weapon_fired": {
           this.weaponRecoilMs[ev.slot] = 110;
           if (ev.weaponId === "think_ray") {
-            this.spawnBeam(ev.x, ev.y, ev.targetX, ev.targetY, ev.tier);
+            eachRay(ev, (from, x, y, branch) => this.spawnBeam(from.x, from.y, x, y, ev.tier, branch));
             // 射线落点小闪光粒子
             for (let i = 0; i < 4 && this.simpleSurge; i++) {
               const angle = Math.random() * Math.PI * 2;
@@ -232,13 +235,14 @@ export class FxSystem {
                 Math.sin(angle) * speed,
                 160 + Math.random() * 80,
                 4,
-                ev.tier === 4 ? 0xfb5660 : ev.tier === 3 ? 0xa78bfa : 0x67e8f9,
+                ev.tier === 4 ? 0xffb535 : ev.tier === 3 ? 0xa78bfa : 0x67e8f9,
                 "diamond",
               );
             }
           } else if (ev.weaponId === "mini_turret" && this.simpleSurge) {
             // 炮台放置时的展开青色光圈
-            this.spawnShockwave(ev.x, ev.y, 8, 30, 0x38bdf8, 220);
+            const point = ev.volley?.shots.find(s => s.kind === "deploy") ?? ev;
+            this.spawnShockwave(point.x, point.y, 8, 30, 0x38bdf8, 220);
           }
           break;
         }
@@ -248,7 +252,7 @@ export class FxSystem {
         }
         case "explosion": {
           this.spawnExplosion(ev.x, ev.y, ev.radius);
-          if (this.simpleSurge) this.spawnShockwave(ev.x, ev.y, Math.max(12, ev.radius * 0.25), ev.radius, 0xfb5660, 250);
+          if (this.simpleSurge) this.spawnShockwave(ev.x, ev.y, Math.max(12, ev.radius * 0.25), ev.radius, 0xffb535, 250);
           for (let i = 0; i < 12 && this.simpleSurge; i++) {
             const angle = (Math.PI * 2 * i) / 12 + (Math.random() - 0.5) * 0.25;
             const speed = 110 + Math.random() * 140;
@@ -259,14 +263,31 @@ export class FxSystem {
               Math.sin(angle) * speed,
               220 + Math.random() * 120,
               4.5,
-              i % 2 === 0 ? 0xfb5660 : 0xfde047,
+              i % 2 === 0 ? 0xffb535 : 0xfde047,
               "diamond",
             );
           }
           this.bumpShake(3.2);
           break;
         }
+        case "combat_drop_collected":
+          if (ev.kind === "drop_heal" && ev.heal)
+            this.spawnFloatingText(playerX, playerY - 68, `+${ev.heal}`, "heal");
+          break;
+        case "node_captured":
+          if (ev.heal > 0) this.spawnFloatingText(playerX, playerY - 68, `+${ev.heal}`, "heal");
+          break;
+        case "enemy_immune":
+          this.spawnFloatingText(ev.x, ev.y - (this.drawnTop(ev.enemyId, ev.id) ?? 90) - 12, "免疫", "immune");
+          break;
         case "enemy_hit": {
+          if (ev.vulnerable) {
+            // 引擎已乘过易伤倍率，保留实际伤害与暴击标记。
+            for (let i = 0; i < 6; i++) {
+              const a = Math.PI * (i + 0.25) / 3;
+              this.spawnParticle(ev.x, ev.y, 190 * Math.cos(a), 190 * Math.sin(a), 210, 6, 0x67e8f9, "diamond");
+            }
+          }
           this.enemyFlashMs.set(ev.id, 95);
           const stagger = this.nextEnemyTextStagger(ev.id);
           const textX = ev.x + stagger.offsetX + (Math.random() - 0.5) * 6;
@@ -278,7 +299,7 @@ export class FxSystem {
             textX,
             textY,
             ev.crit ? `${ev.damage}!` : `${ev.damage}`,
-            ev.crit ? "crit" : "normal",
+            ev.crit ? "crit" : ev.vulnerable ? "break" : "normal",
             stagger.driftVx,
           );
           const wet = ev.crit ? this.wetHits.size > 0 : this.wetHits.has(ev.weaponId);
@@ -451,8 +472,9 @@ export class FxSystem {
       }
     }
 
-    // 敌人从状态里消失且无 enemy_killed → 波末撤走淡出（保留自身轮廓与双子编号）
-    if (!restarted && this.prevEnemies.size > 0) {
+    // 远离回收同样没有击杀事件，只有清波才生成淡出残影。
+    const sweep = state.phase === "wave_sweep" || events.some(e => e.type === "wave_cleared");
+    if (!restarted && sweep && this.prevEnemies.size > 0) {
       const aliveIds = new Set<EntityId>();
       for (const e of state.enemies) aliveIds.add(e.id);
       for (const [id, prev] of this.prevEnemies) {
@@ -602,6 +624,7 @@ export class FxSystem {
 
   /** 有自己图集的 Boss 头顶离圆心多高，其他怪返回 null。 */
   private drawnTop(enemyId: EnemyId, id: EntityId) {
+    if (enemyId === "gpt_boss") return this.gptTop;
     if (enemyId === "grok_elite") return this.queenTop;
     if (enemyId !== "gemini_twin" || !this.twinTops) return null;
     return this.twinTops[this.prevEnemies.get(id)?.bossIndex === 1 ? 1 : 0];
@@ -721,10 +744,11 @@ export class FxSystem {
     slot.lifeMs = lifeMs;
   }
 
-  private spawnBeam(x1: number, y1: number, x2: number, y2: number, tier: Tier): void {
+  private spawnBeam(x1: number, y1: number, x2: number, y2: number, tier: Tier, branch: boolean): void {
     const slot = this.beams[this.beamCursor]!;
     this.beamCursor = (this.beamCursor + 1) % MAX_BEAMS;
     slot.active = true;
+    slot.branch = branch;
     slot.x1 = x1;
     slot.y1 = y1;
     slot.x2 = x2;

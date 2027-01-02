@@ -1,3 +1,11 @@
+import { mounts } from "./formation";
+import { prune } from "./targeting";
+import { recycle } from "./arena";
+import { advanceSkills } from "./skills";
+import { agePower, clearPower } from "./pickup";
+import { finishGptMotion } from "./gpt";
+import { ageWalls, clearWalls } from "./obstacle";
+import { advanceNode } from "./dataNode";
 import { isBoss } from "./boss";
 import type { CreateEngine, GameEvent, UiSnapshot } from "../contract/types";
 import { change, fresh, ticks, type Frame } from "./state";
@@ -9,12 +17,21 @@ import { snapshot } from "./snapshot";
 function finishTick(f: Frame, cleared: boolean) {
   const { s, c, events } = f;
   if (cleared || !s.wave.ticksLeft) {
-    s.player.hp = Math.max(1, s.player.hp);
+    if (!s.player.hp) {
+      s.stats.killedBy = null;
+      const hit = events.find((e) => e.type === "player_hit");
+      if (hit) hit.hp = 1;
+      s.player.hp = 1;
+    }
+    clearPower(f);
     s.enemies = [];
     s.projectiles = [];
     s.spawnMarkers = [];
     s.turrets = [];
+    clearWalls(f, "wave_sweep");
     s.telegraphs = [];
+    s.dataNode = null;
+    s.player.overclockTicks = s.player.overclockTotal = 0;
     for (const q of s.pickups) q.attracted = true;
     s.wave.clearReason = cleared ? "bosses_dead" : "timeout";
     s.wave.sweepTicksLeft = ticks(c.rules.sweepSec);
@@ -32,6 +49,8 @@ function finishTick(f: Frame, cleared: boolean) {
 
 export const createEngine: CreateEngine = (c) => {
   let s = fresh(c);
+  // 仅选点全拒时重试，换波或重开后旧波引用自动失效。
+  let retryWave: typeof s.wave | undefined;
   let cache: UiSnapshot | undefined,
     key = "",
     dirty = true;
@@ -74,6 +93,7 @@ export const createEngine: CreateEngine = (c) => {
         default:
           transact(f, a);
       }
+      mounts(s, c);
       return { ok: true, events };
     },
     step(input) {
@@ -86,20 +106,30 @@ export const createEngine: CreateEngine = (c) => {
       if (s.phase === "playing") {
         s.stats.ticksPlayed++;
         s.wave.ticksLeft--;
+        if (s.player.overclockTicks && --s.player.overclockTicks === 0)
+          s.player.overclockTotal = 0;
+        agePower(f);
+        ageWalls(f);
         move(f, input);
+        if (c.arenaMap) recycle(s, c.arenaMap);
+        retryWave = advanceNode(f, retryWave === s.wave);
         spawn(f);
+        advanceSkills(f);
         chase(f, firstNewId);
-        enemyFire(f, firstNewId);
+        enemyFire(f, firstNewId, "boss");
+        if (s.wave.bossesSpawned) finishGptMotion(f);
         fire(f);
         shoot(f);
-        const cleared =
+        const cleared = () =>
           c.waves[s.wave.wave - 1]!.clearOnBossesDead &&
           s.wave.bossesExpected > 0 &&
           s.wave.bossesSpawned === s.wave.bossesExpected &&
           !s.enemies.some((e) => isBoss(e.enemyId));
-        hurt(f, cleared || s.wave.ticksLeft === 0);
+        hurt(f, cleared() || s.wave.ticksLeft === 0);
         collect(f);
-        finishTick(f, cleared);
+        // 炮台只按拾取击退后的最终位置结算一次，新弹从下一帧开始移动。
+        enemyFire(f, firstNewId, "ad_turret");
+        finishTick(f, cleared());
       } else {
         move(f, input);
         collect(f);
@@ -113,8 +143,15 @@ export const createEngine: CreateEngine = (c) => {
           } else advanceRewards(f);
         }
       }
+      prune(s);
+      mounts(s, c);
       // 新实体在出生帧不做插值。
-      for (const group of [s.enemies, s.projectiles, s.pickups]) {
+      for (const group of [
+        s.enemies,
+        s.projectiles,
+        s.pickups,
+        s.combatDrops ?? [],
+      ]) {
         for (let i = group.length - 1; i >= 0; i--) {
           const body = group[i]!;
           if (body.id < firstNewId) break;

@@ -31,7 +31,36 @@ export function DevPanel({ snapshot, settings, actions, eventLog }: GameUiProps 
         <button onClick={() => actions.cue("click")}>点击声</button>
         <button onClick={() => actions.cue("denied")}>被拒声</button>
       </div>
-      {hud.bosses.map((b) => <div key={b.id}>{b.name} {b.index + 1} 号：{b.hp}/{b.maxHp}</div>)}
+      {hud.dataNode && (
+        <div>
+          节点：{hud.dataNode.state === "warning" ? "预告" : `占点 ${Math.round(hud.dataNode.progress * 100)}%`}
+          {hud.dataNode.playerInside ? "（圈内）" : hud.dataNode.decaying ? "（衰减）" : ""}｜{hud.dataNode.secondsLeft}s
+        </div>
+      )}
+      {(hud.overclockSecondsLeft ?? 0) > 0 && (
+        <div>算力超频：+25% 伤/速｜剩余 {hud.overclockSecondsLeft}s</div>
+      )}
+      {hud.emp && (
+        <div>
+          算力脉冲：{hud.emp.capped ? "本波已满载" : hud.emp.cooldownSecondsLeft > 0 ? `冷却 ${hud.emp.cooldownSecondsLeft}s` : `${hud.emp.charge}/${hud.emp.max}`}
+          （{hud.emp.waveTriggers}/{hud.emp.waveCap}｜R{hud.emp.radius}）
+        </div>
+      )}
+      {(hud.shieldSecondsLeft ?? 0) > 0 && (
+        <div>防火墙护盾：1 层｜剩余 {hud.shieldSecondsLeft}s</div>
+      )}
+      {!!hud.combatDropCount && <div>限时道具 {hud.combatDropCount} 个</div>}
+      {!!hud.obstacleCount && <div>免责墙 {hud.obstacleCount} 段</div>}
+      {hud.bosses.map((b) => (
+        <div key={b.id}>
+          {b.name} {b.index + 1} 号：{b.hp}/{b.maxHp}
+          {b.gptPhase && `｜阶段 ${b.gptPhase}`}
+          {b.grokEnraged && "｜🔥狂暴"}
+          {b.activeSkill && `｜${b.activeSkill}`}
+          {b.bossPhase === "god" && `｜⚡无敌 ${b.bossPhaseSecondsLeft}s`}
+          {b.bossPhase === "burnout" && `｜💦易伤×${b.damageTakenMul} ${b.bossPhaseSecondsLeft}s`}
+        </div>
+      ))}
       {result && (
         <div data-testid="dev-result">
           {result.outcome}｜{result.killedBy ? `死于 ${result.killedBy.name}` : `过波方式 ${result.clearReason}`}

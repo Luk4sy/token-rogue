@@ -1,3 +1,4 @@
+import { shotKey } from "./volley";
 import type { DeepReadonly, GameState, RenderFrame } from "../contract/types";
 import { bodyEdge } from "./launch";
 import type { PartAtlas } from "./partAtlas";
@@ -35,19 +36,27 @@ export class SurgeFx extends Pieces {
     this.update(dt);
     this.low.update(dt);
     /** 本帧被射线直接打中的点，爆破波及的不套环。 */
-    const aimed: { x: number; y: number }[] = [];
+    const aimed: { x: number; y: number; key?: string; targetId?: number | null }[] = [];
     for (const e of events.slice(start + 1)) {
-      if (e.type === "weapon_fired" && e.weaponId === "think_ray") aimed.push({ x: e.targetX, y: e.targetY });
-      else if (e.type === "explosion") this.burst(e.x, e.y, e.radius);
+      if (e.type !== "weapon_fired" || e.weaponId !== "think_ray") continue;
+      if (!e.volley) aimed.push({ x: e.targetX, y: e.targetY });
+      else for (const s of e.volley.shots) {
+        if (s.kind !== "ray") continue;
+        aimed.push({ x: s.targetX ?? e.targetX, y: s.targetY ?? e.targetY, targetId: s.targetId,
+          key: shotKey({ slot: e.slot, volleyId: e.volley.volleyId, shotIndex: s.shotIndex }) });
+      }
+    }
+    for (const e of events.slice(start + 1)) {
+      if (e.type === "explosion") this.burst(e.x, e.y, e.radius);
       else if (e.type === "player_hit") this.hurt(state);
       else if (e.type === "enemy_hit" && e.weaponId === "think_ray") {
         const radius = state.enemies.find((m) => m.id === e.id)?.radius ?? 18;
         const front = bossImpact(e, radius, bodyX, bodyY);
         if (front) this.splat(front.x, front.y, Math.atan2(e.y - bodyY, e.x - bodyX), 0.9);
-        else if (aimed.some((p) => p.x === e.x && p.y === e.y)) this.hoop(e.x, e.y, radius, e.id);
+        else if (aimed.some(p => (!e.shot || p.key === shotKey(e.shot)) && (p.targetId != null ? p.targetId === e.id : p.x === e.x && p.y === e.y))) this.hoop(e.x, e.y, radius, e.id);
         else this.splat(e.x, e.y, Math.atan2(e.y - bodyY, e.x - bodyX), 0.6);
       } else if (e.type === "enemy_hit" && e.weaponId === "mini_turret") {
-        const angle = this.shots.striker("turret_shot", e.x, e.y)?.heading ?? 0;
+        const angle = this.shots.impact("turret_shot", e.x, e.y, e.shot) ?? 0;
         const front = bossImpact(e, state.enemies.find((m) => m.id === e.id)?.radius ?? 18, bodyX, bodyY);
         this.splat(front?.x ?? e.x - Math.cos(angle) * 9, front?.y ?? e.y - Math.sin(angle) * 9, angle, 0.5);
       }

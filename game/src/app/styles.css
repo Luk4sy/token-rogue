@@ -11,3 +11,11 @@ body { overflow: hidden; background: #050a14; color: #e2e8f0; font-family: syste
 }
 /* 7 行，与 dev/eventLog.ts 的 LOG_LINES 一致 */
 .dev-panel pre { height: 7lh; margin: 4px 0 0; overflow: hidden; color: #94a3b8; }
+.save-recovery {
+  position: fixed; z-index: 10000; left: 50%; bottom: 8px; transform: translateX(-50%);
+  width: min(90vw, 440px); box-sizing: border-box; padding: 10px 14px; pointer-events: auto;
+  color: #fff; background: #18243b; border: 1px solid #ebbf68; border-radius: 8px;
+  font-size: 14px; line-height: 1.5;
+}
+.save-recovery summary { cursor: pointer; color: #ffe094; }
+.save-recovery p { margin: 6px 0 0; }

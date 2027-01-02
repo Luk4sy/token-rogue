@@ -1,6 +1,12 @@
+export const VOLLEY_SCENES = [
+  "volley-blue", "volley-six", "volley-orange", "volley-booms", "volley-rays", "volley-towers",
+  "volley-mixed", "volley-boss", "volley-guns-4", "volley-booms-4", "volley-rays-4", "volley-towers-4",
+] as const;
 export const SCENES = [
-  "battle", "mobs", "weapons", "weapons-red", "bullets", "grok", "gemini", "boss-away", "stress", "sweep",
-  "levelup", "shop", "shop-full", "shop-poor", "victory", "victory-timeout", "gameover", "gameover-boss",
+  ...VOLLEY_SCENES,
+  "big-map", "battle", "mobs", "weapons", "weapons-red", "bullets", "pickup-emp", "grok", "grok-rage", "gpt", "gpt-rage", "gemini", "gemini-cycle", "boss-away", "koth",
+  "stress", "sweep", "levelup", "shop", "shop-full", "shop-blue", "shop-poor", "victory", "victory-timeout",
+  "gameover", "gameover-boss",
 ] as const;
 export type Scene = (typeof SCENES)[number];
 
@@ -28,7 +34,7 @@ export function parseParams(search: string): AppParams {
   const seed = rawSeed !== null && /^\d+$/.test(rawSeed) ? Number(rawSeed) : null;
   const wave = (name: string) => {
     const raw = q.get(name);
-    return raw !== null && /^[1-5]$/.test(raw) ? Number(raw) : null;
+    return raw !== null && /^[1-8]$/.test(raw) ? Number(raw) : null;
   };
   return {
     fakeEngine: q.get("engine") === "fake" || scene !== null,
@@ -36,7 +42,7 @@ export function parseParams(search: string): AppParams {
     seed: seed !== null && seed <= 0xffffffff ? seed : null,
     waves: wave("waves"),
     only: wave("only"),
-    debugView: q.get("view") === "debug",
+    debugView: q.get("view") === "debug" || (!q.has("view") && (scene?.startsWith("volley-") || scene === "big-map" || scene === "gpt" || scene === "gpt-rage" || scene === "pickup-emp" || scene === "grok-rage" || scene === "grok" || scene === "gemini-cycle" || (!scene && q.get("engine") === "fake"))),
     panel: q.get("panel") === "1",
   };
 }

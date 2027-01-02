@@ -1,0 +1,58 @@
+{
+  "version": 1,
+  "character": "dafeiyu",
+  "facing": "left",
+  "image": "hero.png",
+  "frameWidth": 384,
+  "frameHeight": 296,
+  "columns": 8,
+  "rows": 9,
+  "anchor": {
+    "x": 0.5,
+    "y": 0.8716216216216216
+  },
+  "animations": {
+    "idle": {
+      "start": 0,
+      "count": 12,
+      "fps": 6,
+      "loop": true
+    },
+    "run": {
+      "start": 12,
+      "count": 12,
+      "fps": 24,
+      "loop": true
+    },
+    "attack": {
+      "start": 24,
+      "count": 6,
+      "fps": 23,
+      "loop": false
+    },
+    "cast": {
+      "start": 30,
+      "count": 12,
+      "fps": 24,
+      "loop": true
+    },
+    "recover": {
+      "start": 42,
+      "count": 12,
+      "fps": 24,
+      "loop": true
+    },
+    "dash": {
+      "start": 54,
+      "count": 8,
+      "fps": 36,
+      "loop": false
+    },
+    "hit": {
+      "start": 62,
+      "count": 6,
+      "fps": 24,
+      "loop": false
+    }
+  }
+}

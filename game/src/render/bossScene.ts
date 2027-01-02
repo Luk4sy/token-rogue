@@ -11,6 +11,7 @@ export const LIGHT_MS = 1000;
 const AMBER = 0xffad47;
 const GOLD = 0xfbbf24;
 const ORCHID = 0xe879f9;
+const EMERALD = 0x10b981;
 const GROK = 0xff4d6d;
 
 type State = DeepReadonly<RenderFrame["state"]>;
@@ -28,7 +29,7 @@ export class BossLights {
   /** 贴着屏幕，原点是画面左上角。 */
   readonly edge = new Container();
   amount = 0;
-  private twins: boolean | null = null;
+  private theme: ReturnType<typeof bossOnStage> = null;
   private runId = -1;
   private readonly lamps: { sprite: Sprite; amber: Texture; duo: Texture; reach: number }[] = [];
   /** 上、右、下、左。 */
@@ -64,7 +65,7 @@ export class BossLights {
     }
     if (state.phase !== "paused") {
       const boss = bossOnStage(state);
-      if (boss) this.dress(boss === "gemini_twin");
+      if (boss) this.dress(boss);
       const step = Math.min(50, Math.max(0, deltaMs)) / LIGHT_MS;
       this.amount = Math.max(0, Math.min(1, this.amount + (boss ? step : -step)));
     }
@@ -76,11 +77,15 @@ export class BossLights {
     for (const { sprite, reach } of this.lamps) sprite.visible = camera.sees(sprite.x, sprite.y, reach);
   }
 
-  private dress(twins: boolean) {
-    if (twins === this.twins) return;
-    this.twins = twins;
-    for (const { sprite, amber, duo } of this.lamps) sprite.texture = twins ? duo : amber;
-    this.sides.forEach((side, i) => (side.tint = !twins ? AMBER : i === 1 || i === 2 ? ORCHID : GOLD));
+  private dress(boss: ReturnType<typeof bossOnStage>) {
+    if (boss === this.theme) return;
+    this.theme = boss;
+    const twins = boss === "gemini_twin", gpt = boss === "gpt_boss";
+    for (const { sprite, amber, duo } of this.lamps) {
+      sprite.texture = twins ? duo : amber;
+      sprite.tint = gpt ? 0x49ffc1 : 0xffffff;
+    }
+    this.sides.forEach((side, i) => (side.tint = gpt ? EMERALD : !twins ? AMBER : i === 1 || i === 2 ? ORCHID : GOLD));
   }
 }
 
@@ -161,14 +166,26 @@ export class BossArrows {
   }
 
   /** box 给出这只 Boss 画出来的身体外框，不算武器和翅膀。 */
-  update({ state, alpha }: DeepReadonly<RenderFrame>, camera: Camera, box: (e: State["enemies"][number]) => Box) {
+  update({ state, alpha }: DeepReadonly<RenderFrame>, camera: Camera, box: (e: State["enemies"][number]) => Box, node?: Container) {
     const found: { mark: Mark; tint: number }[] = [];
     for (const e of state.enemies) {
       if (!isBossEnemy(e.enemyId)) continue;
       const mark = markFor(camera, e.prevX + (e.x - e.prevX) * alpha, e.prevY + (e.y - e.prevY) * alpha, box(e));
-      if (mark) found.push({ mark, tint: e.enemyId === "gemini_twin" ? getTwinColor(e.bossIndex) : GROK });
+      if (mark) found.push({ mark, tint: e.enemyId === "gpt_boss" ? EMERALD : e.enemyId === "gemini_twin" ? getTwinColor(e.bossIndex) : GROK });
     }
     if (found.length > 1) spread(found[0]!.mark, found[1]!.mark);
+    // 节点和双子都在同一角时，保留双子的边缘间距，节点沿原边就近让位。
+    if (node?.visible && found.length) {
+      const vertical = node.x === ARROW.inset || node.x === VIEW_WIDTH - ARROW.inset;
+      const axis = vertical ? "y" : "x";
+      const max = (vertical ? VIEW_HEIGHT : VIEW_WIDTH) - ARROW.inset;
+      const start = node[axis];
+      const free = () => found.every(({ mark }) => Math.hypot(mark.x - node.x, mark.y - node.y) >= 36);
+      for (let d = 36; !free() && d <= 144; d += 36) {
+        node[axis] = Math.min(max, start + d);
+        if (!free()) node[axis] = Math.max(ARROW.inset, start - d);
+      }
+    }
     this.arrows.forEach((arrow, i) => {
       const item = found[i];
       arrow.visible = !!item;

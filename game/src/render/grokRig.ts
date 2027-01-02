@@ -402,6 +402,8 @@ export class GrokRig {
   private lag = 0;
   private angle = 0;
   private aiming = false;
+  private waveMs = 0;
+  private enraged = false;
   readonly jolt = new Spring(31, 0.32);
   private readonly squash = new Spring(24, 0.34);
 
@@ -430,7 +432,8 @@ export class GrokRig {
     this.since = this.gait = this.walk = this.hurtMs = this.lag = this.angle = 0;
     this.dying = this.leaving = -1;
     this.mode = "stand";
-    this.aiming = false;
+    this.aiming = this.enraged = false;
+    this.waveMs = 0;
     this.jolt.value = this.jolt.speed = this.squash.value = this.squash.speed = 0;
     this.standing.shape = { ...SHAPES.stand };
     this.standing.hold = { ...HOLDS.stand };
@@ -518,6 +521,10 @@ export class GrokRig {
     this.pose(0);
   }
 
+  throwAxe() {
+    this.waveMs = 240;
+  }
+
   /** 返回这一帧是否刚过半血。 */
   update(e: DeepReadonly<EnemyState>, x: number, y: number, dt: number, playerX: number) {
     const step = Math.hypot(x - this.x, y - this.y),
@@ -526,6 +533,9 @@ export class GrokRig {
     this.y = y;
     const mode = e.action === "dash" ? "rush" : e.action === "rest" ? "rest" : "stand";
     this.aiming = e.action === "aim";
+    this.enraged = !!e.grokEnraged;
+    this.waveMs = Math.max(0, this.waveMs - dt);
+    const slam = this.aiming && e.bossSkill === "grok_slam";
     if (mode !== this.mode) {
       if (mode === "stand") {
         // 从拄斧的姿势站起来，斧头从地里拔出来接着拖。
@@ -555,12 +565,22 @@ export class GrokRig {
     if (step < 60 && mode === "stand") this.gait += step / STRIDE;
     if (dt) this.lag = approach(this.lag, Math.max(-7, Math.min(7, ((dx * this.face) / dt) * 55)), dt, 130);
 
-    if (this.aiming) this.standing.settle(SHAPES.aim, aimHold(e.dirX * this.face, e.dirY), dt, 55);
+    if (slam) {
+      // 双手过肩，最后六帧向前劈落。斧刃和手指仍由同一根柄定位。
+      const swing = ease(Math.max(0, Math.min(1, (6 - e.actionTicks) / 6)));
+      this.standing.settle(SHAPES.stand, HOLDS.stand, dt, 60);
+      this.standing.hold = { x:-94-55*swing, y:-229+218*swing, angle:-12-128*swing,
+        length:1, left:1, right:1, down:88 };
+    } else if (this.waveMs && e.action === "move") {
+      const swing = 1-this.waveMs/240;
+      this.standing.settle(SHAPES.walk, {x:-139,y:-150+100*swing,angle:-36-117*swing,
+        length:1,left:1,right:1,down:95},dt,35);
+    } else if (this.aiming) this.standing.settle(SHAPES.aim, aimHold(e.dirX * this.face, e.dirY), dt, 55);
     else if (this.clock < POSE_MS) this.standing.settle(SHAPES.stand, HOLDS.stand, dt, 60);
     else this.standing.settle(SHAPES.walk, HOLDS.walk, dt, 70);
     const behind = this.standing.hold.angle < 60 && this.clock >= POSE_MS;
-    const up = this.aiming && e.dirY < -0.6;
-    this.standing.layer(up || (!this.aiming && this.clock >= POSE_MS) || behind, up);
+    const up = this.aiming && !slam && e.dirY < -0.6;
+    this.standing.layer(slam ? e.actionTicks > 6 : up || (!this.aiming && !this.waveMs && this.clock >= POSE_MS) || (behind && !this.waveMs), up);
     const crossed = this.crack(e.hp <= e.maxHp / 2);
     // 冲出去前的最后一下往后收。
     const wind = this.aiming ? ease(Math.max(0, Math.min(1, (9 - e.actionTicks) / 9))) : 0;
@@ -593,7 +613,7 @@ export class GrokRig {
     body.rotation = 0;
     let sunk = 0;
     if (mode === "stand") {
-      const face = this.hurtMs > 0 ? "hurt" : this.half ? "rage" : this.aiming ? "focus" : this.clock % 2700 > 2580 ? "blink" : "head";
+      const face = this.hurtMs > 0 ? "hurt" : this.half || this.enraged ? "rage" : this.aiming ? "focus" : this.clock % 2700 > 2580 ? "blink" : "head";
       standing.bones.face.wear(face);
       // 柄尾离水面一截，站稳那一下顿到地上。
       const lift = this.clock < RISE_MS ? 44 : 44 * Math.max(0, 1 - (this.clock - RISE_MS) / 50) ** 2;

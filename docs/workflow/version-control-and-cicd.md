@@ -6,6 +6,10 @@
 
 - **协作约定（即起执行）**：
   - 所有改动均从最新 `origin/main` 切出工作分支开发，经 Pull Request 合并进 `main`，不得直接向 `main` 推送提交。
+  - **本地集成验收后再统一开 PR（不频繁开小 PR）**：
+    - 日常文档修订、单岗位阶段性改动与跨岗位并行子任务，一律先在**本地分支**提交并在本地集成分支合入联调，**不要每做一小步就 `git push` 或频繁开小 PR**。
+    - 须等**整批功能/阶段目标在本地完成集成、自检与审查（或试玩验收）后**，再统一推送远端开出 1 个整批 PR，跑绿云端 CI 后合入 `main`。
+    - 仅紧急线上热修（`fix/`）或主人明确指定立即发布的任务可单独提 PR。
   - 合并前必须满足：
     1. 云端 CI 全部检查通过（`verify` 与 `repo-hygiene` 全绿）。
     2. 遵守「写代码的会话不审自己的代码」原则，完成独立审查（例如由 Codex 盲审动作、主程代码及关键改动）。
@@ -26,6 +30,7 @@
 | `role/<岗位>` | 长期岗位工作树分支（按需同步 `main`） | `role/lead`、`role/art`、`role/motion`、`role/ui`、`role/audio`、`role/gameplay`、`role/design` |
 | `feat/<名>` | 新功能、新流程、阶段性特性 | `feat/vcs-and-cicd`、`feat/wave-preview` |
 | `fix/<名>` | 缺陷修复、构建或测试修复 | `fix/boss-telegraph-offset`、`fix/linux-path` |
+| `docs/<名>` | 纯策划案、设计文档、规范与 README 改动 | `docs/v02-plan-revise`、`docs/readme-showcase` |
 
 ## 3. 提交信息规范
 

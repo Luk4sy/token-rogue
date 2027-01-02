@@ -1,3 +1,8 @@
+import { Mounts } from "./volley";
+import { CombatFx } from "./combatFx";
+import { Hazards } from "./hazards";
+import { Gpt, GPT_BOX } from "./gpt";
+import { NodeFx } from "./nodeFx";
 import { Ambient } from "./ambient";
 import { Aquarium, orbScale } from "./aquarium";
 import { BossFx } from "./bossFx";
@@ -14,7 +19,7 @@ import type { Box } from "./grokRig";
 import { type Hero, PlainHero } from "./plainHero";
 import { Ball, Dart, Shots } from "./shots";
 import { Orb } from "./orb";
-import { Pods } from "./pods";
+import { barrelOffsets, Pods } from "./pods";
 import { Queen } from "./queen";
 import { Ray } from "./ray";
 import { BeadTails, FootRings, sweepArc } from "./smallWater";
@@ -24,6 +29,7 @@ import { SurgeFx } from "./surgeFx";
 import { WaterFx } from "./waterFx";
 import { Application, BitmapText, Container, Graphics, Sprite, type Texture } from "pixi.js";
 import type {
+  ArenaMapDef,
   DeepReadonly,
   EnemyId,
   GameState,
@@ -52,7 +58,6 @@ import {
   TWIN_COLORS,
 } from "./visualModel";
 
-const WEAPON_ORBIT_RADIUS = 88;
 /** 离画面边这么远以外的不画。最长的是回旋大肥鱼的水尾，再加上震屏。 */
 const NEARBY = 90;
 /** Boss 连武器、翅膀和星刃伸得最远的距离，加上震屏。 */
@@ -63,6 +68,7 @@ function lerp(prev: number, curr: number, alpha: number): number {
 }
 
 export interface PixiStageOptions {
+  arenaMap?: ArenaMapDef;
   /** 仅在 Vitest 无画布测试模式下跳过 Pixi 初始化；真实浏览器（dev/prod）恒为 false */
   headlessTestMode?: boolean;
 }
@@ -91,6 +97,8 @@ function enemyTextureOf(
         return textures.adTurretFlash;
       case "fat_slime":
         return textures.fatSlimeFlash;
+      case "gpt_boss":
+        return textures.gptFallback;
       case "grok_elite":
         return textures.grokEliteFlash;
       case "gemini_twin":
@@ -104,6 +112,8 @@ function enemyTextureOf(
       return textures.adTurret;
     case "fat_slime":
       return textures.fatSlime;
+    case "gpt_boss":
+      return textures.gptFallback;
     case "grok_elite":
       return resting ? textures.grokRest : textures.grokElite;
     case "gemini_twin":
@@ -119,6 +129,8 @@ function enemyBaseRadius(enemyId: EnemyId): number {
       return 18;
     case "fat_slime":
       return 24;
+    case "gpt_boss":
+      return 28;
     case "grok_elite":
       return 30;
     case "gemini_twin":
@@ -182,6 +194,9 @@ export function createPixiStage(options: PixiStageOptions = {}): StageRenderer {
   const fx = new FxSystem();
   const camera = new Camera();
   let lights: BossLights | null = null;
+  let combat: CombatFx | null = null;
+  let hazards: Hazards | null = null;
+  let nodes: NodeFx | null = null;
   let arrows: BossArrows | null = null;
 
   let floorLayer: Aquarium | null = null;
@@ -199,6 +214,7 @@ export function createPixiStage(options: PixiStageOptions = {}): StageRenderer {
   let playerProjPool: SpritePool | null = null;
   let beamGraphic: Graphics | null = null;
   let mobs: Mobs | null = null;
+  let gpt: Gpt | null = null;
   let queen: Queen | null = null;
   let twins: Twins | null = null;
   let shots: Shots | null = null;
@@ -226,7 +242,7 @@ export function createPixiStage(options: PixiStageOptions = {}): StageRenderer {
   let cachedWidth = 0;
   let cachedHeight = 0;
   let weaponRims: Sprite[] = [];
-  let weaponOrbitAngle = 0;
+  let mounts: Mounts | undefined;
 
   const syncLayout = (shakeX = 0, shakeY = 0) => {
     if (!app || !hostEl || !arenaRoot || !arenaMask) return;
@@ -258,15 +274,28 @@ export function createPixiStage(options: PixiStageOptions = {}): StageRenderer {
     telegraphGraphic.clear();
     telegraphEdge.clear();
 
+    for (const e of state.enemies) {
+      if (!e.slam) continue;
+      const r = e.slam.radius;
+      const progress = e.action === "aim" ? 1 - e.actionTicks / e.slam.aimTicks : 1;
+      telegraphGraphic.circle(e.x, e.y, r).fill({ color: 0xf97316, alpha: 0.12 + 0.2 * progress });
+      telegraphGraphic.circle(e.x, e.y, r * progress).stroke({ color: 0xffc45c, width: 2 });
+      telegraphEdge.circle(e.x, e.y, r).stroke({ color: 0xff633e, width: 3 });
+    }
+
     // 1. Boss 冲锋红线 / 双子换位线（精确胶囊范围 + 醒目描边 + 内部箭头）
     for (const tele of state.telegraphs) {
+      if (tele.shape === "circle" || (tele.kind !== "grok_dash" && tele.kind !== "gemini_swap")) continue;
       const cap = buildTelegraphCapsule(tele);
       const pulse = 0.5 + 0.5 * Math.sin(fx.elapsedMs * 0.028 + tele.id);
       const isSwap = cap.kind === "gemini_swap";
 
-      const fillColor = isSwap ? 0xf59e0b : 0xef4444;
-      const borderColor = isSwap ? 0xfbbf24 : 0xff4d6d;
-      const secondaryColor = isSwap ? 0xe879f9 : 0xffffff;
+      const owner = state.enemies.find(e => e.id === tele.ownerId);
+      const tether = isSwap && owner?.bossPhase === "god";
+      const second = owner?.bossSkill === "grok_dash2";
+      const fillColor = isSwap && !tether ? 0xf59e0b : 0xef4444;
+      const borderColor = isSwap && !tether ? 0xfbbf24 : 0xff4d6d;
+      const secondaryColor = tether ? 0xff2547 : isSwap ? 0xe879f9 : 0xffffff;
 
       // 精确碰撞范围填充：线宽 = width、round 端点即两端半圆（半径 = width / 2）
       if (cap.length > 0.001) {
@@ -316,11 +345,11 @@ export function createPixiStage(options: PixiStageOptions = {}): StageRenderer {
         telegraphGraphic
           .moveTo(cap.x1, cap.y1)
           .lineTo(cap.x2, cap.y2)
-          .stroke({ color: secondaryColor, width: 2.2, alpha: 0.55 + cap.progress * 0.4 });
+          .stroke({ color: secondaryColor, width: tether ? 4 : 2.2, alpha: tether ? 1 : 0.55 + cap.progress * 0.4 });
 
         const ux = Math.cos(cap.angle);
         const uy = Math.sin(cap.angle);
-        const spacing = 46;
+        const spacing = second ? 28 : 46;
         const chevronCount = Math.max(1, Math.floor(cap.length / spacing));
         for (let i = 1; i <= chevronCount; i++) {
           const t = ((i - 0.5) / chevronCount + ((fx.elapsedMs * 0.0016) % 1) / chevronCount) % 1;
@@ -360,13 +389,13 @@ export function createPixiStage(options: PixiStageOptions = {}): StageRenderer {
         telegraphGraphic
           .circle(marker.x, marker.y, innerR)
           .stroke({ color: 0xffffff, width: 2, alpha: 0.55 + pulse * 0.35 });
-        telegraphGraphic
+        telegraphEdge
           .moveTo(marker.x - crossSize, marker.y - crossSize)
           .lineTo(marker.x + crossSize, marker.y + crossSize)
           .moveTo(marker.x + crossSize, marker.y - crossSize)
           .lineTo(marker.x - crossSize, marker.y + crossSize)
           .stroke({ color: 0xff2a55, width: 5.5, alpha: 0.8 + pulse * 0.2, cap: "round" });
-        telegraphGraphic
+        telegraphEdge
           .moveTo(marker.x - crossSize * 0.72, marker.y - crossSize * 0.72)
           .lineTo(marker.x + crossSize * 0.72, marker.y + crossSize * 0.72)
           .moveTo(marker.x + crossSize * 0.72, marker.y - crossSize * 0.72)
@@ -379,7 +408,7 @@ export function createPixiStage(options: PixiStageOptions = {}): StageRenderer {
           .circle(marker.x, marker.y, ringRadius)
           .fill({ color: 0xef4444, alpha: 0.1 + progress * 0.14 })
           .stroke({ color: 0xf87171, width: 2, alpha: 0.45 + progress * 0.5 });
-        telegraphGraphic
+        telegraphEdge
           .moveTo(marker.x - crossSize, marker.y - crossSize)
           .lineTo(marker.x + crossSize, marker.y + crossSize)
           .moveTo(marker.x + crossSize, marker.y - crossSize)
@@ -469,12 +498,14 @@ export function createPixiStage(options: PixiStageOptions = {}): StageRenderer {
 
         const recoil = (fx.turretRecoilMs.get(t.id) ?? 0) / 95;
         const aimAngle = Math.atan2(t.aimY, t.aimX);
-        const barrel = turretBarrelPool.acquire(textures.turretBarrels[tierIndex]);
-        barrel.position.set(x - Math.cos(aimAngle) * recoil * 4, y - Math.sin(aimAngle) * recoil * 4);
-        barrel.rotation = aimAngle;
-        barrel.scale.set(1 + tierIndex * 0.04 + recoil * 0.1);
-        barrel.tint = 0xffffff;
-        barrel.alpha = visAlpha;
+        for (const offset of barrelOffsets(t.tier)) {
+          const barrel = turretBarrelPool.acquire(textures.turretBarrels[tierIndex]);
+          barrel.position.set(x - t.aimX * recoil * 4 - t.aimY * offset, y - t.aimY * recoil * 4 + t.aimX * offset);
+          barrel.rotation = aimAngle;
+          barrel.scale.set(1 + tierIndex * 0.04 + recoil * 0.1, t.tier === 1 ? 1 : 0.48);
+          barrel.tint = 0xffffff;
+          barrel.alpha = visAlpha;
+        }
       }
 
       // 最后 1.5s 绘制递减残余时间警示弧（先 moveTo 避免多座炮台弧线相连）
@@ -503,7 +534,7 @@ export function createPixiStage(options: PixiStageOptions = {}): StageRenderer {
       const fade = 1 - t;
       const tierIndex = Math.max(0, Math.min(3, beam.tier - 1));
       const outerColor = TIER_COLORS[tierIndex] ?? 0x38bdf8;
-      const baseWidth = 7 + tierIndex * 2.5;
+      const baseWidth = (7 + tierIndex * 2.5) * (beam.branch ? 0.43 : 1);
 
       // 外层柔光束
       beamGraphic
@@ -527,7 +558,7 @@ export function createPixiStage(options: PixiStageOptions = {}): StageRenderer {
         .stroke({ color: 0xffffff, width: 2, alpha: fade * 0.9 });
     }
 
-    // 红阶射线爆破圈（严格采用事件里的 radius）
+    // 橙阶射线爆破圈（严格采用事件里的 radius）
     for (const ex of fx.explosions) {
       if (!ex.active) continue;
       const t = ex.ageMs / ex.lifeMs;
@@ -538,11 +569,11 @@ export function createPixiStage(options: PixiStageOptions = {}): StageRenderer {
       // 低不透明度内填充，绝不遮挡上层敌弹
       beamGraphic
         .circle(ex.x, ex.y, fillRadius)
-        .fill({ color: 0xfb5660, alpha: fade * 0.24 });
+        .fill({ color: 0xffb535, alpha: fade * 0.24 });
       // 精确标出真实爆破半径外圈
       beamGraphic
         .circle(ex.x, ex.y, ex.radius)
-        .stroke({ color: 0xfb5660, width: 3.2 * (0.5 + fade * 0.5), alpha: fade * 0.95 });
+        .stroke({ color: 0xffb535, width: 3.2 * (0.5 + fade * 0.5), alpha: fade * 0.95 });
       beamGraphic
         .circle(ex.x, ex.y, ex.radius * 0.92)
         .stroke({ color: 0xfde047, width: 1.8, alpha: fade * 0.75 });
@@ -585,7 +616,7 @@ export function createPixiStage(options: PixiStageOptions = {}): StageRenderer {
           sprite.rotation = fx.elapsedMs * 0.008 + shot.id;
           sprite.alpha = 1;
         } else {
-          const sprite = enemyProjPool.acquire(textures.enemyOrb);
+          const sprite = enemyProjPool.acquire(shot.sourceEnemy === "gpt_boss" ? textures.gptOrb : textures.enemyOrb);
           sprite.position.set(x, y);
           sprite.scale.set(orbScale(shot.radius));
           sprite.rotation = 0;
@@ -628,7 +659,7 @@ export function createPixiStage(options: PixiStageOptions = {}): StageRenderer {
 
   /** 有自己图集和动作的怪不走下面的旧画法。 */
   const drawnByRig = (enemyId: EnemyId) =>
-    enemyId === "grok_elite" ? !!queen : enemyId === "gemini_twin" ? !!twins : !!mobs && isMob(enemyId);
+    enemyId === "gpt_boss" ? !!gpt?.rig : enemyId === "grok_elite" ? !!queen : enemyId === "gemini_twin" ? !!twins : !!mobs && isMob(enemyId);
 
   const renderEnemies = (
     state: DeepReadonly<GameState>,
@@ -818,68 +849,27 @@ export function createPixiStage(options: PixiStageOptions = {}): StageRenderer {
   };
 
   /** 渲染 6 槽环绕武器：四种武器各有清晰剪影 + 四品阶光圈配色 */
-  const renderOrbitWeapons = (
-    state: DeepReadonly<GameState>,
-    playerX: number,
-    playerY: number,
-  ) => {
-    if (!textures) return;
-
-    let nearestEnemyX: number | null = null;
-    let nearestEnemyY: number | null = null;
-    let nearestDistSq = Infinity;
-    for (const e of state.enemies) {
-      const dx = e.x - playerX;
-      const dy = e.y - playerY;
-      const dSq = dx * dx + dy * dy;
-      if (dSq < nearestDistSq) {
-        nearestDistSq = dSq;
-        nearestEnemyX = e.x;
-        nearestEnemyY = e.y;
-      }
-    }
-
-    const activeIndices: number[] = [];
-    for (let i = 0; i < WEAPON_SLOT_COUNT; i++) {
-      if (state.weapons[i]) activeIndices.push(i);
-    }
-
-    for (let i = 0; i < WEAPON_SLOT_COUNT; i++) {
-      const sprite = weaponSprites[i];
-      if (!sprite) continue;
-      const weapon = state.weapons[i];
-      if (!weapon) {
-        weaponRims[i]!.visible = false;
-        sprite.visible = false;
-        continue;
-      }
-      const orderIndex = activeIndices.indexOf(i);
-      const count = Math.max(1, activeIndices.length);
-      const angle = weaponOrbitAngle + (Math.PI * 2 * orderIndex) / count;
-      const recoilRatio = (fx.weaponRecoilMs[i] ?? 0) / 110;
-      const radius = WEAPON_ORBIT_RADIUS - recoilRatio * 7;
-
-      const wx = playerX + Math.cos(angle) * radius;
-      const wy = playerY - 17 + Math.sin(angle) * radius;
-      const tierIndex = Math.max(0, Math.min(3, weapon.tier - 1));
+  const renderOrbitWeapons = (frame: RenderFrame, playerX: number, playerY: number) => {
+    if (!textures || !mounts) return;
+    mounts.update(frame, playerX, playerY);
+    for (const [i, pose] of mounts.poses.entries()) {
+      const sprite = weaponSprites[i]!, outline = weaponRims[i]!;
+      const weapon = pose.mount;
+      outline.visible = sprite.visible = !!weapon;
+      if (!weapon) continue;
       const [tex, rim] = textures.weapons[weapon.weaponId];
       sprite.texture = tex;
-      const outline = weaponRims[i]!;
       outline.texture = rim;
-      outline.tint = TIER_COLORS[tierIndex]!;
-      outline.visible = sprite.visible = true;
-      sprite.position.set(wx, wy);
-      const left = nearestEnemyX !== null && nearestEnemyX < wx;
-      const sign = left ? -1 : 1;
+      outline.tint = TIER_COLORS[weapon.tier - 1]!;
+      const sign = Math.cos(pose.angle) < 0 ? -1 : 1;
       const aimed = weapon.weaponId === "whale_gun" || weapon.weaponId === "boom_whale";
-      const tilt = aimed && nearestEnemyX !== null && nearestEnemyY !== null
-        ? Math.atan2(nearestEnemyY-wy,Math.abs(nearestEnemyX-wx))*sign : 0;
-      const scale = (29 + tierIndex*0.8 + recoilRatio*2)/128;
-      sprite.rotation = outline.rotation = tilt;
-      sprite.scale.set(scale*sign,scale);
+      const scale = (21 + weapon.tier + pose.kick * 2) / 128;
+      sprite.rotation = outline.rotation = aimed ? pose.angle + (sign < 0 ? Math.PI : 0) : 0;
+      sprite.scale.set(scale * sign, scale);
+      sprite.position.set(pose.x, pose.y);
       outline.position.copyFrom(sprite.position);
       outline.scale.copyFrom(sprite.scale);
-      outline.alpha = sprite.alpha = state.phase === "gameover" ? 0.45 : 1;
+      outline.alpha = sprite.alpha = frame.state.phase === "gameover" ? 0.45 : 1;
     }
   };
 
@@ -912,6 +902,7 @@ export function createPixiStage(options: PixiStageOptions = {}): StageRenderer {
 
   /** 这只 Boss 现在画出来的身体外框。 */
   const bossBox = (e: DeepReadonly<GameState>["enemies"][number]): Box => {
+    if (gpt?.rig && e.enemyId === "gpt_boss") return GPT_BOX;
     if (queen && e.enemyId === "grok_elite") return queen.rig.box;
     if (twins && e.enemyId === "gemini_twin") return twins.seats[e.bossIndex === 1 ? 1 : 0].rig.box;
     const { width, height } = enemyTextureOf(textures!, e.enemyId, e.bossIndex, false);
@@ -969,6 +960,9 @@ export function createPixiStage(options: PixiStageOptions = {}): StageRenderer {
         label.tint = 0xffd23f;
         // 弹过头再缩回来，约 0.2 秒站稳。
         label.scale.set(0.9 * (1 - Math.exp(-item.ageMs / 75) * Math.cos(item.ageMs * 0.03)));
+      } else if (item.kind === "immune" || item.kind === "heal" || item.kind === "break") {
+        label.tint = item.kind === "immune" ? 0xa6bbd1 : item.kind === "heal" ? 0x86efac : 0x67e8f9;
+        label.scale.set((item.kind === "immune" ? 0.51 : 0.82) * pop);
       } else if (item.kind === "player_hit") {
         label.tint = 0xfb7185;
         label.scale.set(0.84 * pop);
@@ -1018,7 +1012,7 @@ export function createPixiStage(options: PixiStageOptions = {}): StageRenderer {
       pixi.canvas.style.cssText = "display:block;width:100%;height:100%";
       host.append(pixi.canvas);
 
-      textures = await createStageTextures(pixi.renderer);
+      textures = await createStageTextures(pixi.renderer, options.arenaMap);
       if (destroyed) {
         textures.destroy();
         textures = null;
@@ -1032,10 +1026,15 @@ export function createPixiStage(options: PixiStageOptions = {}): StageRenderer {
       arenaRoot.mask = arenaMask;
       pixi.stage.addChild(arenaMask, arenaRoot);
 
-      floorLayer = new Aquarium(textures.aquarium);
+      floorLayer = new Aquarium(textures.aquarium, options.arenaMap);
       if (textures.ambient) ambient = new Ambient(textures.ambient, textures.aquarium);
       lights = new BossLights(textures.aquarium, textures.bossFx);
       arrows = new BossArrows(textures.aquarium.textures.arrow ?? null);
+
+      combat = new CombatFx();
+      hazards = new Hazards(textures.surge);
+      nodes = new NodeFx(textures.aquarium.textures.arrow ?? null);
+      arrows.view.addChildAt(nodes.edge, 0);
 
       // 2. 地面红叉刷怪预警 / Grok 与 Gemini 冲锋换位预警线
       const telegraphLayer = new Container();
@@ -1094,6 +1093,11 @@ export function createPixiStage(options: PixiStageOptions = {}): StageRenderer {
       // Boss 在下、杂兵在上，免得杂兵藏在 Boss 身后。
       const enemyLayer = new Container();
       const bossFx = textures.bossFx && new BossFx(textures.bossFx);
+      gpt = new Gpt(textures.gpt, textures.wall, textures.bossFx, water);
+      if (gpt.rig) fx.gptTop = -GPT_BOX[1];
+      enemyLayer.addChild(gpt.view);
+      edgeLayer.addChildAt(gpt.walls.edges, 0);
+      edgeLayer.addChild(gpt.ring);
       if (textures.grok) {
         queen = new Queen(textures.grok, bossFx, water);
         fx.queenTop = queen.headroom;
@@ -1121,6 +1125,8 @@ export function createPixiStage(options: PixiStageOptions = {}): StageRenderer {
       }
 
       const weaponLayer = new Container();
+      mounts = new Mounts();
+      weaponLayer.addChild(mounts.links);
       weaponSprites = Array.from({ length: WEAPON_SLOT_COUNT }, () => {
         const s = new Sprite(textures!.weapons.whale_gun[0]);
         s.anchor.set(0.5);
@@ -1187,18 +1193,27 @@ export function createPixiStage(options: PixiStageOptions = {}): StageRenderer {
         ...(ambient ? [ambient.view] : []),
         lights.walls,
         lights.edge,
+        nodes.ground,
         ...(spirit ? [spirit.view] : []),
         footLayer,
+        nodes.aura,
+        gpt.walls.floor,
+        combat.waves,
+        hazards.floor,
         telegraphLayer,
         pickupLayer,
+        combat.drops,
         turretLayer,
         playerProjLayer,
         beamLayer,
         enemyLayer,
-        weaponLayer,
         playerLayer,
+        weaponLayer,
         fxParticleLayer,
+        combat.shield,
         edgeLayer,
+        hazards.edge,
+        hazards.cores,
         hitboxLayer,
         arrows.view,
         enemyProjLayer,
@@ -1218,7 +1233,6 @@ export function createPixiStage(options: PixiStageOptions = {}): StageRenderer {
     render(frame: RenderFrame): void {
       if (destroyed) return;
       const { state, alpha } = frame;
-      const dtSec = Math.min(Math.max(frame.deltaMs, 0), 50) / 1000;
 
       const playerX = lerp(state.player.prevX, state.player.x, alpha);
       const playerY = lerp(state.player.prevY, state.player.y, alpha);
@@ -1229,15 +1243,14 @@ export function createPixiStage(options: PixiStageOptions = {}): StageRenderer {
 
       if (!app || !textures) return;
 
-      if (state.phase === "playing" || state.phase === "wave_sweep") {
-        weaponOrbitAngle += dtSec * 1.45;
-      }
-
       syncLayout(fx.shakeX, fx.shakeY);
 
       floorLayer?.update(frame, camera);
       lights?.update(frame, camera);
       ambient?.update(frame, camera, lights?.amount ?? 0);
+      combat?.update(frame, playerX, playerY);
+      hazards?.update(state);
+      nodes?.update(frame, camera, playerX, playerY);
       renderTelegraphs(state);
       renderPickups(state, alpha, playerX, playerY);
       renderTurrets(state, alpha);
@@ -1254,6 +1267,7 @@ export function createPixiStage(options: PixiStageOptions = {}): StageRenderer {
       if (hero) ray?.update(frame, hero.brow, playerX, playerY);
       if (!ray) renderBeamsAndExplosions();
       mobs?.update(frame, playerX, playerY);
+      gpt?.update(frame, playerX, playerY);
       queen?.update(frame, playerX, playerY);
       if (queen) {
         fx.queenTop = queen.headroom;
@@ -1265,9 +1279,9 @@ export function createPixiStage(options: PixiStageOptions = {}): StageRenderer {
         fx.twinTops = twins.tops;
         for (const { rig } of twins.seats) if (!camera.sees(rig.x, rig.y, BOSS_REACH)) rig.view.visible = false;
       }
-      arrows?.update(frame, camera, bossBox);
+      arrows?.update(frame, camera, bossBox, nodes?.edge);
       renderEnemies(state, alpha, playerX, playerY);
-      renderOrbitWeapons(state, playerX, playerY);
+      renderOrbitWeapons(frame, playerX, playerY);
       confluence?.update(frame, (slot) => weaponSprites[slot]!.position);
       renderFxVisuals();
       hideFar();
@@ -1289,6 +1303,7 @@ export function createPixiStage(options: PixiStageOptions = {}): StageRenderer {
       fx.reset();
       hero?.destroy();
       mobs?.destroy();
+      gpt?.destroy();
       queen?.destroy();
       twins?.destroy();
       spirit?.destroy();
@@ -1309,6 +1324,9 @@ export function createPixiStage(options: PixiStageOptions = {}): StageRenderer {
       floorLayer = null;
       ambient = null;
       lights = null;
+      combat = null;
+      hazards = null;
+      nodes = null;
       arrows = null;
       arenaRoot = null;
       arenaMask = null;
@@ -1323,6 +1341,7 @@ export function createPixiStage(options: PixiStageOptions = {}): StageRenderer {
       playerProjPool = null;
       beamGraphic = null;
       mobs = null;
+      gpt = null;
       queen = null;
       twins = null;
       shots = null;
@@ -1339,6 +1358,7 @@ export function createPixiStage(options: PixiStageOptions = {}): StageRenderer {
       footAuraSprite = null;
       hero = null;
       weaponRims = [];
+      mounts = undefined;
       particlePool = null;
       shockwavePool = null;
       hitboxGraphic = null;

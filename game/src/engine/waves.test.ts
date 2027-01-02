@@ -140,7 +140,13 @@ test("跨波保留成长、朝向和统计，重置战场、位置、冷却、�
   });
   expect(s.weapons).toEqual(
     old.weapons.map(
-      (w, i) => w && { ...w, cooldownTicks: Math.round(i * 0.08 * 60) },
+      (w) =>
+        w && {
+          ...w,
+          cooldownTicks: Math.round(
+            old.weapons.findIndex((q) => q?.weaponId === w.weaponId) * 4.8,
+          ),
+        },
     ),
   );
   for (const k of [

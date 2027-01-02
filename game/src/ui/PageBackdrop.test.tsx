@@ -238,12 +238,12 @@ describe("PageBackdrop 与多页面背景接入", () => {
     expect(img.classList.contains("is-loaded")).toBe(false);
     expect(heading.classList.contains("ui-sr-only-wide")).toBe(false);
 
-    // 发尾层就绪后：底图与发尾同步显示，文字标题转为仅视觉隐藏
+    // 发尾层就绪后：底图与发尾同步显示，文字标题保持可见
     fireEvent.load(hair);
     expect(backdrop.getAttribute("data-status")).toBe("loaded");
     expect(img.classList.contains("is-loaded")).toBe(true);
     expect(hair.classList.contains("is-loaded")).toBe(true);
-    expect(heading.classList.contains("ui-sr-only-wide")).toBe(true);
+    expect(heading.classList.contains("ui-sr-only-wide")).toBe(false);
 
     const fx = screen.getByTestId("page-backdrop-layer-fx");
     fireEvent.load(fx);

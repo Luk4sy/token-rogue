@@ -196,3 +196,101 @@ describe("合成汇流", () => {
     expect(flow.playing).toBe(false);
   });
 });
+
+describe("v8 分支与炮管", () => {
+  it("六紫同帧 18 束不截断，移动后起点仍在世界坐标，分支更细，重开清零", () => {
+    const ray = new Ray(surge, whales, new Pieces(whales, 128));
+    const events = ([0, 1, 2, 3, 4, 5] as const).map((slot): GameEvent => ({
+      type: "weapon_fired",
+      slot,
+      weaponId: "think_ray",
+      tier: 3,
+      x: 600,
+      y: 380,
+      targetX: 900,
+      targetY: 380,
+      volley: {
+        slot,
+        volleyId: slot + 1,
+        tick: 1,
+        weaponId: "think_ray",
+        tier: 3,
+        targetId: 7,
+        shots: [
+          { kind: "ray", shotIndex: 0, x: 600, y: 380, targetX: 900, targetY: 380, vx: 0, vy: 0 },
+          { kind: "ray", shotIndex: 1, x: 900, y: 380, targetX: 900, targetY: 450, vx: 0, vy: 0 },
+          { kind: "ray", shotIndex: 2, x: 900, y: 380, targetX: 970, targetY: 380, vx: 0, vy: 0 },
+        ],
+      },
+    }));
+    ray.update(frameOf({}, 16, events), { x: 610, y: 335 }, 600, 380);
+    ray.update(frameOf({}, 40), { x: 680, y: 335 }, 670, 380);
+    expect(ray.active).toBe(18);
+    const [main, side] = ray.beams.children;
+    expect(main!.position).toMatchObject({ x: 600, y: 380 });
+    expect(side!.position).toMatchObject({ x: 900, y: 380 });
+    expect(side!.rotation).toBeCloseTo(Math.PI / 2);
+    expect(side!.children[5]!.x).toBeCloseTo(70);
+    expect(side!.children[5]!.scale.y).toBeLessThan(main!.children[5]!.scale.y);
+    ray.update(frameOf({ runId: 2 }, 16, [...events, { type: "run_started", runId: 2 }]), { x: 600, y: 335 }, 600, 380);
+    expect(ray.active).toBe(0);
+  });
+
+  it("双塔各认塔号和槽，蓝塔交替闪，橙塔三管独立朝向，部署不冒充射击", () => {
+    const pods = new Pods(surge, whales, new Pieces(surge, 32), new Pieces(whales, 64));
+    const turrets = [2, 4].map((tier, i) => ({
+      id: 80 + i,
+      slot: i,
+      tier,
+      x: 400 + i * 56,
+      y: 300,
+      prevX: 400 + i * 56,
+      prevY: 300,
+      aimX: 1,
+      aimY: 0,
+      ticksLeft: 300,
+      barrelIndex: 0,
+    }));
+    const state = { turrets, weaponMounts: [] };
+    const fire = (slot: 0 | 1, offsets: number[]): GameEvent => ({
+      type: "turret_fired",
+      turretId: 80 + slot,
+      x: 400 + slot * 56,
+      y: 300,
+      volley: {
+        slot,
+        volleyId: slot + 1,
+        turretId: 80 + slot,
+        tick: 7,
+        tier: slot ? 4 : 2,
+        weaponId: "mini_turret",
+        targetId: 8,
+        shots: offsets.map((v, i) => ({
+          shotIndex: i,
+          kind: "projectile",
+          projectileId: 201 + i,
+          x: 400 + slot * 56,
+          y: 300 + v,
+          vx: 400,
+          vy: v * 20,
+        })),
+      },
+    });
+    pods.update(frameOf(state, 16));
+    const blue = pods.live.get(80)!,
+      gold = pods.live.get(81)!;
+    const flashes = () => blue.barrels.map((b) => b.flash.visible);
+    expect(blue.barrels.filter((b) => b.tube.visible)).toHaveLength(2);
+    expect(flashes()).toEqual([false, false, false]);
+    pods.update(frameOf(state, 16, [fire(0, [-4]), fire(1, [0, -5, 5])]));
+    expect([blue.view.x, gold.view.x]).toEqual([400, 456]);
+    expect(flashes()).toEqual([true, false, false]);
+    expect(gold.barrels.map((b) => b.tube.rotation)).toEqual([0, Math.atan2(-100, 400), Math.atan2(100, 400)]);
+    expect(gold.barrels.every((b) => b.flash.visible)).toBe(true);
+    for (let i = 0; i < 4; i++) pods.update(frameOf(state, 40));
+    pods.update(frameOf(state, 16, [fire(0, [4])]));
+    expect(flashes()).toEqual([false, true, false]);
+    pods.update(frameOf({ ...state, runId: 2 }, 16, [fire(0, [-4]), { type: "run_started", runId: 2 }]));
+    expect([...pods.live.values()].every((p) => p.barrels.every((b) => !b.flash.visible))).toBe(true);
+  });
+});

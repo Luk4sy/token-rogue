@@ -1,26 +1,30 @@
+import { Fluke, Whale } from "./Tide";
 import { type FC, useEffect, useRef, useState } from "react";
-import type { AppSettings, UiActions } from "../contract/types";
+import type { AppSettings, GameUiProps, UiActions } from "../contract/types";
 import {
   assetUrl,
   type BackdropStatus,
   isBackdropLoaded,
   PageBackdrop,
 } from "./PageBackdrop";
+import { MetaEntry } from "./MetaRoom";
 import { UiIcon } from "./UiIcon";
 
 interface TitleScreenProps {
+  lastWave?: number;
   settings: Readonly<AppSettings>;
   actions: UiActions;
+  meta?: GameUiProps["meta"];
 }
 
-export const TitleScreen: FC<TitleScreenProps> = ({ settings, actions }) => {
+export const TitleScreen: FC<TitleScreenProps> = ({ settings, actions, meta, lastWave }) => {
   const startRef = useRef<HTMLButtonElement>(null);
   const [bgStatus, setBgStatus] = useState<BackdropStatus>(() =>
     isBackdropLoaded("title") ? "cached" : "loading",
   );
   const [heroFailed, setHeroFailed] = useState(false);
 
-  const bgLoaded = bgStatus === "loaded" || bgStatus === "cached";
+
   const showFallbackHero = bgStatus === "failed" && !heroFailed;
 
   useEffect(() => {
@@ -44,6 +48,8 @@ export const TitleScreen: FC<TitleScreenProps> = ({ settings, actions }) => {
     <div className="ui-overlay ui-title-overlay" data-testid="title-root">
       <PageBackdrop page="title" onStatusChange={setBgStatus} />
 
+      <div className="title-water" style={{ backgroundImage: `url("${assetUrl("assets/pages/title_bg.webp")}")` }} />
+      <Whale />
       <div className="ui-title-layout">
         <div className="ui-title-brand">
           {showFallbackHero && (
@@ -58,7 +64,7 @@ export const TitleScreen: FC<TitleScreenProps> = ({ settings, actions }) => {
             />
           )}
           <h1
-            className={`ui-title-heading ${bgLoaded ? "ui-sr-only-wide" : ""}`}
+            className="ui-title-heading"
             data-testid="title-heading"
           >
             <span className="ui-title-main">Token Rogue</span>
@@ -70,7 +76,7 @@ export const TitleScreen: FC<TitleScreenProps> = ({ settings, actions }) => {
         <div className="ui-title-panel">
           <div className="ui-modal ui-title-card" data-testid="title-card">
             <div className="ui-badge-row">
-              <span className="ui-pill ui-pill-accent">5 波生存挑战</span>
+              <span className="ui-pill ui-pill-accent">{lastWave ? `${lastWave} 波` : ""}生存挑战</span>
               <span className="ui-pill">纯走位自动割草</span>
             </div>
             <p className="ui-title-sub">DeepSeek 算力突围 · 波次清怪与商店合武</p>
@@ -87,8 +93,9 @@ export const TitleScreen: FC<TitleScreenProps> = ({ settings, actions }) => {
               data-testid="title-start"
               onClick={onStart}
             >
-              开始战斗
+              <Fluke />开始战斗
             </button>
+            {meta && <MetaEntry meta={meta} actions={actions} />}
             <div className="ui-title-toggles">
               <button
                 type="button"

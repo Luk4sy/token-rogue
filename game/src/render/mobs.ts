@@ -470,10 +470,15 @@ export class Mobs {
       if (wasRising && !mob.rising) this.field.addChild(mob.view);
     }
 
-    // 没有击杀事件就消失的是波末撤走，原地淡出一次。
+    // v7 远离回收不播放离场特效，只有清波才进入淡出层。
+    const sweep = state.phase === "wave_sweep" || events.some(e => e.type === "wave_cleared");
     for (const [id, mob] of this.live) {
       if (present.has(id)) continue;
       this.live.delete(id);
+      if (!sweep) {
+        this.release(mob);
+        continue;
+      }
       mob.leaving = 0;
       this.gone.push(mob);
       this.fading.addChild(mob.view);
@@ -501,8 +506,8 @@ export class Mobs {
 /** 找出刚从这里飞出的红球，取它的真实方向。 */
 export function shotAngle(state: RenderFrame["state"], x: number, y: number) {
   for (let i = state.projectiles.length - 1; i >= 0; i--) {
-    const { faction, kind, vx, vy, x: px, y: py } = state.projectiles[i]!;
-    if (faction !== "enemy" || kind !== "enemy_orb") continue;
+    const { faction, kind, sourceEnemy, vx, vy, x: px, y: py } = state.projectiles[i]!;
+    if (faction !== "enemy" || kind !== "enemy_orb" || (sourceEnemy && sourceEnemy !== "ad_turret")) continue;
     const speed = vx * vx + vy * vy;
     const t = ((px - x) * vx + (py - y) * vy) / (speed || 1);
     if (t < -0.001 || t > 0.12 || Math.hypot(px - x - vx * t, py - y - vy * t) > 0.5) continue;

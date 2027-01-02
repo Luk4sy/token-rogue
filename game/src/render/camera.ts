@@ -67,7 +67,7 @@ export class Camera {
   }
 
   /** (x, y) 四周 reach 以内有没有一部分在画面里。reach 要算上震屏。 */
-  sees(x: number, y: number, reach: number) {
-    return Math.abs(x - this.x) <= VIEW_WIDTH / 2 + reach && Math.abs(y - this.y) <= VIEW_HEIGHT / 2 + reach;
+  sees(x: number, y: number, reach: number, vertical = reach) {
+    return Math.abs(x - this.x) <= VIEW_WIDTH / 2 + reach && Math.abs(y - this.y) <= VIEW_HEIGHT / 2 + vertical;
   }
 }

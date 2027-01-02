@@ -1,6 +1,7 @@
 /** 假引擎共用的几何与新建实体的小工具 */
 import type { GameState, PickupState, Rect } from "../../contract/types";
 import { ARENA_HEIGHT, ARENA_WIDTH, SIGHT_HEIGHT, SIGHT_WIDTH, WALKABLE } from "../../contract/types";
+import { previewMap } from "./arena";
 import type { Battle } from "./battle";
 
 export const DT = 1 / 60;
@@ -51,25 +52,43 @@ export function walkableSight(p: Point): Rect {
     maxX: Math.min(box.maxX, WALKABLE.maxX), maxY: Math.min(box.maxY, WALKABLE.maxY),
   };
 }
+/** 只裁后沿，中心前移且不把概率堆到前沿。静止时保留完整区域。 */
+export function spawnBox(p: GameState["player"], dashing = p.dashTicks > 0): Rect {
+  const box = walkableSight(p);
+  if (!dashing && !p.moving) return box;
+  const dx = 2 * previewMap.spawnLead * (dashing ? p.dashDirX : p.facingX);
+  const dy = 2 * previewMap.spawnLead * (dashing ? p.dashDirY : p.facingY);
+  box.minX += Math.max(0, dx);
+  box.maxX += Math.min(0, dx);
+  box.minY += Math.max(0, dy);
+  box.maxY += Math.min(0, dy);
+  return box;
+}
+
 /** 视野框内、可行走范围内的随机点 */
-export function randomPoint({ random, state }: Battle): Point {
-  const { minX, minY, maxX, maxY } = walkableSight(state.player);
+export function randomPoint({ random, state }: Battle, box = walkableSight(state.player)): Point {
+  const { minX, minY, maxX, maxY } = box;
   return { x: minX + random() * (maxX - minX), y: minY + random() * (maxY - minY) };
 }
 /** 离玩家够远的随机点；抽 64 次都不够远时取其中最远的 */
-export function farPoint(battle: Battle, min: number): Point {
-  let best = randomPoint(battle);
+export function farPoint(battle: Battle, min: number, box = walkableSight(battle.state.player)): Point {
+  let best = randomPoint(battle, box);
   for (let i = 0; i < 63 && dist(best, battle.state.player) < min; i++) {
-    const next = randomPoint(battle);
+    const next = randomPoint(battle, box);
     if (dist(next, battle.state.player) > dist(best, battle.state.player)) best = next;
+  }
+  if (dist(best, battle.state.player) < min) {
+    for (const x of [box.minX, box.maxX]) for (const y of [box.minY, box.maxY]) {
+      if (dist({ x, y }, battle.state.player) > dist(best, battle.state.player)) best = { x, y };
+    }
   }
   return best;
 }
 /** 8 个离玩家至少 180px 的候选里最远的；给了 other 时，看离玩家和离 other 两者中较近的那个 */
-export function farthestPoint(battle: Battle, other?: Point): Point {
+export function farthestPoint(battle: Battle, other?: Point, box = spawnBox(battle.state.player)): Point {
   const { player } = battle.state;
   const score = (p: Point) => Math.min(dist(p, player), other ? dist(p, other) : Infinity);
-  return Array.from({ length: 8 }, () => farPoint(battle, 180)).reduce((a, b) => (score(b) > score(a) ? b : a));
+  return Array.from({ length: 8 }, () => farPoint(battle, 180, box)).reduce((a, b) => (score(b) > score(a) ? b : a));
 }
 export const body = (state: GameState, p: Point, radius: number) => ({
   id: state.nextEntityId++, x: p.x, y: p.y, prevX: p.x, prevY: p.y, radius,

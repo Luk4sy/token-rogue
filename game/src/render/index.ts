@@ -1,4 +1,4 @@
 import type { CreateRenderer } from "../contract/types";
-import { createPixiStage } from "./stage";
+import { hdStage } from "./hd/stage";
 
-export const createRenderer: CreateRenderer = () => createPixiStage();
+export const createRenderer: CreateRenderer = () => hdStage();

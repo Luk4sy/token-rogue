@@ -1,20 +1,21 @@
 import { Container, type Sprite } from "pixi.js";
-import type { DeepReadonly, GameEvent, RenderFrame, Tier } from "../contract/types";
+import type { DeepReadonly, RenderFrame, Tier } from "../contract/types";
+import { eachRay } from "./volley";
+import { TIER_COLORS } from "./visualModel";
 import { bodyEdge } from "./launch";
-import type { PartAtlas, TierLook } from "./partAtlas";
+import type { PartAtlas } from "./partAtlas";
 import type { Pieces } from "./pieces";
 
 export const RAY_MS = 180;
 const GEM_MS = 240;
-const MAX_RAYS = 12;
+const MAX_RAYS = 36; // 六槽各三束，容纳两个尚未消退的齐射轮次。
 /** 刀尖长度，全长不到两个刀尖时两边各缩一半。 */
 const TIP = 32;
 const WIDTH = [1, 1.15, 1.3, 1.5] as const;
 type Point = { x: number; y: number };
-type Fired = Extract<GameEvent, { type: "weapon_fired" }>;
 
 /** 刀身一层：两头刀尖，中间一段拉长。 */
-class Blade {
+export class Blade {
   readonly parts: [Sprite, Sprite, Sprite];
   constructor(atlas: PartAtlas) {
     this.parts = [atlas.sprite("tip"), atlas.sprite("blade"), atlas.sprite("tip")];
@@ -36,6 +37,8 @@ class Beam {
   readonly view = new Container();
   private readonly edge: Blade;
   private readonly core: Blade;
+  private origin?: Point;
+  private branch = false;
   age = RAY_MS;
   tier = 1;
   to: Point = { x: 0, y: 0 };
@@ -47,12 +50,15 @@ class Beam {
     this.view.visible = false;
   }
 
-  fire(tier: Tier, look: TierLook, x: number, y: number) {
+  fire(tier: Tier, x: number, y: number, origin?: Point, branch = false) {
+    this.origin = origin;
+    this.branch = branch;
     this.age = 0;
     this.tier = tier;
     this.to = { x, y };
+    for (const s of this.core.parts) s.tint = tier === 4 ? TIER_COLORS[3] : 0xffffff;
     for (const s of this.edge.parts) {
-      s.tint = look.tint;
+      s.tint = tier === 4 ? 0xe0faff : TIER_COLORS[tier - 1]!;
       s.alpha = tier === 4 ? 0.68 : 0.9;
     }
   }
@@ -60,19 +66,20 @@ class Beam {
   draw(brow: Point) {
     this.view.visible = this.age < RAY_MS;
     if (!this.view.visible) return;
+    brow = this.origin ?? brow;
     const angle = Math.atan2(this.to.y - brow.y, this.to.x - brow.x),
       length = Math.hypot(this.to.x - brow.x, this.to.y - brow.y);
-    const start = Math.min(bodyEdge(angle, brow.x - this.base.x, brow.y - this.base.y), length * 0.6);
+    const start = this.origin ? 0 : Math.min(bodyEdge(angle, brow.x - this.base.x, brow.y - this.base.y), length * 0.6);
     this.view.position.copyFrom(brow);
     this.view.rotation = angle;
     // 先射到头，停一下，尾巴再追上去，不靠变透明消失。
     const head = Math.min(1, this.age / 32),
       tail = Math.max(0, (this.age - 95) / (RAY_MS - 95)) ** 2;
     const reach = length - start;
-    const thick = WIDTH[this.tier - 1]! * (1.35 - 0.95 * (this.age / RAY_MS)) * (1 + 0.08 * Math.sin(this.age * 0.16));
-    const red = this.tier === 4;
-    this.edge.lay(start + reach * tail, start + reach * head, thick * (red ? 0.96 : 1.04));
-    this.core.lay(start + reach * tail, start + reach * head, thick * (red ? 0.78 : 0.7));
+    const thick = (this.branch ? 0.43 : 1) * WIDTH[this.tier - 1]! * (1.35 - 0.95 * (this.age / RAY_MS)) * (1 + 0.08 * Math.sin(this.age * 0.16));
+    const gold = this.tier === 4;
+    this.edge.lay(start + reach * tail, start + reach * head, thick * (gold ? 0.96 : 1.04));
+    this.core.lay(start + reach * tail, start + reach * head, thick * (gold ? 0.78 : 0.7));
   }
   base: Point = { x: 0, y: 0 };
 }
@@ -108,10 +115,11 @@ export class Ray {
 
   update({ state, events, deltaMs }: DeepReadonly<RenderFrame>, brow: Point, bodyX: number, bodyY: number) {
     let start = events.length - 1;
-    while (start >= 0 && events[start]!.type !== "run_started") start--;
+    while (start >= 0 && events[start]!.type !== "run_started" && events[start]!.type !== "wave_started") start--;
     if (state.runId !== this.runId || start >= 0) {
       for (const b of this.list) b.age = RAY_MS;
       this.gemAge = GEM_MS;
+      this.cursor = 0;
       this.runId = state.runId;
     }
     const dt = state.phase === "paused" ? 0 : Math.min(50, Math.max(0, deltaMs));
@@ -119,7 +127,13 @@ export class Ray {
     for (const b of this.list) b.age += dt;
     for (let i = start + 1; i < events.length; i++) {
       const e = events[i]!;
-      if (e.type === "weapon_fired" && e.weaponId === "think_ray") this.fire(e, brow);
+      if (e.type !== "weapon_fired" || e.weaponId !== "think_ray") continue;
+      eachRay(e, (from, x, y, branch) => {
+        const origin = e.volley ? { x: from.x, y: from.y } : undefined;
+        this.list[this.cursor]!.fire(e.tier, x, y, origin, branch);
+        this.cursor = (this.cursor + 1) % MAX_RAYS;
+        if (!branch) this.spark(e.tier, x, y, origin ?? brow);
+      });
     }
     for (const b of this.list) {
       b.base = { x: bodyX, y: bodyY };
@@ -133,12 +147,10 @@ export class Ray {
     this.gem.rotation = 0.35 * (1 - q);
   }
 
-  private fire({ tier, targetX: x, targetY: y }: Pick<Fired, "tier" | "targetX" | "targetY">, brow: Point) {
+  private spark(tier: Tier, x: number, y: number, brow: Point) {
     const look = this.whales.data.tiers![tier - 1]!;
-    this.list[this.cursor]!.fire(tier, look, x, y);
-    this.cursor = (this.cursor + 1) % MAX_RAYS;
     this.gemAge = 0;
-    this.rim.tint = look.tint;
+    this.rim.tint = TIER_COLORS[tier - 1]!;
     const angle = Math.atan2(y - brow.y, x - brow.x),
       cos = Math.cos(angle),
       sin = Math.sin(angle),
